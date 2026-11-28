@@ -26,6 +26,7 @@ from hermes.services.promote import (
     env_specs,
     promote,
 )
+from hermes.services.release_tags import tag_candidate
 from hermes.services.rollback import RollbackRequest, open_rollback, was_rolled_back
 from hermes.services.smoke import SmokeResult, run_smoke
 
@@ -83,6 +84,7 @@ def _hooks(
             prs, repo, RollbackRequest(env, targets, reason, head, base)
         ),
         was_rolled_back=lambda env: was_rolled_back(repo, head, env),
+        tag_candidate=lambda candidate: tag_candidate(args.repo, candidate, _registry_auth()),
     )
     return hooks, collected
 

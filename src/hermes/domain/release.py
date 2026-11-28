@@ -5,6 +5,9 @@
 - Aceite: APPROVED no PR da candidata por quem pode aceitar (nunca o autor). O registro
   ``infra/releases/aceite-candidata-<N>.yaml`` guarda o hash do manifesto, o PR e quem aceitou.
 - Produção só recebe digest que está numa candidata aceita (ADR 0012).
+- Etiqueta ``rc.<N>`` no registry, no mesmo digest de cada imagem da candidata (só rótulo: o
+  deploy segue por digest). Antes do merge o número pode ser reaproveitado por uma candidata que
+  substitui a anterior, e a etiqueta acompanha; depois do merge, nunca muda.
 """
 
 import hashlib
@@ -15,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 __all__ = [
+    "CRANE_IMAGE",
     "RELEASES_DIR",
     "Acceptance",
     "Candidate",
@@ -26,9 +30,12 @@ __all__ = [
     "next_candidate_number",
     "parse_acceptance_path",
     "parse_candidate_path",
+    "rc_tag",
+    "rc_tag_args",
 ]
 
 RELEASES_DIR = "infra/releases"
+CRANE_IMAGE = "gcr.io/go-containerregistry/crane:v0.22.1"
 _CANDIDATE = re.compile(rf"^{re.escape(RELEASES_DIR)}/candidata-([1-9][0-9]*)\.yaml$")
 _ACCEPTANCE = re.compile(rf"^{re.escape(RELEASES_DIR)}/aceite-candidata-([1-9][0-9]*)\.yaml$")
 
@@ -66,6 +73,16 @@ def next_candidate_number(files: Iterable[str]) -> int:
 def candidate_branch(env: str, sha: str) -> str:
     """Branch do PR da candidata (o prefixo identifica candidatas anteriores do ambiente)."""
     return f"hermes/candidata-{env}-{sha[:7]}"
+
+
+def rc_tag(number: int) -> str:
+    """Etiqueta da candidata no registry."""
+    return f"rc.{number}"
+
+
+def rc_tag_args(image: str, digest: str, number: int) -> list[str]:
+    """``crane tag``: grava ``rc.<N>`` no digest sem baixar nem refazer a imagem."""
+    return ["tag", f"{image}@{digest}", rc_tag(number)]
 
 
 def manifest_hash(text: str) -> str:

@@ -27,6 +27,7 @@ from hermes.domain.release import RELEASES_DIR
 from hermes.domain.rollback import is_rollback_commit
 from hermes.services.candidate import (
     ReleaseContext,
+    Tagger,
     merged_candidate,
     open_candidate,
     promote_candidate,
@@ -72,6 +73,7 @@ class PromoteHooks:
     smoke: Callable[[str, dict[str, tuple[str, str]]], list[SmokeResult]]
     rollback: Callable[[EnvSpec, list[str], str], list[str]]
     was_rolled_back: Callable[[str], bool] = lambda _env: False
+    tag_candidate: Tagger | None = None
 
 
 @dataclass(frozen=True)
@@ -149,7 +151,8 @@ def _after_promotion(
     if nxt.production:
         if nxt.name in data.config.ciclo.entrega.pausar:
             return [*lines, f"ambiente {nxt.name} congelado (entrega.pausar): sem candidata"]
-        return lines + open_candidate(prs, tree, data.release, current, nxt)
+        tagger = hooks.tag_candidate if hooks is not None else None
+        return lines + open_candidate(prs, tree, data.release, current, nxt, tagger)
     origins = origins_in(tree, current.name, digests)
     move = _Move(nxt, digests, f"promoção de {current.name}", origins)
     return lines + _open(prs, tree, move, data)

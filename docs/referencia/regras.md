@@ -17,7 +17,7 @@
 | ACE001 | block | não | PR da candidata sem aceite (UAT) de quem pode aceitar (o autor não conta) |
 | REL001 | block | não | o PR altera ou remove arquivo já liberado em `infra/releases/` |
 | REL002 | block | não | digest novo em overlay de produção fora de uma candidata aceita |
-| PRD001 | block | não | PR de promoção para produção sem APPROVED de aprovador permitido (o autor não conta) |
+| PRD001 | block | não | PR de promoção para produção sem APPROVED de aprovador permitido (o autor não conta). `aprovadores: []` herda `aprovadores_padrao` da org |
 | TST001 | block/warn | sim | build ou testes de um alvo falharam |
 | SEC001 | block | não | gitleaks encontrou segredo |
 | SAS001 | block/warn | sim | Semgrep encontrou achado |

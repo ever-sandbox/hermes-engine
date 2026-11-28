@@ -9,13 +9,15 @@ from typing import Any
 
 from hermes.adapters.git import GitRepo
 from hermes.adapters.github import client_from_env
-from hermes.adapters.yaml_loader import parse_contract
+from hermes.adapters.yaml_loader import load_contract, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig
+from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.ci_event import EventFacts, facts_from_event
 from hermes.domain.dev_mode import dev_mode_status
 from hermes.domain.findings import Finding
+from hermes.services.approvals import with_org_approvers
 
-__all__ = ["changed_files", "dev_mode", "event_facts", "org_text", "run_url"]
+__all__ = ["changed_files", "dev_mode", "event_facts", "org_text", "repo_config", "run_url"]
 
 
 def event_facts(args: argparse.Namespace) -> EventFacts:
@@ -52,6 +54,13 @@ def org_text(args: argparse.Namespace, slug: str) -> tuple[str | None, str]:
     owner = slug.split("/", 1)[0]
     found = client_from_env().read_file(f"{owner}/.github", "hermes-org.yml")
     return (found[0] if found else None), f"{owner}/.github:hermes-org.yml"
+
+
+def repo_config(args: argparse.Namespace, org: str | None, source: str) -> HermesRepoConfig:
+    """hermes.yml do repositório com os aprovadores padrão da org aplicados."""
+    config = load_contract(args.repo / "hermes.yml", HermesRepoConfig)
+    defaults = parse_contract(org, source, HermesOrgConfig).aprovadores_padrao if org else ()
+    return with_org_approvers(config, defaults)
 
 
 def dev_mode(org_text: str | None, source: str) -> tuple[bool, tuple[Finding, ...]]:

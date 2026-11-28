@@ -16,12 +16,17 @@ from hermes.adapters.github import GitHubClient
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.github_releases import Releases
 from hermes.adapters.worktree import Worktree, write_output
-from hermes.adapters.yaml_loader import load_contract
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import HermesReport, SmokeEntry
 from hermes.domain.findings import ExitCode
 from hermes.domain.targets import discover_targets
-from hermes.entrypoints.event_context import changed_files, dev_mode, event_facts, org_text
+from hermes.entrypoints.event_context import (
+    changed_files,
+    dev_mode,
+    event_facts,
+    org_text,
+    repo_config,
+)
 from hermes.services.promote import (
     PromoteHooks,
     PromoteInput,
@@ -42,8 +47,9 @@ def _automation(args: argparse.Namespace) -> tuple[PullRequests, HermesRepoConfi
     if not token:
         sys.stderr.write("✗ HERMES_TOKEN ausente: PR aberto com GITHUB_TOKEN não dispara o CI.\n")
         return None
-    config = load_contract(args.repo / "hermes.yml", HermesRepoConfig)
-    prs = PullRequests(GitHubClient(token), os.environ["GITHUB_REPOSITORY"])
+    slug = os.environ["GITHUB_REPOSITORY"]
+    config = repo_config(args, *org_text(args, slug))
+    prs = PullRequests(GitHubClient(token), slug)
     return prs, config, os.environ.get("GITHUB_REF_NAME", "main")
 
 

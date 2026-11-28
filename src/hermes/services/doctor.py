@@ -13,6 +13,7 @@ from hermes.adapters.git import GitError, GitRepo
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.domain.config_check import base_file, targets_without_base
 from hermes.domain.findings import Severity
 from hermes.domain.targets import discover_targets
 from hermes.services.scaffold import CALLER_FILE
@@ -94,6 +95,22 @@ def _layout(tree: Worktree) -> Check:
     return Check("padrão", True, "targets nas pastas do padrão de monorepo")
 
 
+def _bases(tree: Worktree) -> Check:
+    files = tree.list_files()
+    try:
+        targets = discover_targets(files)
+    except ValueError as exc:
+        return Check("kustomize", False, str(exc))
+    present = set(files)
+    missing = targets_without_base([t.id for t in targets if t.dockerfile in present], files)
+    if missing:
+        paths = ", ".join(base_file(t) for t in missing)
+        return Check(
+            "kustomize", False, f"targets com Dockerfile sem base: {paths}. Rode: hermes init"
+        )
+    return Check("kustomize", True, "todo target implantável tem base do Kustomize")
+
+
 def run_doctor(tree: Worktree, repo: GitRepo, org_text: str | None, today: date) -> list[Check]:
     """Roda todas as verificações locais, na ordem em que um humano as corrigiria."""
     checks: list[Callable[[], Check]] = [
@@ -102,5 +119,6 @@ def run_doctor(tree: Worktree, repo: GitRepo, org_text: str | None, today: date)
         lambda: _caller(tree),
         lambda: _targets(tree),
         lambda: _layout(tree),
+        lambda: _bases(tree),
     ]
     return [check() for check in checks]

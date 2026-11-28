@@ -122,7 +122,7 @@ async def _images(
         return []
     artifacts: list[Artifact] = []
     for target in targets:
-        dockerfile = f"{target.path}/Dockerfile" if target.path else "Dockerfile"
+        dockerfile = target.dockerfile
         if not (root / dockerfile).is_file():
             continue
         address = f"{image_name(opts.registry, opts.product, target)}:sha-{opts.head_sha[:12]}"

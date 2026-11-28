@@ -1,0 +1,6 @@
+# Base do target @@ALVO@@ gerada pelo hermes init. Os overlays (overlays/<ambiente>) apontam
+# para ela e o Hermes troca a imagem pelo digest promovido.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - deployment.yaml

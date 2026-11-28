@@ -12,7 +12,15 @@ from typing import Any
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.promotion import OVERLAY_ROOT
 
-__all__ = ["KUBECONFORM_IMAGE", "KUSTOMIZE_IMAGE", "image_findings", "overlays_to_validate"]
+__all__ = [
+    "KUBECONFORM_IMAGE",
+    "KUSTOMIZE_IMAGE",
+    "base_file",
+    "image_findings",
+    "missing_base_finding",
+    "overlays_to_validate",
+    "targets_without_base",
+]
 
 KUSTOMIZE_IMAGE = "registry.k8s.io/kustomize/kustomize:v5.8.3"
 KUBECONFORM_IMAGE = "ghcr.io/yannh/kubeconform:v0.7.0"
@@ -49,3 +57,28 @@ def image_findings(path: str, doc: Mapping[str, Any] | None) -> list[Finding]:
                 )
             )
     return findings
+
+
+def base_file(target_id: str) -> str:
+    """Kustomization da base do target (os overlays apontam para ``../../base``)."""
+    return posixpath.join(OVERLAY_ROOT, target_id, "base", "kustomization.yaml")
+
+
+def targets_without_base(deployable: Iterable[str], files: Iterable[str]) -> list[str]:
+    """Targets implantáveis (com Dockerfile) sem a base do Kustomize."""
+    present = set(files)
+    return sorted(t for t in deployable if base_file(t) not in present)
+
+
+def missing_base_finding(target_id: str) -> Finding:
+    """CFG012: target publica imagem mas não tem base; a promoção geraria overlay inválido."""
+    return Finding(
+        "CFG012",
+        Severity.BLOCK,
+        FindingClass.VALIDATION,
+        f"{target_id}: publica imagem mas não tem {base_file(target_id)}; a promoção geraria "
+        "um overlay que não renderiza.",
+        "Rode `hermes init` (cria a base com Deployment) ou crie a base à mão.",
+        base_file(target_id),
+        waivable=False,
+    )

@@ -78,6 +78,11 @@ class Target:
         """Identificador global único (diretório, imagens, overlays, checks)."""
         return target_id(self.path)
 
+    @property
+    def dockerfile(self) -> str:
+        """Dockerfile do target: se existe, o target publica imagem e é implantável."""
+        return f"{self.path}/Dockerfile" if self.path else "Dockerfile"
+
 
 def _is_ignored(path: str) -> bool:
     return any(part in IGNORED_DIRS for part in path.split("/")[:-1])

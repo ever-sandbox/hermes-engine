@@ -19,6 +19,7 @@ from hermes.adapters.github import GitHubError
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig
+from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.findings import ExitCode, exit_code_for
 from hermes.domain.levels import GateMode, SecurityLevel
 from hermes.entrypoints import delivery_commands, platform_commands, render
@@ -51,21 +52,32 @@ def _plan(args: argparse.Namespace) -> int:
     return exit_code_for(outcome.findings)
 
 
+def _current_product(repo: Path) -> str | None:
+    """Produto do hermes.yml existente (rodar o init de novo não muda o nome das imagens)."""
+    path = repo / "hermes.yml"
+    if not path.is_file():
+        return None
+    return parse_contract(path.read_text(encoding="utf-8"), "hermes.yml", HermesRepoConfig).produto
+
+
 def _init_options(args: argparse.Namespace) -> InitOptions:
-    engine_repo, engine_ref = args.engine_repo, args.engine_ref
+    engine_repo, engine_ref, registry = args.engine_repo, args.engine_ref, args.registry
     if args.org:
         org = parse_contract(_org_text(args) or "", args.org, HermesOrgConfig)
         engine_repo, engine_ref = engine_repo or org.engine.repo, engine_ref or org.engine.ref
+        registry = registry or org.registry
     if not engine_repo:
         msg = "informe --engine-repo <owner>/<repo> ou --org hermes-org.yml"
         raise ContractError(msg)
-    produto = args.produto or re.sub(r"[^a-z0-9-]+", "-", args.repo.resolve().name.lower())
+    produto = args.produto or _current_product(args.repo)
+    produto = produto or re.sub(r"[^a-z0-9-]+", "-", args.repo.resolve().name.lower())
     return InitOptions(
         produto,
         engine_repo,
         engine_ref or f"hermes/v{__version__}",
         SecurityLevel(args.nivel),
         GateMode(args.modo),
+        registry,
     )
 
 
@@ -108,6 +120,7 @@ def _parser() -> argparse.ArgumentParser:
     init.add_argument("--engine-ref")
     init.add_argument("--nivel", choices=[lv.value for lv in SecurityLevel], default="bronze")
     init.add_argument("--modo", choices=[m.value for m in GateMode], default="observe")
+    init.add_argument("--registry", help="prefixo das imagens (padrão: o do hermes-org.yml)")
     init.add_argument("--dry-run", action="store_true")
     platform_commands.register(sub)
     delivery_commands.register(sub)

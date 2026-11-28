@@ -22,4 +22,6 @@ Estado do engine em relação ao catálogo de pipelines do padrão de monorepo.
 | 16 | higiene | ⏳ | — |
 | 17 | metricas-e-ensaios | ⏳ | — |
 
-Próximos passos, nesta ordem: gates sca/sbom/vulnerability, candidata/uat.
+Gates executados: compliance, secrets (gitleaks), sast (Semgrep), test, vulnerability (Trivy deps), sca (Trivy licenças), sbom (Syft, CycloneDX). Pendentes: signature (cosign), dast.
+
+Próximos passos: candidata/uat, assinatura e SBOM por imagem.

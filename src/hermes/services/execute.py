@@ -21,11 +21,21 @@ from hermes.domain.targets import Target
 __all__ = ["EXECUTED_GATES", "ExecOptions", "ExecOutcome", "execute_plan"]
 
 EXECUTED_GATES = frozenset({Gate.TEST, *GATE_RECIPES})
-_RULE = {Gate.TEST: "TST001", Gate.SECRETS: "SEC001", Gate.SAST: "SAS001"}
+_RULE = {
+    Gate.TEST: "TST001",
+    Gate.SECRETS: "SEC001",
+    Gate.SAST: "SAS001",
+    Gate.VULNERABILITY: "VUL001",
+    Gate.SCA: "SCA001",
+    Gate.SBOM: "SBM001",
+}
 _FIX = {
     Gate.TEST: "Reproduza localmente com o comando do log e corrija build/testes do alvo.",
     Gate.SECRETS: "Remova o segredo, revogue-o na origem e reescreva o histórico se preciso.",
     Gate.SAST: "Corrija o achado do Semgrep ou registre um waiver (PR próprio) com validade.",
+    Gate.VULNERABILITY: "Atualize a dependência para a versão corrigida indicada pelo Trivy.",
+    Gate.SCA: "Troque a dependência de licença proibida/restrita ou peça exceção jurídica.",
+    Gate.SBOM: "Verifique o log do Syft; o SBOM precisa ser gerado para publicar imagens.",
 }
 
 

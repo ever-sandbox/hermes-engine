@@ -14,6 +14,7 @@ from hermes.domain.targets import Stack, Target
 
 __all__ = [
     "GATE_RECIPES",
+    "SBOM_FILE",
     "SOURCE_MOUNT",
     "Recipe",
     "image_name",
@@ -31,6 +32,8 @@ class Recipe:
     commands: tuple[tuple[str, ...], ...]
     cache_path: str | None = None
     cache_key: str | None = None
+    export: tuple[str, str] | None = None
+    """(arquivo no contêiner, nome no host) exportado após sucesso, ex.: o SBOM."""
 
 
 def _dotnet(target: Target) -> Recipe:
@@ -70,6 +73,11 @@ def recipe_for_target(target: Target) -> Recipe:
     return builders[target.stack](target)
 
 
+_TRIVY = "aquasec/trivy:0.58.1"
+_TRIVY_CACHE_PATH, _TRIVY_CACHE_KEY = "/root/.cache/trivy", "hermes-trivy"
+_TRIVY_FS = ("trivy", "fs", "--quiet", "--exit-code", "1", "--severity", "HIGH,CRITICAL")
+SBOM_FILE = "hermes-sbom.cdx.json"
+
 GATE_RECIPES: Mapping[Gate, Recipe] = MappingProxyType(
     {
         Gate.SECRETS: Recipe(
@@ -90,6 +98,35 @@ GATE_RECIPES: Mapping[Gate, Recipe] = MappingProxyType(
                     SOURCE_MOUNT,
                 ),
             ),
+        ),
+        # Dependências com CVE HIGH/CRITICAL que já têm correção.
+        Gate.VULNERABILITY: Recipe(
+            image=_TRIVY,
+            commands=((*_TRIVY_FS, "--scanners", "vuln", "--ignore-unfixed", SOURCE_MOUNT),),
+            cache_path=_TRIVY_CACHE_PATH,
+            cache_key=_TRIVY_CACHE_KEY,
+        ),
+        # Licenças proibidas (CRITICAL) ou restritas (HIGH) nas dependências.
+        Gate.SCA: Recipe(
+            image=_TRIVY,
+            commands=((*_TRIVY_FS, "--scanners", "license", SOURCE_MOUNT),),
+            cache_path=_TRIVY_CACHE_PATH,
+            cache_key=_TRIVY_CACHE_KEY,
+        ),
+        # Inventário CycloneDX do repositório, publicado como artefato.
+        Gate.SBOM: Recipe(
+            image="anchore/syft:v1.18.1",
+            commands=(
+                (
+                    "/syft",
+                    "scan",
+                    f"dir:{SOURCE_MOUNT}",
+                    "-o",
+                    "cyclonedx-json=/hermes-out/sbom.json",
+                    "-q",
+                ),
+            ),
+            export=("/hermes-out/sbom.json", SBOM_FILE),
         ),
     }
 )

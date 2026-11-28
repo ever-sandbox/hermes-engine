@@ -45,6 +45,12 @@ jobs:
           name: hermes-report
           path: hermes-report.json
           if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: hermes-sbom
+          path: hermes-sbom.cdx.json
+          if-no-files-found: ignore
 
   # Publica o status "Hermes CI" (contexto exigido pelo ruleset). Roda sempre:
   # job pulado conta como aprovado no GitHub, então o veredito é explícito.

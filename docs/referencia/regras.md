@@ -19,3 +19,6 @@
 | DEV001 | warn | — | modo desenvolvimento ativo: o autor pode aprovar a própria promoção via etiqueta `hermes:aprovado` |
 | DEV002 | warn | — | modo desenvolvimento expirado: ignorado |
 | DEV003 | warn | — | modo desenvolvimento com validade acima de 90 dias: ignorado |
+| VUL001 | block/warn | sim | Trivy: dependência com CVE HIGH/CRITICAL corrigível |
+| SCA001 | block/warn | sim | Trivy: licença proibida/restrita em dependência |
+| SBM001 | block/warn | sim | Syft não gerou o SBOM |

@@ -9,18 +9,20 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from hermes.adapters.containers import ContainerRunner, RunResult, session
+from hermes.adapters.containers import ContainerRunner, CosignAccess, RunResult, session
 from hermes.contracts.report import Artifact, GateResult
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.logs import summarize_log
 from hermes.domain.recipes import GATE_RECIPES, image_name, recipe_for_target
+from hermes.domain.signature import SignerIdentity
 from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Target
+from hermes.services.signature import SignatureJob, run_signature
 
 __all__ = ["EXECUTED_GATES", "ExecOptions", "ExecOutcome", "execute_plan"]
 
-EXECUTED_GATES = frozenset({Gate.TEST, *GATE_RECIPES})
+EXECUTED_GATES = frozenset({Gate.TEST, Gate.SIGNATURE, *GATE_RECIPES})
 _RULE = {
     Gate.TEST: "TST001",
     Gate.SECRETS: "SEC001",
@@ -49,6 +51,20 @@ class ExecOptions:
     publish: bool = False
     username: str = "hermes"
     token: str | None = None
+    signer: SignerIdentity | None = None
+    oidc: tuple[str, str] | None = None
+    """(URL, token) do OIDC do Actions para assinar; só existe com ``id-token: write``."""
+    verify: tuple[tuple[str, str], ...] = ()
+    """(alvo, imagem@digest) dos overlays alterados, cuja assinatura é verificada."""
+
+    def signature_job(
+        self, enforcement: Enforcement, artifacts: Sequence[Artifact]
+    ) -> SignatureJob:
+        """Trabalho do gate ``signature`` para esta execução."""
+        auth = (self.username, self.token) if self.token else None
+        return SignatureJob(
+            self.signer, CosignAccess(auth, self.oidc), enforcement, tuple(artifacts), self.verify
+        )
 
 
 @dataclass(frozen=True)
@@ -134,6 +150,9 @@ async def _run(
         failed = any(f is not None and f.severity is Severity.BLOCK for _, f in judged)
         flat = [t for wave in waves for t in wave]
         artifacts = [] if failed else await _images(runner, root, flat, opts)
+        job = opts.signature_job(enforcement.get(Gate.SIGNATURE, Enforcement.OFF), artifacts)
+        artifacts, signed = await run_signature(runner, job)
+        judged += signed
     findings = tuple(f for _, f in judged if f is not None)
     return ExecOutcome(tuple(g for g, _ in judged), findings, tuple(artifacts))
 

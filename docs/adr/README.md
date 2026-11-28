@@ -15,3 +15,4 @@ aceito não é editado: é substituído por outro.
 | [0008](0008-modo-desenvolvimento.md) | Modo desenvolvimento (autoaprovação temporária) | aceito |
 | [0009](0009-ids-do-padrao-de-monorepo.md) | IDs e descoberta de targets pelo padrão de monorepo | aceito |
 | [0010](0010-smoke-e-rollback.md) | Smoke depois da promoção e rollback por PR | aceito |
+| [0011](0011-assinatura-de-imagens.md) | Assinatura keyless das imagens e verificação na promoção | aceito |

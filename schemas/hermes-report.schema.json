@@ -13,6 +13,11 @@
           "title": "Image",
           "type": "string"
         },
+        "signed": {
+          "default": false,
+          "title": "Signed",
+          "type": "boolean"
+        },
         "tags": {
           "default": [],
           "items": {

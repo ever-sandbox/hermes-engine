@@ -22,3 +22,5 @@
 | VUL001 | block/warn | sim | Trivy: dependência com CVE HIGH/CRITICAL corrigível |
 | SCA001 | block/warn | sim | Trivy: licença proibida/restrita em dependência |
 | SBM001 | block/warn | sim | Syft não gerou o SBOM |
+| SIG001 | block/warn | não | cosign não assinou a imagem publicada (sem `id-token: write`, por exemplo); bloqueante: a imagem não é promovida |
+| SIG002 | block/warn | não | PR de overlay com digest sem assinatura do workflow do engine para este repo |

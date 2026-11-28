@@ -109,6 +109,8 @@ class Artifact(StrictModel):
     image: str
     digest: str = Field(pattern=DIGEST_PATTERN)
     tags: tuple[str, ...] = ()
+    signed: bool = False
+    """Assinada pelo workflow do engine (cosign keyless) nesta execução."""
 
 
 class HermesReport(StrictModel):

@@ -1,0 +1,89 @@
+from pathlib import Path
+from typing import Any
+
+from hermes.adapters.worktree import Worktree
+from hermes.domain.promotion import overlay_path
+from hermes.domain.rollback import is_rollback_commit, previous_digest
+from hermes.services.promote import PromoteHooks, PromoteInput, promote
+from hermes.services.smoke import SmokeResult
+from tests.unit.test_promotion import CONFIG, D1, D2, TRUSTED, FakePRs
+
+SMOKE_CONFIG = CONFIG.model_copy(
+    update={
+        "ciclo": CONFIG.ciclo.model_copy(
+            update={
+                "ambientes": tuple(
+                    e.model_copy(update={"smoke": True}) for e in CONFIG.ciclo.ambientes
+                )
+            }
+        )
+    }
+)
+
+
+def test_previous_digest() -> None:
+    assert previous_digest([D2, D2, None, D1], D2) == D1
+    assert previous_digest([D2], D2) is None
+    assert is_rollback_commit("hermes: rollback dev (abc1234)")
+
+
+def _repo_with(tmp_path: Path, env: str) -> Worktree:
+    path = tmp_path / overlay_path("apps-api", env)
+    path.parent.mkdir(parents=True)
+    path.write_text(f"images:\n- name: ghcr.io/acme/x\n  digest: {D2}\n")
+    return Worktree(tmp_path)
+
+
+def _hooks(ok: bool, calls: list[str]) -> PromoteHooks:
+    def smoke(env: str, digests: dict[str, Any]) -> list[SmokeResult]:
+        calls.append(f"smoke {env}")
+        return [SmokeResult(t, ok, "ok" if ok else "health falhou") for t in digests]
+
+    def rollback(env: Any, targets: list[str], reason: str) -> list[str]:
+        calls.append(f"rollback {env.name} {targets}")
+        return ["PR de rollback #7"]
+
+    return PromoteHooks(smoke, rollback)
+
+
+def test_smoke_ok_then_next_promotion(tmp_path: Path) -> None:
+    calls: list[str] = []
+    prs = FakePRs()
+    data = PromoteInput(SMOKE_CONFIG, TRUSTED, None, [overlay_path("apps-api", "dev")], "main")
+    lines = promote(prs, _repo_with(tmp_path, "dev"), data, _hooks(True, calls))  # type: ignore[arg-type]
+    assert calls == ["smoke dev"]
+    assert any("homolog" in c for c in prs.calls)
+    assert lines[0].startswith("smoke apps-api@dev")
+
+
+def test_smoke_failure_opens_rollback_and_stops_chain(tmp_path: Path) -> None:
+    calls: list[str] = []
+    prs = FakePRs()
+    data = PromoteInput(SMOKE_CONFIG, TRUSTED, None, [overlay_path("apps-api", "dev")], "main")
+    lines = promote(prs, _repo_with(tmp_path, "dev"), data, _hooks(False, calls))  # type: ignore[arg-type]
+    assert calls == ["smoke dev", "rollback dev ['apps-api']"]
+    assert prs.calls == []
+    assert lines[-1] == "PR de rollback #7"
+
+
+def test_rollback_merge_suspends_chain(tmp_path: Path) -> None:
+    prs = FakePRs()
+    data = PromoteInput(
+        SMOKE_CONFIG,
+        TRUSTED,
+        None,
+        [overlay_path("apps-api", "dev")],
+        "main",
+        head_subject="hermes: rollback dev (abc1234) (#9)",
+    )
+    lines = promote(prs, _repo_with(tmp_path, "dev"), data, _hooks(True, []))  # type: ignore[arg-type]
+    assert "suspensa" in lines[0]
+    assert prs.calls == []
+
+
+def test_prod_is_smoked_and_cycle_ends(tmp_path: Path) -> None:
+    calls: list[str] = []
+    data = PromoteInput(SMOKE_CONFIG, TRUSTED, None, [overlay_path("apps-api", "prod")], "main")
+    lines = promote(FakePRs(), _repo_with(tmp_path, "prod"), data, _hooks(True, calls))  # type: ignore[arg-type]
+    assert calls == ["smoke prod"]
+    assert "ciclo concluído" in lines[-1]

@@ -20,6 +20,7 @@ __all__ = ["ContainerRunner", "RunResult", "session"]
 
 _EXCLUDE = [".git", "**/node_modules", "**/bin", "**/obj", "**/target", "**/dist", ".venv"]
 _LOG_TAIL = 20000
+CURL_IMAGE = "curlimages/curl:8.11.1"
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,33 @@ class ContainerRunner:
         started = time.monotonic()
         try:
             out = await self._container(recipe).stdout()
+        except dagger.ExecError as exc:
+            log = _tail(f"{exc.stdout}\n{exc.stderr}")
+            return RunResult(False, exc.exit_code, log, time.monotonic() - started)
+        return RunResult(True, 0, _tail(out), time.monotonic() - started)
+
+    async def smoke(self, image_ref: str, port: int, path: str, url: str | None) -> RunResult:
+        """Health HTTP: na URL do ambiente, ou na imagem (por digest) subida como serviço."""
+        started = time.monotonic()
+        curl = dag.container().from_(CURL_IMAGE)
+        if url is None:
+            service = dag.container().from_(image_ref).with_exposed_port(port).as_service()
+            curl = curl.with_service_binding("app", service)
+            url = f"http://app:{port}"
+        command = [
+            "curl",
+            "-fsS",
+            "--retry",
+            "15",
+            "--retry-connrefused",
+            "--retry-delay",
+            "2",
+            "--max-time",
+            "10",
+            url.rstrip("/") + path,
+        ]
+        try:
+            out = await curl.with_exec(command).stdout()
         except dagger.ExecError as exc:
             log = _tail(f"{exc.stdout}\n{exc.stderr}")
             return RunResult(False, exc.exit_code, log, time.monotonic() - started)

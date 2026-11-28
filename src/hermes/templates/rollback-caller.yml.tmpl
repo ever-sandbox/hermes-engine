@@ -1,0 +1,25 @@
+# Rollback manual: Actions → hermes-rollback → Run workflow. Abre um PR (prod exige aprovação).
+name: hermes-rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      ambiente:
+        description: Ambiente a voltar para o digest anterior
+        required: true
+      motivo:
+        description: Motivo (vai para o PR)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    uses: @@ENGINE_REPO@@/.github/workflows/rollback.yml@@@ENGINE_REF@@
+    with:
+      engine-ref: @@ENGINE_REF@@
+      ambiente: ${{ inputs.ambiente }}
+      motivo: ${{ inputs.motivo }}
+    secrets:
+      hermes-token: ${{ secrets.HERMES_PAT }}

@@ -36,6 +36,7 @@ class EnvSpec:
     automatic: bool
     production: bool
     approvers: tuple[str, ...]
+    smoke: bool = False
 
 
 def overlay_path(target_id: str, env: str) -> str:

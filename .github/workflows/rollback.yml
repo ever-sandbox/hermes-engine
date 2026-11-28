@@ -1,0 +1,34 @@
+# Rollback manual reutilizável: abre o PR que devolve o ambiente ao digest anterior.
+name: hermes-rollback
+
+on:
+  workflow_call:
+    inputs:
+      engine-ref:
+        type: string
+        required: true
+      ambiente:
+        type: string
+        required: true
+      motivo:
+        type: string
+        required: true
+    secrets:
+      hermes-token:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    name: rollback
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes rollback --ambiente "${{ inputs.ambiente }}" --motivo "${{ inputs.motivo }}"
+        env:
+          HERMES_TOKEN: ${{ secrets.hermes-token }}

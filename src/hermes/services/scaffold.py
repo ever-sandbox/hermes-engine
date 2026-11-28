@@ -17,6 +17,7 @@ _FILES: Mapping[str, str] = {
     CONFIG_FILE: "hermes.yml.tmpl",
     ".hermes/waivers.yml": "waivers.yml.tmpl",
     CALLER_FILE: "caller.yml.tmpl",
+    ".github/workflows/hermes-rollback.yml": "rollback-caller.yml.tmpl",
 }
 
 

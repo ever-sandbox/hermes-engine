@@ -27,8 +27,10 @@ from hermes.services.approvals import production_findings
 from hermes.services.ci_run import CiContext, run_ci
 from hermes.services.execute import ExecOptions
 from hermes.services.org_setup import apply_steps, plan_setup
-from hermes.services.promote import PromoteInput, promote
+from hermes.services.promote import PromoteHooks, PromoteInput, env_specs, promote
 from hermes.services.report_markdown import report_markdown
+from hermes.services.rollback import RollbackRequest, open_rollback
+from hermes.services.smoke import run_smoke
 from hermes.services.validation import load_org
 
 __all__ = ["register"]
@@ -134,24 +136,53 @@ def _status(args: argparse.Namespace) -> int:
     return ExitCode.CHECK_FAILED if failures else ExitCode.PASS
 
 
-def _promote(args: argparse.Namespace) -> int:
+def _automation(args: argparse.Namespace) -> tuple[PullRequests, HermesRepoConfig, str] | None:
     token = os.environ.get("HERMES_TOKEN")
     if not token:
         sys.stderr.write("✗ HERMES_TOKEN ausente: PR aberto com GITHUB_TOKEN não dispara o CI.\n")
+        return None
+    config = load_contract(args.repo / "hermes.yml", HermesRepoConfig)
+    prs = PullRequests(GitHubClient(token), os.environ["GITHUB_REPOSITORY"])
+    return prs, config, os.environ.get("GITHUB_REF_NAME", "main")
+
+
+def _promote(args: argparse.Namespace) -> int:
+    auto = _automation(args)
+    if auto is None:
         return ExitCode.INFRASTRUCTURE_ERROR
-    facts = _facts(args)
+    prs, config, base = auto
+    facts, repo = _facts(args), GitRepo(args.repo)
     report = (
         HermesReport.model_validate_json(args.report.read_text(encoding="utf-8"))
         if args.report.is_file()
         else None
     )
-    config = load_contract(args.repo / "hermes.yml", HermesRepoConfig)
-    slug = os.environ["GITHUB_REPOSITORY"]
-    prs = PullRequests(GitHubClient(token), slug)
-    base = os.environ.get("GITHUB_REF_NAME", "main")
-    data = PromoteInput(config, facts, report, _changed(args, facts), base)
-    lines = promote(prs, Worktree(args.repo), data)
-    sys.stdout.write("\n".join(lines) + "\n")
+    hooks = PromoteHooks(
+        smoke=lambda env, digests: run_smoke(args.repo, env, digests, config.alvos.smoke),
+        rollback=lambda env, targets, reason: open_rollback(
+            prs, repo, RollbackRequest(env, targets, reason, facts.head_sha, base)
+        ),
+    )
+    data = PromoteInput(
+        config, facts, report, _changed(args, facts), base, repo.subject(facts.head_sha)
+    )
+    sys.stdout.write("\n".join(promote(prs, Worktree(args.repo), data, hooks)) + "\n")
+    return ExitCode.PASS
+
+
+def _rollback(args: argparse.Namespace) -> int:
+    auto = _automation(args)
+    if auto is None:
+        return ExitCode.INFRASTRUCTURE_ERROR
+    prs, config, base = auto
+    env = next((e for e in env_specs(config) if e.name == args.ambiente), None)
+    if env is None:
+        sys.stderr.write(f"✗ ambiente '{args.ambiente}' não existe no hermes.yml\n")
+        return ExitCode.CONFIG_ERROR
+    repo = GitRepo(args.repo)
+    head = repo.resolve("HEAD")
+    req = RollbackRequest(env, args.target or [], args.motivo, head, base)
+    sys.stdout.write("\n".join(open_rollback(prs, repo, req)) + "\n")
     return ExitCode.PASS
 
 
@@ -180,6 +211,12 @@ def register(sub: Any) -> None:
     ci.add_argument("--org", help="caminho do hermes-org.yml")
     ci.add_argument("--execute", action="store_true", help="roda testes e scans em contêiner")
     ci.add_argument("--registry", help="prefixo de imagens; publica só em push no branch padrão")
+    rollback_cmd = sub.add_parser("rollback")
+    rollback_cmd.set_defaults(handler=_rollback)
+    rollback_cmd.add_argument("--repo", type=Path, default=Path())
+    rollback_cmd.add_argument("--ambiente", required=True)
+    rollback_cmd.add_argument("--target", action="append", help="repita para vários")
+    rollback_cmd.add_argument("--motivo", default="rollback solicitado manualmente")
     promote_cmd = sub.choices["promote"]
     promote_cmd.add_argument("--report", type=Path, default=Path("hermes-report.json"))
     setup = sub.add_parser("setup").add_subparsers(dest="scope", required=True)

@@ -87,6 +87,7 @@ class FakePRs:
         self.files: dict[str, str] = {}
         self.calls: list[str] = []
         self.reviews = reviews or []
+        self.open: list[tuple[int, str]] = []
 
     def open_branch_with_files(self, branch: str, sha: str, files: Any, message: str) -> None:
         self.files = dict(files)
@@ -99,10 +100,20 @@ class FakePRs:
     def close_open_with_prefix(
         self, prefix: str, keep: int, comment: str, label: Any = None
     ) -> list[int]:
-        return [3]
+        return [] if prefix.startswith("hermes/rollback-") else [3]
 
     def enable_auto_merge(self, node_id: str) -> None:
         self.calls.append("auto-merge")
+
+    def open_prs_with_prefix(self, prefix: str) -> list[tuple[int, str]]:
+        return [(n, b) for n, b in self.open if b.startswith(prefix)]
+
+    def files_at(self, number: int, branch: str) -> dict[str, str | None]:
+        return {f"overlay-of-{number}": "conteúdo do build novo"}
+
+    def rebase_branch_with_files(self, branch: str, sha: str, files: Any, message: str) -> None:
+        self.files = dict(files)
+        self.calls.append(f"rebase {branch} {sha[:7]}")
 
     def author_and_reviews(self, number: int) -> tuple[str, list[tuple[str, str]]]:
         return "bot", self.reviews

@@ -14,5 +14,12 @@ versão em minutos. Sem smoke, uma promoção quebrada seguia na cadeia.
 - **Rollback manual.** O workflow `hermes-rollback`, gerado por `hermes init`, roda
   `hermes rollback --ambiente X`. Em prod, a aprovação continua obrigatória (PRD001).
 
+- **Concorrência com builds novos** (achado no E2E, v0.20.1):
+  - Quando um rollback entra no ambiente, os PRs de promoção abertos para ele são refeitos
+    sobre a `main`, com o mesmo conteúdo. Sem isso, o PR ficava em conflito, o GitHub não rodava
+    o CI e ninguém o reabria.
+  - Quando uma promoção entra no ambiente, os PRs de rollback abertos para ele são fechados como
+    obsoletos. Assim, um rollback antigo não leva o ambiente de volta depois de um build mais novo.
+
 **Consequências.** Toda reversão é um PR com trilha. O smoke em contêiner valida a imagem, não
 o ambiente; com cluster, configure `urls` para testar o ambiente real.

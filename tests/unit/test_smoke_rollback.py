@@ -56,6 +56,20 @@ def test_smoke_ok_then_next_promotion(tmp_path: Path) -> None:
     assert lines[0].startswith("smoke apps-api@dev")
 
 
+class StaleRollbackPRs(FakePRs):
+    def close_open_with_prefix(
+        self, prefix: str, keep: int, comment: str, label: Any = None
+    ) -> list[int]:
+        return [95] if prefix == "hermes/rollback-dev-" else []
+
+
+def test_newer_promotion_closes_stale_rollback_of_the_env(tmp_path: Path) -> None:
+    prs = StaleRollbackPRs()
+    data = PromoteInput(SMOKE_CONFIG, TRUSTED, None, [overlay_path("apps-api", "dev")], "main")
+    lines = promote(prs, _repo_with(tmp_path, "dev"), data, _hooks(True, []))  # type: ignore[arg-type]
+    assert lines[0] == "PR de rollback #95 fechado (promoção mais nova em dev)"
+
+
 def test_smoke_failure_opens_rollback_and_stops_chain(tmp_path: Path) -> None:
     calls: list[str] = []
     prs = FakePRs()
@@ -79,6 +93,23 @@ def test_rollback_merge_suspends_chain(tmp_path: Path) -> None:
     lines = promote(prs, _repo_with(tmp_path, "dev"), data, _hooks(True, []))  # type: ignore[arg-type]
     assert "suspensa" in lines[0]
     assert prs.calls == []
+
+
+def test_rollback_merge_rebuilds_open_promotion_of_the_same_env(tmp_path: Path) -> None:
+    prs = FakePRs()
+    prs.open = [(96, "hermes/promover-dev-1b1b2fa"), (97, "hermes/promover-homolog-1b1b2fa")]
+    data = PromoteInput(
+        SMOKE_CONFIG,
+        TRUSTED,
+        None,
+        [overlay_path("apps-api", "dev")],
+        "main",
+        head_subject="hermes: rollback dev (abc1234) (#95)",
+    )
+    lines = promote(prs, _repo_with(tmp_path, "dev"), data, _hooks(True, []))  # type: ignore[arg-type]
+    assert prs.calls == [f"rebase hermes/promover-dev-1b1b2fa {TRUSTED.head_sha[:7]}"]
+    assert prs.files == {"overlay-of-96": "conteúdo do build novo"}
+    assert lines[1] == "PR #96 refeito sobre a main depois do rollback de dev"
 
 
 def test_prod_is_smoked_and_cycle_ends(tmp_path: Path) -> None:

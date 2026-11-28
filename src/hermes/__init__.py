@@ -1,3 +1,3 @@
 """Hermes: motor de CI/CD com contratos únicos, gates obrigatórios e ciclo de entrega."""
 
-__version__ = "0.9.1"
+__version__ = "0.10.0"

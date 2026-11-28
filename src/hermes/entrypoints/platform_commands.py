@@ -23,6 +23,7 @@ from hermes.domain.ci_event import EventFacts, facts_from_event, needs_verdict
 from hermes.domain.dev_mode import dev_mode_status
 from hermes.domain.findings import ExitCode, Finding
 from hermes.domain.org_setup import REQUIRED_CHECK
+from hermes.domain.signature import SignerIdentity
 from hermes.services.approvals import production_findings
 from hermes.services.ci_run import CiContext, run_ci
 from hermes.services.execute import ExecOptions
@@ -58,10 +59,18 @@ def _run_url() -> str | None:
     return f"{server}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run_id}"
 
 
-def _exec_options(args: argparse.Namespace, facts: EventFacts) -> ExecOptions | None:
+def _oidc() -> tuple[str, str] | None:
+    url, token = (os.environ.get(f"ACTIONS_ID_TOKEN_REQUEST_{k}") for k in ("URL", "TOKEN"))
+    return (url, token) if url and token else None
+
+
+def _exec_options(
+    args: argparse.Namespace, facts: EventFacts, engine_repo: str | None
+) -> ExecOptions | None:
     if not args.execute:
         return None
     product = load_contract(args.repo / "hermes.yml", HermesRepoConfig).produto
+    slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     return ExecOptions(
         product=product,
         head_sha=facts.head_sha,
@@ -69,6 +78,8 @@ def _exec_options(args: argparse.Namespace, facts: EventFacts) -> ExecOptions | 
         publish=facts.trusted and bool(args.registry),
         username=os.environ.get("GITHUB_ACTOR", "hermes"),
         token=os.environ.get("GITHUB_TOKEN"),
+        signer=SignerIdentity(engine_repo, slug) if engine_repo else None,
+        oidc=_oidc(),
     )
 
 
@@ -87,6 +98,12 @@ def _org_text(args: argparse.Namespace, slug: str) -> tuple[str | None, str]:
     owner = slug.split("/", 1)[0]
     found = client_from_env().read_file(f"{owner}/.github", "hermes-org.yml")
     return (found[0] if found else None), f"{owner}/.github:hermes-org.yml"
+
+
+def _engine_repo(org_text: str | None, source: str) -> str | None:
+    if org_text is None:
+        return os.environ.get("HERMES_ENGINE_REPO") or None
+    return parse_contract(org_text, source, HermesOrgConfig).engine.repo
 
 
 def _dev_mode(org_text: str | None, source: str) -> tuple[bool, tuple[Finding, ...]]:
@@ -116,7 +133,7 @@ def _ci(args: argparse.Namespace) -> int:
     dev_mode, dev_findings = _dev_mode(org_text, org_source)
     facts = _facts(args)
     extra = (*dev_findings, *_approval_findings(args, facts, slug, dev_mode))
-    exec_options = _exec_options(args, facts)
+    exec_options = _exec_options(args, facts, _engine_repo(org_text, org_source))
     ctx = CiContext(slug, facts, args.engine_ref, _run_url(), floor, policy, exec_options, extra)
     report = run_ci(GitRepo(args.repo), Worktree(args.repo), ctx, date.today())
     write_output(args.report, report.model_dump_json(by_alias=True, indent=2) + "\n")

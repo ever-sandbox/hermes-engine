@@ -5,7 +5,7 @@ roda também ``test`` (por alvo, em ondas), ``secrets`` e ``sast`` em contêiner
 nível que o engine ainda não executa aparecem como ``skipped:not-applicable`` com motivo.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 
 from hermes import __version__
@@ -28,6 +28,7 @@ from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Target, discover_targets
 from hermes.services.execute import EXECUTED_GATES, ExecOptions, execute_plan
 from hermes.services.planning import PlanPolicy, make_plan
+from hermes.services.signature import promoted_refs
 from hermes.services.validation import validate_worktree
 
 __all__ = ["CiContext", "run_ci"]
@@ -83,6 +84,15 @@ def _waves(tree: Worktree, plan: Plan) -> list[list[Target]]:
     return [[by_id[i] for i in wave if i in by_id] for wave in plan.waves]
 
 
+def _with_verify(repo: GitRepo, tree: Worktree, ctx: CiContext) -> ExecOptions | None:
+    """Opções de execução com os digests dos overlays alterados (gate ``signature``)."""
+    opts, facts = ctx.exec_options, ctx.facts
+    if opts is None or facts.base_sha is None:
+        return opts
+    changed = repo.changed_files(facts.base_sha, facts.head_sha)
+    return replace(opts, verify=tuple(promoted_refs(changed, tree.read)))
+
+
 def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> HermesReport:
     """Valida, planeja, executa (se pedido) e monta o relatório."""
     started, facts = datetime.now(UTC), ctx.facts
@@ -92,8 +102,9 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
     enforcement = dict(outcome.security.effective_gates())
     executed: tuple[GateResult, ...] = ()
     artifacts: tuple[Artifact, ...] = ()
-    if ctx.exec_options is not None:
-        result = execute_plan(tree.root, _waves(tree, outcome.plan), enforcement, ctx.exec_options)
+    opts = _with_verify(repo, tree, ctx)
+    if opts is not None:
+        result = execute_plan(tree.root, _waves(tree, outcome.plan), enforcement, opts)
         executed, artifacts = result.gates, result.artifacts
         findings += result.findings
     pending = _pending(enforcement, EXECUTED_GATES if ctx.exec_options else frozenset())

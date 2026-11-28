@@ -62,6 +62,9 @@ def _caller(tree: Worktree) -> Check:
     if used.group(1) != config.engine.ref:
         detail = f"caller usa {used.group(1)} e hermes.yml diz {config.engine.ref}; alinhe"
         return Check("caller", False, detail)
+    if not re.search(r"^\s*id-token:\s*write", caller, re.MULTILINE):
+        detail = "caller sem 'id-token: write': o gate signature não consegue assinar imagens"
+        return Check("caller", False, detail + "; adicione em permissions do caller")
     return Check("caller", True, f"usa o engine {config.engine.ref}")
 
 

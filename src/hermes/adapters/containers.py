@@ -4,10 +4,12 @@ O código-fonte entra montado em ``/src`` (sem ``.git`` e sem diretórios de bui
 receita roda isolada; caches de pacote são volumes nomeados do Dagger.
 """
 
+import base64
+import json
 import posixpath
 import sys
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,12 +18,23 @@ import dagger
 from dagger import dag
 
 from hermes.domain.recipes import SOURCE_MOUNT, Recipe
+from hermes.domain.signature import COSIGN_IMAGE
 
-__all__ = ["ContainerRunner", "RunResult", "session"]
+__all__ = ["ContainerRunner", "CosignAccess", "RunResult", "session"]
+
+
+@dataclass(frozen=True)
+class CosignAccess:
+    """Credenciais do cosign: (usuário, token) do registry e (URL, token) do OIDC do Actions."""
+
+    auth: tuple[str, str] | None = None
+    oidc: tuple[str, str] | None = None
+
 
 _EXCLUDE = [".git", "**/node_modules", "**/bin", "**/obj", "**/target", "**/dist", ".venv"]
 _LOG_TAIL = 20000
 CURL_IMAGE = "curlimages/curl:8.11.1"
+_COSIGN_HOME = "/home/nonroot"  # usuário 65532 da imagem do cosign
 
 
 @dataclass(frozen=True)
@@ -102,6 +115,33 @@ class ContainerRunner:
         ]
         try:
             out = await curl.with_exec(command).stdout()
+        except dagger.ExecError as exc:
+            log = _tail(f"{exc.stdout}\n{exc.stderr}")
+            return RunResult(False, exc.exit_code, log, time.monotonic() - started)
+        except dagger.DaggerError as exc:
+            return RunResult(False, -1, _tail(str(exc)), time.monotonic() - started, infra=True)
+        return RunResult(True, 0, _tail(out), time.monotonic() - started)
+
+    async def cosign(self, args: Sequence[str], ref: str, access: CosignAccess) -> RunResult:
+        """Roda o cosign (assinar/verificar) com credencial do registry e, se houver, OIDC."""
+        started = time.monotonic()
+        ctr = dag.container().from_(COSIGN_IMAGE).with_env_variable("HOME", _COSIGN_HOME)
+        if access.auth is not None:
+            user, token = access.auth
+            basic = base64.b64encode(f"{user}:{token}".encode()).decode()
+            config = json.dumps({"auths": {ref.split("/", 1)[0]: {"auth": basic}}})
+            secret = dag.set_secret("hermes-docker-config", config)
+            path = f"{_COSIGN_HOME}/.docker/config.json"
+            ctr = ctr.with_mounted_secret(path, secret, owner="65532")
+        if access.oidc is not None:
+            url, token = access.oidc
+            ctr = ctr.with_env_variable("ACTIONS_ID_TOKEN_REQUEST_URL", url)
+            ctr = ctr.with_secret_variable(
+                "ACTIONS_ID_TOKEN_REQUEST_TOKEN", dag.set_secret("hermes-oidc-token", token)
+            )
+            ctr = ctr.with_env_variable("HERMES_NONCE", str(time.time_ns()))  # assinar não é cache
+        try:
+            out = await ctr.with_exec(list(args), use_entrypoint=True).stdout()
         except dagger.ExecError as exc:
             log = _tail(f"{exc.stdout}\n{exc.stderr}")
             return RunResult(False, exc.exit_code, log, time.monotonic() - started)

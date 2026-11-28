@@ -1,0 +1,132 @@
+"""Gate ``signature``: assina as imagens publicadas e verifica as que entram num ambiente.
+
+- Push confiável: cada imagem publicada é assinada (cosign keyless). Sem assinatura, com o
+  gate bloqueante, a imagem não vira artefato e não é promovida.
+- PR que muda overlay: cada digest novo precisa de assinatura do workflow do engine para
+  este repositório. Com o gate bloqueante, falta de assinatura reprova o PR.
+"""
+
+import asyncio
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+from hermes.adapters.containers import ContainerRunner, CosignAccess, RunResult
+from hermes.adapters.yaml_loader import load_yaml
+from hermes.contracts.report import Artifact, GateResult
+from hermes.domain.findings import Finding, FindingClass, Severity
+from hermes.domain.levels import Enforcement, Gate
+from hermes.domain.logs import summarize_log
+from hermes.domain.promotion import parse_overlay_path
+from hermes.domain.signature import SignerIdentity, sign_args, verify_args
+from hermes.domain.status import CheckStatus
+
+__all__ = ["SignatureJob", "promoted_refs", "run_signature"]
+
+Judged = tuple[GateResult, Finding | None]
+
+_NO_OIDC = (
+    "Sem OIDC: o caller precisa de `permissions: id-token: write` (rode hermes init de novo "
+    "ou copie o caller atualizado)."
+)
+
+_UNSIGNED = (
+    "Só imagem construída e assinada pelo Hermes (push na main) pode ser promovida; "
+    "promova a partir de um build novo."
+)
+
+
+@dataclass(frozen=True)
+class SignatureJob:
+    """O que assinar (artefatos recém-publicados) e o que verificar (overlays alterados)."""
+
+    identity: SignerIdentity | None
+    access: CosignAccess
+    enforcement: Enforcement
+    artifacts: tuple[Artifact, ...] = ()
+    verify: tuple[tuple[str, str], ...] = ()  # (alvo, imagem@digest)
+
+
+def promoted_refs(
+    changed: Sequence[str], read: Callable[[str], str | None]
+) -> list[tuple[str, str]]:
+    """(alvo, imagem@digest) de cada overlay alterado que aponta para um digest."""
+    refs: list[tuple[str, str]] = []
+    for path in sorted(changed):
+        parsed = parse_overlay_path(path)
+        if parsed is None or not path.endswith("kustomization.yaml"):
+            continue
+        doc = load_yaml(read(path) or "", path) or {}
+        refs += [
+            (parsed[0], f"{image['name']}@{image['digest']}")
+            for image in doc.get("images", [])
+            if image.get("digest")
+        ]
+    return sorted(set(refs))
+
+
+def _judge(job: SignatureJob, target: str, result: RunResult, rule: str, what: str) -> Judged:
+    ok = result.ok
+    gate = GateResult(
+        gate=Gate.SIGNATURE,
+        target=target,
+        enforcement=job.enforcement,
+        status=CheckStatus.PASSED if ok else CheckStatus.FAILED,
+    )
+    if ok:
+        return gate, None
+    severity = Severity.BLOCK if job.enforcement is Enforcement.BLOCK else Severity.WARN
+    hint = _NO_OIDC if job.access.oidc is None and rule == "SIG001" else _UNSIGNED
+    message = f"{what} do alvo {target} falhou (exit {result.exit_code}):\n"
+    detail = message + summarize_log(result.log)
+    finding = Finding(rule, severity, FindingClass.VALIDATION, detail, hint, target, waivable=False)
+    return gate, finding
+
+
+async def _sign(
+    runner: ContainerRunner, job: SignatureJob, identity: SignerIdentity
+) -> tuple[list[Artifact], list[Judged]]:
+    refs = [f"{a.image}@{a.digest}" for a in job.artifacts]
+    results = await asyncio.gather(
+        *(runner.cosign(sign_args(r, identity), r, job.access) for r in refs)
+    )
+    judged = [
+        _judge(job, a.target, r, "SIG001", "assinatura da imagem")
+        for a, r in zip(job.artifacts, results, strict=True)
+    ]
+    kept = [
+        a.model_copy(update={"signed": r.ok})
+        for a, r in zip(job.artifacts, results, strict=True)
+        if r.ok or job.enforcement is not Enforcement.BLOCK
+    ]
+    return kept, judged
+
+
+async def _verify(
+    runner: ContainerRunner, job: SignatureJob, identity: SignerIdentity
+) -> list[Judged]:
+    results = await asyncio.gather(
+        *(runner.cosign(verify_args(ref, identity), ref, job.access) for _, ref in job.verify)
+    )
+    return [
+        _judge(job, target, r, "SIG002", f"verificação da assinatura de {ref.split('@')[0]}")
+        for (target, ref), r in zip(job.verify, results, strict=True)
+    ]
+
+
+def _skipped(job: SignatureJob) -> list[Judged]:
+    status = CheckStatus.SKIPPED_NOT_APPLICABLE
+    return [(GateResult(gate=Gate.SIGNATURE, enforcement=job.enforcement, status=status), None)]
+
+
+async def run_signature(
+    runner: ContainerRunner, job: SignatureJob
+) -> tuple[list[Artifact], list[Judged]]:
+    """Assina e verifica; retorna os artefatos que seguem (marcados ``signed``) e os gates."""
+    if job.enforcement is Enforcement.OFF:
+        return list(job.artifacts), []
+    identity = job.identity
+    if identity is None or not (job.artifacts or job.verify):
+        return list(job.artifacts), _skipped(job)
+    kept, judged = await _sign(runner, job, identity) if job.artifacts else ([], [])
+    judged += await _verify(runner, job, identity) if job.verify else []
+    return kept, judged

@@ -68,5 +68,17 @@ def test_observe_mode_keeps_compliance_and_secrets_blocking() -> None:
     assert gates[Gate.SBOM] is Enforcement.OBSERVE
 
 
+def test_warn_mode_turns_blocking_gates_into_warnings() -> None:
+    result = resolve_security(
+        SecurityLevel.WOOD, GateMode.OBSERVE, SecurityLevel.SILVER, GateMode.WARN
+    )
+    gates = result.effective_gates()
+    assert gates[Gate.SECRETS] is Enforcement.BLOCK
+    assert gates[Gate.SAST] is Enforcement.WARN
+    assert gates[Gate.SBOM] is Enforcement.OBSERVE  # já era só observar no nível
+    assert Enforcement.WARN.severity.value == "warn"
+    assert Enforcement.OBSERVE.severity.value == "info"
+
+
 def test_check_name_is_stable_contract() -> None:
     assert check_name(Gate.SAST) == "Hermes CI / sast"

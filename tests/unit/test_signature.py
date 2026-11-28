@@ -88,7 +88,7 @@ def test_unsigned_artifact_is_dropped_when_blocking_and_kept_when_observing() ->
     kept, judged = _run(FakeRunner(ok=False), observe)
     assert kept[0].signed is False
     assert judged[0][1] is not None
-    assert judged[0][1].severity is Severity.WARN
+    assert judged[0][1].severity is Severity.INFO
 
 
 def test_promotion_with_unsigned_digest_is_blocked() -> None:

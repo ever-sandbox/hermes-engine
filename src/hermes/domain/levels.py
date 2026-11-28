@@ -60,7 +60,16 @@ class Enforcement(StrEnum):
 
     OFF = "off"
     OBSERVE = "observe"
+    WARN = "warn"
     BLOCK = "block"
+
+    @property
+    def severity(self) -> "Severity":
+        """Peso do achado quando o gate falha: só informa, avisa no PR ou bloqueia o merge."""
+        return {
+            Enforcement.BLOCK: Severity.BLOCK,
+            Enforcement.WARN: Severity.WARN,
+        }.get(self, Severity.INFO)
 
 
 _LEVEL_RANK: Mapping[SecurityLevel, int] = MappingProxyType(
@@ -113,13 +122,15 @@ class ResolvedSecurity:
     findings: tuple[Finding, ...]
 
     def effective_gates(self) -> Mapping[Gate, Enforcement]:
-        """Matriz final: em modo observe/warn, só gates sempre-bloqueantes seguem bloqueando."""
+        """Matriz final. Em ``warn``, o que bloquearia vira aviso; em ``observe``, só informa.
+        Gates sempre-bloqueantes (compliance, secrets) seguem bloqueando em qualquer modo."""
         matrix = gates_for(self.level)
         if self.mode is GateMode.BLOCK:
             return matrix
+        softened = Enforcement.WARN if self.mode is GateMode.WARN else _O
         return MappingProxyType(
             {
-                gate: _B if gate in _ALWAYS_BLOCK and enf is _B else (_O if enf is _B else enf)
+                gate: (_B if gate in _ALWAYS_BLOCK else softened) if enf is _B else enf
                 for gate, enf in matrix.items()
             }
         )

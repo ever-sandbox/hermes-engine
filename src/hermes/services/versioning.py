@@ -16,7 +16,13 @@ from hermes.domain.versioning import (
 
 __all__ = ["target_paths", "target_versions"]
 
-_ROOT_EXCLUDES = (".", ":(exclude)infra/", ":(exclude).github/", ":(exclude).hermes/")
+_ROOT_EXCLUDES = (
+    ".",
+    ":(exclude)infra/",
+    ":(exclude).github/",
+    ":(exclude).hermes/",
+    ":(exclude)hermes.yml",
+)
 
 
 def target_paths(target: Target) -> tuple[str, ...]:

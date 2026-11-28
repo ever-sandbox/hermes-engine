@@ -18,9 +18,19 @@ from hermes.domain.promotion import (
     with_image_digest,
 )
 
-__all__ = ["HermesPr", "digests_in", "open_hermes_pr", "origins_in", "overlay_files"]
+__all__ = [
+    "SUPERSEDED_LABEL",
+    "HermesPr",
+    "digests_in",
+    "open_hermes_pr",
+    "origins_in",
+    "overlay_files",
+]
 
 Origins = Mapping[str, Origin]
+
+SUPERSEDED_LABEL = "hermes:substituido"
+"""Etiqueta dos PRs que o Hermes fechou por abrir um mais novo (fechado sem ela = reprovado)."""
 
 
 def digests_in(tree: Worktree, env: str) -> dict[str, tuple[str, str]]:
@@ -82,13 +92,16 @@ class HermesPr:
     automatic: bool = False
     commit_message: str = ""
     """Vazio usa o título (squash de PR com um commit usa a mensagem do commit)."""
+    superseded_note: str = "Substituído"
+    """Início do comentário nos PRs fechados por este (completado com `` por #N.``)."""
 
 
 def open_hermes_pr(prs: PullRequests, pr: HermesPr) -> list[str]:
     """Cria branch e PR, fecha os substituídos e liga o auto-merge se pedido."""
     prs.open_branch_with_files(pr.branch, pr.from_sha, pr.files, pr.commit_message or pr.title)
     number, node_id, url = prs.create(pr.branch, pr.base, pr.title, pr.body)
-    closed = prs.close_open_with_prefix(pr.supersede, number, f"Substituído por #{number}.")
+    note = f"{pr.superseded_note} por #{number}."
+    closed = prs.close_open_with_prefix(pr.supersede, number, note, SUPERSEDED_LABEL)
     if pr.automatic:
         prs.enable_auto_merge(node_id)
     return [f"PR #{number} aberto: {url}", *(f"PR #{n} fechado (substituído)" for n in closed)]

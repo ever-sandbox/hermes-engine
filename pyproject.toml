@@ -1,6 +1,6 @@
 [project]
 name = "hermes-engine"
-version = "0.13.0"
+version = "0.14.0"
 description = "Hermes: motor de CI/CD com contratos, gates e ciclo de entrega."
 readme = "README.md"
 requires-python = ">=3.12"

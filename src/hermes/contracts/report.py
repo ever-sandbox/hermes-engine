@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import ConfigDict, Field
 
-from hermes.contracts.common import RelativePath, RepoSlug, StrictModel
+from hermes.contracts.common import RepoSlug, StrictModel, TargetPath
 from hermes.domain.findings import RULE_ID_PATTERN, ExitCode, FindingClass, Severity
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.status import CacheStatus, CheckStatus
@@ -64,7 +64,7 @@ class TargetPlan(StrictModel):
     """Um alvo do plano e o motivo de ter entrado (ou não)."""
 
     id: str = Field(min_length=1)
-    path: RelativePath
+    path: TargetPath
     stack: str = Field(min_length=1)
     selected: bool
     reasons: tuple[str, ...] = Field(description="Explicação legível de --why.")

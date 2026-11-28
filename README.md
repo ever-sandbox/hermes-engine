@@ -15,7 +15,7 @@ testável e reproduzível localmente.
 ## Uso rápido
 
 ```bash
-uv tool install git+https://github.com/<org>/hermes-engine@hermes/v0.3.0
+uv tool install git+https://github.com/<org>/hermes-engine@hermes/v0.3.1
 hermes init --engine-repo <org>/hermes-engine   # prepara o repo (não sobrescreve nada)
 hermes doctor                                   # o que falta?
 hermes plan --base origin/main --why            # o que roda neste PR e por quê

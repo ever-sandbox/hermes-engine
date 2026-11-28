@@ -369,8 +369,8 @@
           "type": "string"
         },
         "path": {
-          "description": "Caminho relativo à raiz do repositório, sem '..' e sem '/' inicial.",
-          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$",
+          "description": "Diretório do alvo; '.' quando o alvo é a raiz do repositório.",
+          "pattern": "^(\\.|[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)$",
           "title": "Path",
           "type": "string"
         },

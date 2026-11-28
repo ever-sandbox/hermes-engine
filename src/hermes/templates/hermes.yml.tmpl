@@ -14,8 +14,9 @@ ciclo:
       smoke: true
     - nome: prod
       promove_de: homolog
-      producao: true          # exige candidata (rc) e aprovação de outra pessoa
+      producao: true          # exige candidata aceita (UAT) e aprovação de outra pessoa
       aprovadores: []         # vazio = aprovadores padrão da org
+      aceite: []              # quem aceita a candidata (UAT); vazio = aprovadores
 
 seguranca:
   nivel: @@NIVEL@@            # wood | bronze | silver | gold

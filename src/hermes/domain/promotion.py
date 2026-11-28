@@ -20,6 +20,7 @@ __all__ = [
     "parse_overlay_path",
     "promoted_environment",
     "promotion_branch",
+    "valid_approvers",
     "with_image_digest",
 ]
 
@@ -37,6 +38,12 @@ class EnvSpec:
     production: bool
     approvers: tuple[str, ...]
     smoke: bool = False
+    acceptors: tuple[str, ...] = ()
+
+    @property
+    def acceptance_approvers(self) -> tuple[str, ...]:
+        """Quem aceita a candidata (UAT): ``aceite`` ou, se vazio, os aprovadores."""
+        return self.acceptors or self.approvers
 
 
 def overlay_path(target_id: str, env: str) -> str:
@@ -89,6 +96,26 @@ def with_image_digest(doc: Mapping[str, Any] | None, image: str, digest: str) ->
     return result
 
 
+def valid_approvers(
+    reviews: Iterable[tuple[str, str]],
+    author: str,
+    allowed: Iterable[str] | None,
+    allow_author: bool = False,
+) -> list[str]:
+    """Quem aprovou e conta: última revisão APPROVED, permitido, e não o autor (salvo modo dev)."""
+    latest: dict[str, str] = {}
+    for user, state in reviews:
+        latest[user] = state
+    allowed_set = set(allowed) if allowed is not None else None
+    return sorted(
+        user
+        for user, state in latest.items()
+        if state == "APPROVED"
+        and (allow_author or user != author)
+        and (allowed_set is None or user in allowed_set or (allow_author and user == author))
+    )
+
+
 def approval_ok(
     reviews: Iterable[tuple[str, str]],
     author: str,
@@ -96,13 +123,4 @@ def approval_ok(
     allow_author: bool = False,
 ) -> bool:
     """Há APPROVED de alguém permitido? O autor só conta com ``allow_author`` (modo dev)."""
-    latest: dict[str, str] = {}
-    for user, state in reviews:
-        latest[user] = state
-    allowed_set = set(allowed) if allowed is not None else None
-    return any(
-        state == "APPROVED"
-        and (allow_author or user != author)
-        and (allowed_set is None or user in allowed_set or (allow_author and user == author))
-        for user, state in latest.items()
-    )
+    return bool(valid_approvers(reviews, author, allowed, allow_author))

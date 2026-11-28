@@ -11,6 +11,9 @@
 | WAI001 | warn | não | waiver expirado |
 | WAI002 | block | não | validade do waiver acima de `waivers.max_dias` da org |
 | WAI003 | block | não | waiver para regra que nunca pode ser dispensada |
+| ACE001 | block | não | PR da candidata sem aceite (UAT) de quem pode aceitar (o autor não conta) |
+| REL001 | block | não | o PR altera ou remove arquivo já liberado em `infra/releases/` |
+| REL002 | block | não | digest novo em overlay de produção fora de uma candidata aceita |
 | PRD001 | block | não | PR de promoção para produção sem APPROVED de aprovador permitido (o autor não conta) |
 | TST001 | block/warn | sim | build ou testes de um alvo falharam |
 | SEC001 | block | não | gitleaks encontrou segredo |

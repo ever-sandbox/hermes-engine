@@ -1,0 +1,141 @@
+"""Candidata e aceite (UAT): o que vai para produção é um conjunto congelado e aceito.
+
+- Candidata: manifesto imutável ``infra/releases/candidata-<N>.yaml`` com os digests do
+  ambiente anterior que diferem dos de produção.
+- Aceite: APPROVED no PR da candidata por quem pode aceitar (nunca o autor). O registro
+  ``infra/releases/aceite-candidata-<N>.yaml`` guarda o hash do manifesto, o PR e quem aceitou.
+- Produção só recebe digest que está numa candidata aceita (ADR 0012).
+"""
+
+import hashlib
+import posixpath
+import re
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+__all__ = [
+    "RELEASES_DIR",
+    "Acceptance",
+    "Candidate",
+    "acceptance_path",
+    "candidate_branch",
+    "candidate_path",
+    "differing_digests",
+    "manifest_hash",
+    "next_candidate_number",
+    "parse_acceptance_path",
+    "parse_candidate_path",
+]
+
+RELEASES_DIR = "infra/releases"
+_CANDIDATE = re.compile(rf"^{re.escape(RELEASES_DIR)}/candidata-([1-9][0-9]*)\.yaml$")
+_ACCEPTANCE = re.compile(rf"^{re.escape(RELEASES_DIR)}/aceite-candidata-([1-9][0-9]*)\.yaml$")
+
+Digests = Mapping[str, tuple[str, str]]  # alvo -> (imagem, digest)
+
+
+def candidate_path(number: int) -> str:
+    """Caminho do manifesto da candidata."""
+    return posixpath.join(RELEASES_DIR, f"candidata-{number}.yaml")
+
+
+def acceptance_path(number: int) -> str:
+    """Caminho do registro de aceite da candidata."""
+    return posixpath.join(RELEASES_DIR, f"aceite-candidata-{number}.yaml")
+
+
+def parse_candidate_path(path: str) -> int | None:
+    """Número da candidata, se o caminho é um manifesto."""
+    match = _CANDIDATE.match(path)
+    return int(match.group(1)) if match else None
+
+
+def parse_acceptance_path(path: str) -> int | None:
+    """Número da candidata, se o caminho é um registro de aceite."""
+    match = _ACCEPTANCE.match(path)
+    return int(match.group(1)) if match else None
+
+
+def next_candidate_number(files: Iterable[str]) -> int:
+    """Próximo número livre (sequencial, nunca reaproveitado depois do merge)."""
+    numbers = [n for n in map(parse_candidate_path, files) if n is not None]
+    return max(numbers, default=0) + 1
+
+
+def candidate_branch(env: str, sha: str) -> str:
+    """Branch do PR da candidata (o prefixo identifica candidatas anteriores do ambiente)."""
+    return f"hermes/candidata-{env}-{sha[:7]}"
+
+
+def manifest_hash(text: str) -> str:
+    """sha256 do manifesto como está no repositório."""
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def differing_digests(source: Digests, target: Digests) -> dict[str, tuple[str, str]]:
+    """Alvos cujo digest no ambiente de origem ainda não está no de destino."""
+    return {t: ref for t, ref in sorted(source.items()) if target.get(t) != ref}
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """Manifesto da candidata: de onde vem, para onde vai e os digests congelados."""
+
+    number: int
+    source: str
+    target: str
+    commit: str
+    digests: Mapping[str, tuple[str, str]] = field(default_factory=dict)
+
+    def to_doc(self) -> dict[str, Any]:
+        """Documento YAML do manifesto."""
+        return {
+            "candidata": self.number,
+            "de": self.source,
+            "para": self.target,
+            "commit": self.commit,
+            "alvos": {t: {"imagem": i, "digest": d} for t, (i, d) in sorted(self.digests.items())},
+        }
+
+    @classmethod
+    def from_doc(cls, doc: Mapping[str, Any]) -> "Candidate":
+        """Lê o manifesto; campo ausente é erro (manifesto é gerado pelo Hermes)."""
+        targets = doc["alvos"] or {}
+        return cls(
+            number=int(doc["candidata"]),
+            source=str(doc["de"]),
+            target=str(doc["para"]),
+            commit=str(doc["commit"]),
+            digests={t: (str(v["imagem"]), str(v["digest"])) for t, v in targets.items()},
+        )
+
+
+@dataclass(frozen=True)
+class Acceptance:
+    """Registro do aceite: hash do manifesto aceito, PR e quem aceitou."""
+
+    number: int
+    manifest_sha256: str
+    pr: int
+    accepted_by: tuple[str, ...]
+
+    def to_doc(self) -> dict[str, Any]:
+        """Documento YAML do registro."""
+        return {
+            "candidata": self.number,
+            "resultado": "aceita",
+            "manifesto_sha256": self.manifest_sha256,
+            "pr": self.pr,
+            "aceita_por": list(self.accepted_by),
+        }
+
+    @classmethod
+    def from_doc(cls, doc: Mapping[str, Any]) -> "Acceptance":
+        """Lê o registro de aceite."""
+        return cls(
+            number=int(doc["candidata"]),
+            manifest_sha256=str(doc["manifesto_sha256"]),
+            pr=int(doc["pr"]),
+            accepted_by=tuple(str(u) for u in doc.get("aceita_por", [])),
+        )

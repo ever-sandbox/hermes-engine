@@ -8,6 +8,7 @@ import json
 import os
 import sys
 from datetime import date
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,7 @@ from hermes.services.promote import (
     env_specs,
     promote,
 )
+from hermes.services.release_policy import ReleaseCheck, release_findings
 from hermes.services.report_markdown import report_markdown
 from hermes.services.rollback import RollbackRequest, open_rollback, was_rolled_back
 from hermes.services.smoke import run_smoke
@@ -91,7 +93,7 @@ def _changed(args: argparse.Namespace, facts: EventFacts) -> list[str]:
 
 def _org_text(args: argparse.Namespace, slug: str) -> tuple[str | None, str]:
     """hermes-org.yml local (--org) ou do repo ``.github`` da org (fonte da verdade no CI)."""
-    if args.org:
+    if getattr(args, "org", None):
         return Path(args.org).read_text(encoding="utf-8"), args.org
     if not os.environ.get("GITHUB_TOKEN") or "/" not in slug:
         return None, "hermes-org.yml"
@@ -123,7 +125,22 @@ def _approval_findings(
         return []
     config = load_contract(args.repo / "hermes.yml", HermesRepoConfig)
     prs = PullRequests(client_from_env(), slug)
-    return production_findings(prs, config, facts.pr_number, _changed(args, facts), dev_mode)
+    changed, repo, tree = _changed(args, facts), GitRepo(args.repo), Worktree(args.repo)
+    base = facts.base_sha or facts.head_sha
+    check = ReleaseCheck(
+        config=config,
+        pr_number=facts.pr_number,
+        changed=changed,
+        base_files=frozenset(repo.list_files(base)),
+        head_files=frozenset(tree.list_files()),
+        read_base=partial(repo.read_file, base),
+        read_head=tree.read,
+        dev_mode=dev_mode,
+    )
+    return [
+        *production_findings(prs, config, facts.pr_number, changed, dev_mode),
+        *release_findings(prs, check),
+    ]
 
 
 def _ci(args: argparse.Namespace) -> int:
@@ -194,8 +211,10 @@ def _promote(args: argparse.Namespace) -> int:
         ),
         was_rolled_back=lambda env: was_rolled_back(repo, facts.head_sha, env),
     )
+    slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
+    dev_mode, _ = _dev_mode(*_org_text(args, slug))
     data = PromoteInput(
-        config, facts, report, _changed(args, facts), base, repo.subject(facts.head_sha)
+        config, facts, report, _changed(args, facts), base, repo.subject(facts.head_sha), dev_mode
     )
     try:
         lines = promote(prs, Worktree(args.repo), data, hooks)

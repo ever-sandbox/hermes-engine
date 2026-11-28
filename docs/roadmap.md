@@ -9,8 +9,8 @@ Estado do engine em relação ao catálogo de pipelines do padrão de monorepo.
 | 3 | build | ✅ imagem por target uma vez, por digest, só em push confiável | `hermes ci --execute` |
 | 4 | entrega-continua | ✅ promoção automática para o 1º ambiente + smoke + rollback automático | `hermes promote` |
 | 5 | build-completo-noturno | 🟡 execução completa sem base já suportada; falta o agendamento no caller | evento `schedule` |
-| 6 | candidata | ⏳ | — |
-| 7 | uat | ⏳ | — |
+| 6 | candidata | ✅ manifesto imutável dos digests que diferem de prod, numerado (ADR 0012); falta tag `rc.N` e CHANGELOG | `hermes promote` |
+| 7 | uat | ✅ aceite = APPROVED no PR da candidata por `aceite` (ACE001); prod só com candidata aceita (REL002) | `hermes ci` |
 | 8 | prd | ✅ PR de digest com aprovação de não-autor (PRD001); modo dev temporário | `hermes promote` + `hermes ci` |
 | 9 | rollback | ✅ automático (smoke) e manual (`hermes-rollback`), sempre por PR | `hermes rollback` |
 | 10 | config-validacao | 🟡 contratos validados; `kustomize build` dos overlays pendente | `hermes validate` |
@@ -24,4 +24,4 @@ Estado do engine em relação ao catálogo de pipelines do padrão de monorepo.
 
 Gates executados: compliance, secrets (gitleaks), sast (Semgrep), test, vulnerability (Trivy deps), sca (Trivy licenças), sbom (Syft, CycloneDX), signature (cosign keyless, ADR 0011). Pendente: dast.
 
-Próximos passos: candidata/uat, SBOM por imagem (atestação cosign), Kyverno `verifyImages`.
+Próximos passos: tag `rc.N` e SemVer por target, SBOM por imagem (atestação cosign), Kyverno `verifyImages`.

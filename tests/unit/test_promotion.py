@@ -44,6 +44,20 @@ def test_overlay_digest_replaces_and_never_uses_tag() -> None:
     assert out["kind"] == "Kustomization"
 
 
+def test_overlay_digest_replaces_the_old_image_name_of_the_target() -> None:
+    doc = {
+        "images": [
+            {"name": "ghcr.io/acme/loja-apps-api", "digest": D1},
+            {"name": "ghcr.io/acme/sidecar", "digest": D1},
+        ]
+    }
+    out = with_image_digest(doc, "ghcr.io/acme/apps-api", D2, "apps-api")
+    assert out["images"] == [
+        {"name": "ghcr.io/acme/apps-api", "digest": D2},
+        {"name": "ghcr.io/acme/sidecar", "digest": D1},
+    ]
+
+
 def test_approval_rules() -> None:
     assert not approval_ok([("bob", "APPROVED")], "bob", None)
     assert approval_ok([("ana", "APPROVED")], "bob", {"ana"})

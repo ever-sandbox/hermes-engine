@@ -61,7 +61,7 @@ def test_init_creates_kustomize_base_and_doctor_checks_it(
     assert "sem registry" in capsys.readouterr().out
     assert main(["init", "--repo", str(repo), *ENGINE, "--registry", "ghcr.io/acme"]) == 0
     base = repo / "infra/kubernetes/kustomize/apps-api/base"
-    assert "image: ghcr.io/acme/loja-apps-api" in (base / "deployment.yaml").read_text()
+    assert "image: ghcr.io/acme/apps-api" in (base / "deployment.yaml").read_text()
     assert (base / "kustomization.yaml").is_file()
     assert not (repo / "infra/kubernetes/kustomize/apps-web").exists()
     capsys.readouterr()
@@ -182,6 +182,26 @@ def test_rollback_removes_origin_of_the_leaving_digest(tmp_path: Path) -> None:
     files = rollback_files(GitRepo(tmp_path), head, "prod", ["loja-api"])
     assert old in (files[path] or "")
     assert files[origin] is None
+
+
+def test_rollback_restores_the_image_name_of_that_time(tmp_path: Path) -> None:
+    from hermes.adapters.git import GitRepo  # noqa: PLC0415
+    from hermes.services.rollback import rollback_files  # noqa: PLC0415
+
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "config", "user.email", "dev@example.com")
+    git(tmp_path, "config", "user.name", "dev")
+    path = "infra/kubernetes/kustomize/loja-api/overlays/prod/kustomization.yaml"
+    old, new = "sha256:" + "1" * 64, "sha256:" + "2" * 64
+    write(tmp_path, path, f"images:\n- name: ghcr.io/acme/loja-loja-api\n  digest: {old}\n")
+    commit(tmp_path, "v1")
+    write(tmp_path, path, f"images:\n- name: ghcr.io/acme/loja-api\n  digest: {new}\n")
+    head = commit(tmp_path, "v2")
+    files = rollback_files(GitRepo(tmp_path), head, "prod", ["loja-api"])
+    text = files[path] or ""
+    assert "ghcr.io/acme/loja-loja-api" in text
+    assert old in text
+    assert "ghcr.io/acme/loja-api\n" not in text
 
 
 def test_was_rolled_back_from_overlay_history(tmp_path: Path) -> None:

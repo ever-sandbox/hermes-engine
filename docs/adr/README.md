@@ -19,3 +19,4 @@ aceito não é editado: é substituído por outro.
 | [0012](0012-candidata-e-aceite.md) | Candidata e aceite (UAT) antes da produção | aceito |
 | [0013](0013-semver-por-target.md) | SemVer por target a partir dos commits | aceito |
 | [0014](0014-cache-por-conteudo.md) | Imagem reaproveitada pelo hash de conteúdo | aceito |
+| [0015](0015-imagem-com-id-do-target.md) | Imagem com o ID do target | aceito |

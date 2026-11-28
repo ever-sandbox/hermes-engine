@@ -71,7 +71,7 @@ def overlay_files(
     for target, (image, digest) in sorted(digests.items()):
         path = overlay_path(target, env)
         current = load_yaml(tree.read(path) or "", path)
-        files[path] = dump_yaml(with_image_digest(current, image, digest))
+        files[path] = dump_yaml(with_image_digest(current, image, digest, target))
         origin = (origins or {}).get(target)
         if origin is not None and origin.digest == digest:
             files[origin_path(target, env)] = dump_yaml(origin.to_doc())

@@ -138,13 +138,28 @@ def promotion_branch(env: str, sha: str) -> str:
     return f"hermes/promover-{env}-{sha[:7]}"
 
 
-def with_image_digest(doc: Mapping[str, Any] | None, image: str, digest: str) -> dict[str, Any]:
-    """Kustomization com a imagem apontando para o digest (sem ``newTag``)."""
+def _same_target(name: str, image: str, target: str | None) -> bool:
+    """Entrada do mesmo alvo: mesmo nome, ou o nome antigo ``<produto>-<alvo>`` (até a v0.19)."""
+    if name == image:
+        return True
+    last = name.rsplit("/", 1)[-1]
+    return target is not None and (last == target or last.endswith(f"-{target}"))
+
+
+def with_image_digest(
+    doc: Mapping[str, Any] | None, image: str, digest: str, target: str | None = None
+) -> dict[str, Any]:
+    """Kustomization com a imagem apontando para o digest (sem ``newTag``). Com ``target``,
+    a entrada antiga do mesmo alvo (outro nome de imagem) é substituída."""
     result: dict[str, Any] = dict(doc or {})
     result.setdefault("apiVersion", "kustomize.config.k8s.io/v1beta1")
     result.setdefault("kind", "Kustomization")
     result.setdefault("resources", ["../../base"])
-    images = [dict(i) for i in result.get("images", []) if i.get("name") != image]
+    images = [
+        dict(i)
+        for i in result.get("images", [])
+        if not _same_target(str(i.get("name", "")), image, target)
+    ]
     images.append({"name": image, "digest": digest})
     result["images"] = sorted(images, key=lambda i: str(i["name"]))
     return result

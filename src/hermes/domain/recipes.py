@@ -133,6 +133,7 @@ GATE_RECIPES: Mapping[Gate, Recipe] = MappingProxyType(
 """Gates executados pelo engine nesta versão; os demais ficam pendentes com motivo."""
 
 
-def image_name(registry: str, product: str, target: Target) -> str:
-    """Endereço da imagem do alvo: ``<registry>/<produto>-<alvo>``."""
-    return posixpath.join(registry, f"{product}-{target.id}")
+def image_name(registry: str, target: Target) -> str:
+    """Endereço da imagem do alvo: ``<registry>/<alvo>``, o mesmo ID do padrão de monorepo
+    (diretório, imagem, recursos K8s, catálogo). Até a v0.19 era ``<registry>/<produto>-<alvo>``."""
+    return posixpath.join(registry, target.id)

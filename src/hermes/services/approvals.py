@@ -1,5 +1,8 @@
 """Aprovação de produção: PR que mexe em overlay de ambiente ``producao`` precisa de APPROVED
-de um aprovador permitido que não seja o autor. Reavaliado a cada revisão enviada."""
+de um aprovador permitido que não seja o autor. Reavaliado a cada revisão enviada.
+
+Em modo desenvolvimento (org, temporário), a etiqueta ``hermes:aprovado`` colocada por um
+aprovador, inclusive o próprio autor, também vale. Fora dele, a etiqueta é ignorada."""
 
 from collections.abc import Sequence
 
@@ -8,7 +11,9 @@ from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.promotion import approval_ok, parse_overlay_path
 
-__all__ = ["production_findings"]
+__all__ = ["APPROVAL_LABEL", "production_findings"]
+
+APPROVAL_LABEL = "hermes:aprovado"
 
 
 def _allowed(prs: PullRequests, approvers: Sequence[str], reviewers: set[str]) -> set[str] | None:
@@ -21,8 +26,16 @@ def _allowed(prs: PullRequests, approvers: Sequence[str], reviewers: set[str]) -
     return allowed
 
 
+def _dev_hint(dev_mode: bool) -> str:
+    return f" (modo dev: ou adicione a etiqueta {APPROVAL_LABEL})" if dev_mode else ""
+
+
 def production_findings(
-    prs: PullRequests, config: HermesRepoConfig, pr_number: int, changed: Sequence[str]
+    prs: PullRequests,
+    config: HermesRepoConfig,
+    pr_number: int,
+    changed: Sequence[str],
+    dev_mode: bool = False,
 ) -> list[Finding]:
     """Achado PRD001 (bloqueante, não dispensável) enquanto faltar a aprovação."""
     prod = {e.nome: e for e in config.ciclo.ambientes if e.producao}
@@ -30,11 +43,16 @@ def production_findings(
     if not touched:
         return []
     author, reviews = prs.author_and_reviews(pr_number)
+    if dev_mode:
+        reviews = [
+            *reviews,
+            *((u, "APPROVED") for u in prs.current_labelers(pr_number, APPROVAL_LABEL)),
+        ]
     findings: list[Finding] = []
     for env_name in sorted(touched):
         env = prod[env_name]
         allowed = _allowed(prs, env.aprovadores, {u for u, _ in reviews})
-        if not approval_ok(reviews, author, allowed):
+        if not approval_ok(reviews, author, allowed, allow_author=dev_mode):
             who = ", ".join(env.aprovadores) or "qualquer revisor"
             findings.append(
                 Finding(
@@ -42,7 +60,7 @@ def production_findings(
                     Severity.BLOCK,
                     FindingClass.POLICY,
                     f"promoção para {env_name} aguardando aprovação ({who}); o autor não conta.",
-                    "Peça revisão a um aprovador; o Hermes CI reavalia a cada revisão enviada.",
+                    f"Peça revisão a um aprovador{_dev_hint(dev_mode)}; o CI reavalia sozinho.",
                     location=f"PR #{pr_number}",
                     waivable=False,
                 )

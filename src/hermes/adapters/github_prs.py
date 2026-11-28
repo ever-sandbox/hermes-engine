@@ -79,3 +79,17 @@ class PullRequests:
         """Se o usuário é membro ativo do time."""
         found = self.gh.get(f"/orgs/{org}/teams/{team}/memberships/{user}")
         return isinstance(found, dict) and found.get("state") == "active"
+
+    def current_labelers(self, number: int, label: str) -> list[str]:
+        """Quem colocou a etiqueta, se ela ainda está no PR (remoção posterior anula)."""
+        events = self.gh.get(f"/repos/{self.repo}/issues/{number}/events?per_page=100") or []
+        actors: list[str] = []
+        for event in events:
+            if (event.get("label") or {}).get("name") != label:
+                continue
+            actor = str((event.get("actor") or {}).get("login", ""))
+            if event.get("event") == "labeled":
+                actors.append(actor)
+            elif event.get("event") == "unlabeled":
+                actors.clear()
+        return actors

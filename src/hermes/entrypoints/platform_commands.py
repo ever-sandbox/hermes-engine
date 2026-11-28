@@ -15,10 +15,12 @@ from hermes.adapters.git import GitRepo
 from hermes.adapters.github import GitHubClient, client_from_env
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree, write_output
-from hermes.adapters.yaml_loader import load_contract
+from hermes.adapters.yaml_loader import load_contract, parse_contract
+from hermes.contracts.org_config import HermesOrgConfig
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import HermesReport
 from hermes.domain.ci_event import EventFacts, facts_from_event, needs_verdict
+from hermes.domain.dev_mode import dev_mode_status
 from hermes.domain.findings import ExitCode, Finding
 from hermes.domain.org_setup import REQUIRED_CHECK
 from hermes.services.approvals import production_findings
@@ -68,29 +70,46 @@ def _changed(args: argparse.Namespace, facts: EventFacts) -> list[str]:
     return list(GitRepo(args.repo).changed_files(facts.base_sha, facts.head_sha))
 
 
-def _approval_findings(args: argparse.Namespace, facts: EventFacts, slug: str) -> list[Finding]:
+def _org_text(args: argparse.Namespace, slug: str) -> tuple[str | None, str]:
+    """hermes-org.yml local (--org) ou do repo ``.github`` da org (fonte da verdade no CI)."""
+    if args.org:
+        return Path(args.org).read_text(encoding="utf-8"), args.org
+    if not os.environ.get("GITHUB_TOKEN") or "/" not in slug:
+        return None, "hermes-org.yml"
+    owner = slug.split("/", 1)[0]
+    found = client_from_env().read_file(f"{owner}/.github", "hermes-org.yml")
+    return (found[0] if found else None), f"{owner}/.github:hermes-org.yml"
+
+
+def _dev_mode(org_text: str | None, source: str) -> tuple[bool, tuple[Finding, ...]]:
+    if org_text is None:
+        return False, ()
+    org = parse_contract(org_text, source, HermesOrgConfig)
+    dev = org.governanca.modo_dev
+    if dev is None or not dev.autoaprovacao:
+        return False, ()
+    return dev_mode_status(dev.expira, date.today())
+
+
+def _approval_findings(
+    args: argparse.Namespace, facts: EventFacts, slug: str, dev_mode: bool
+) -> list[Finding]:
     if facts.pr_number is None or not os.environ.get("GITHUB_TOKEN"):
         return []
     config = load_contract(args.repo / "hermes.yml", HermesRepoConfig)
     prs = PullRequests(client_from_env(), slug)
-    return production_findings(prs, config, facts.pr_number, _changed(args, facts))
+    return production_findings(prs, config, facts.pr_number, _changed(args, facts), dev_mode)
 
 
 def _ci(args: argparse.Namespace) -> int:
-    org_text = Path(args.org).read_text(encoding="utf-8") if args.org else None
-    floor, policy = load_org(org_text, args.org or "hermes-org.yml")
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
+    org_text, org_source = _org_text(args, slug)
+    floor, policy = load_org(org_text, org_source)
+    dev_mode, dev_findings = _dev_mode(org_text, org_source)
     facts = _facts(args)
-    ctx = CiContext(
-        slug,
-        facts,
-        args.engine_ref,
-        _run_url(),
-        floor,
-        policy,
-        _exec_options(args, facts),
-        tuple(_approval_findings(args, facts, slug)),
-    )
+    extra = (*dev_findings, *_approval_findings(args, facts, slug, dev_mode))
+    exec_options = _exec_options(args, facts)
+    ctx = CiContext(slug, facts, args.engine_ref, _run_url(), floor, policy, exec_options, extra)
     report = run_ci(GitRepo(args.repo), Worktree(args.repo), ctx, date.today())
     write_output(args.report, report.model_dump_json(by_alias=True, indent=2) + "\n")
     markdown = report_markdown(report)

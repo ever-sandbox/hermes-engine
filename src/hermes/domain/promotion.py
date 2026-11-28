@@ -89,14 +89,19 @@ def with_image_digest(doc: Mapping[str, Any] | None, image: str, digest: str) ->
 
 
 def approval_ok(
-    reviews: Iterable[tuple[str, str]], author: str, allowed: Iterable[str] | None
+    reviews: Iterable[tuple[str, str]],
+    author: str,
+    allowed: Iterable[str] | None,
+    allow_author: bool = False,
 ) -> bool:
-    """Há APPROVED de alguém permitido que não é o autor? (último estado de cada revisor)."""
+    """Há APPROVED de alguém permitido? O autor só conta com ``allow_author`` (modo dev)."""
     latest: dict[str, str] = {}
     for user, state in reviews:
         latest[user] = state
     allowed_set = set(allowed) if allowed is not None else None
     return any(
-        state == "APPROVED" and user != author and (allowed_set is None or user in allowed_set)
+        state == "APPROVED"
+        and (allow_author or user != author)
+        and (allowed_set is None or user in allowed_set or (allow_author and user == author))
         for user, state in latest.items()
     )

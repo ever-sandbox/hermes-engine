@@ -99,7 +99,10 @@ max-file-lines = 500
 warn-file-lines = 300
 size-paths = ["src", "tools", "tests"]
 literal-paths = ["."]
-literal-exclude = [".git", ".venv", "__pycache__", ".ruff_cache", ".mypy_cache", ".pytest_cache", "dist"]
+literal-exclude = [".git", ".venv", "__pycache__", ".ruff_cache", ".mypy_cache", ".pytest_cache", "dist", "site", "catalog-info.yaml"]
+# catalog-info.yaml (Backstage) precisa do slug real do repositório na anotação
+# github.com/project-slug; é o único arquivo isento e não deve ter outro dado interno.
+# site/ é a saída local do mkdocs build (ignorada pelo git).
 # Os termos proibidos (nomes de org, empresa, clusters, produtos internos) NUNCA ficam
 # neste repo público: vêm da variável HERMES_FORBIDDEN_LITERALS (secret no CI) ou do
 # arquivo local não versionado .hermes-forbidden (um termo por linha).

@@ -1,0 +1,17 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: hermes-engine
+  title: hermes-engine
+  description: Motor de CI/CD do Hermes. CLI, contratos, gates e workflows reutilizáveis.
+  annotations:
+    backstage.io/techdocs-ref: dir:.
+    github.com/project-slug: ever-sandbox/hermes-engine
+  tags:
+    - cicd
+    - python
+spec:
+  type: library
+  lifecycle: experimental
+  owner: group:default/plataforma-hermes
+  system: hermes

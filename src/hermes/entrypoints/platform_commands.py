@@ -1,0 +1,101 @@
+"""Comandos de plataforma: ``hermes ci``, ``hermes status`` e ``hermes setup org``.
+
+Lêem o ambiente do GitHub Actions (``GITHUB_*``) e delegam aos serviços.
+"""
+
+import argparse
+import json
+import os
+import sys
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from hermes.adapters.git import GitRepo
+from hermes.adapters.github import client_from_env
+from hermes.adapters.worktree import Worktree, write_output
+from hermes.domain.ci_event import EventFacts, facts_from_event, needs_verdict
+from hermes.domain.findings import ExitCode
+from hermes.domain.org_setup import REQUIRED_CHECK
+from hermes.services.ci_run import CiContext, run_ci
+from hermes.services.org_setup import apply_steps, plan_setup
+from hermes.services.report_markdown import report_markdown
+from hermes.services.validation import load_org
+
+__all__ = ["register"]
+
+
+def _facts(args: argparse.Namespace) -> EventFacts:
+    name = os.environ.get("GITHUB_EVENT_NAME")
+    if not name:
+        return EventFacts("local", GitRepo(args.repo).resolve(args.head), args.base)
+    payload: dict[str, Any] = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    return facts_from_event(name, payload, os.environ["GITHUB_SHA"])
+
+
+def _run_url() -> str | None:
+    run_id = os.environ.get("GITHUB_RUN_ID")
+    if not run_id:
+        return None
+    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+    return f"{server}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run_id}"
+
+
+def _ci(args: argparse.Namespace) -> int:
+    org_text = Path(args.org).read_text(encoding="utf-8") if args.org else None
+    floor, policy = load_org(org_text, args.org or "hermes-org.yml")
+    slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
+    ctx = CiContext(slug, _facts(args), args.engine_ref, _run_url(), floor, policy)
+    report = run_ci(GitRepo(args.repo), Worktree(args.repo), ctx, date.today())
+    write_output(args.report, report.model_dump_json(by_alias=True, indent=2) + "\n")
+    markdown = report_markdown(report)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    write_output(Path(summary), markdown, append=True) if summary else sys.stdout.write(markdown)
+    return int(report.exit_code)
+
+
+def _status(args: argparse.Namespace) -> int:
+    failures = needs_verdict(json.loads(os.environ.get("NEEDS_JSON", "{}")))
+    facts = _facts(args)
+    state = "failure" if failures else "success"
+    body = {
+        "state": state,
+        "context": REQUIRED_CHECK,
+        "description": ("; ".join(failures) or "todos os jobs passaram")[:140],
+        "target_url": _run_url(),
+    }
+    slug = os.environ["GITHUB_REPOSITORY"]
+    client_from_env().call("POST", f"/repos/{slug}/statuses/{facts.head_sha}", body)
+    sys.stdout.write(f"{REQUIRED_CHECK}: {state} em {facts.head_sha[:7]}\n")
+    return ExitCode.CHECK_FAILED if failures else ExitCode.PASS
+
+
+def _setup(args: argparse.Namespace) -> int:
+    steps = plan_setup(client_from_env(), args.org_name, args.config.read_text(encoding="utf-8"))
+    for step in steps:
+        sys.stdout.write(f"[{step.status:9}] {step.target}  {step.detail}\n")
+    if not args.apply:
+        sys.stdout.write("Plano apenas (dry-run). Para aplicar: --apply\n")
+        return ExitCode.PASS
+    sys.stdout.write(f"aplicados: {apply_steps(steps)} passo(s)\n")
+    return ExitCode.PASS
+
+
+def register(sub: Any) -> None:
+    """Adiciona os comandos de plataforma ao parser do ``hermes``."""
+    for name, handler in (("ci", _ci), ("status", _status)):
+        cmd = sub.add_parser(name)
+        cmd.set_defaults(handler=handler)
+        cmd.add_argument("--repo", type=Path, default=Path())
+        cmd.add_argument("--base", help="só local: base de comparação")
+        cmd.add_argument("--head", default="HEAD", help="só local")
+    ci = sub.choices["ci"]
+    ci.add_argument("--report", type=Path, default=Path("hermes-report.json"))
+    ci.add_argument("--engine-ref", default="local")
+    ci.add_argument("--org", help="caminho do hermes-org.yml")
+    setup = sub.add_parser("setup").add_subparsers(dest="scope", required=True)
+    org = setup.add_parser("org")
+    org.set_defaults(handler=_setup)
+    org.add_argument("org_name")
+    org.add_argument("--config", type=Path, required=True, help="hermes-org.yml local")
+    org.add_argument("--apply", action="store_true")

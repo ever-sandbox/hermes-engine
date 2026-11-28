@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 
-__all__ = ["Worktree", "read_template"]
+__all__ = ["Worktree", "read_template", "write_output"]
 
 
 @dataclass(frozen=True)
@@ -53,3 +53,10 @@ class Worktree:
 def read_template(name: str) -> str:
     """Template empacotado em ``hermes/templates``."""
     return (files("hermes") / "templates" / name).read_text(encoding="utf-8")
+
+
+def write_output(path: Path, content: str, append: bool = False) -> None:
+    """Grava um arquivo de saída (relatório, resumo do job)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a" if append else "w", encoding="utf-8") as handle:
+        handle.write(content)

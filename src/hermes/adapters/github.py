@@ -1,0 +1,103 @@
+"""Cliente mínimo da API REST do GitHub (urllib, sem dependências).
+
+O token vem de ``GH_TOKEN`` ou ``GITHUB_TOKEN`` e nunca é registrado em log nem em erro.
+"""
+
+import base64
+import json
+import os
+import urllib.error
+import urllib.request
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+__all__ = ["GitHubClient", "GitHubError", "client_from_env"]
+
+API = "https://api.github.com"
+_TIMEOUT_SECONDS = 30
+
+
+class GitHubError(Exception):
+    """Falha de infraestrutura ao falar com o GitHub."""
+
+
+@dataclass(frozen=True)
+class GitHubClient:
+    """Chamadas JSON autenticadas. ``get`` devolve ``None`` em 404."""
+
+    token: str = field(repr=False)
+    api: str = API
+
+    def _request(self, method: str, path: str, body: Mapping[str, Any] | None) -> Any:
+        if not path.startswith("/"):
+            msg = f"caminho da API deve começar com '/': {path}"
+            raise ValueError(msg)
+        data = json.dumps(body).encode() if body is not None else None
+        request = urllib.request.Request(  # noqa: S310 - URL fixa https da API
+            self.api + path,
+            data=data,
+            method=method,
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "hermes-engine",
+            },
+        )
+        with urllib.request.urlopen(request, timeout=_TIMEOUT_SECONDS) as response:  # noqa: S310
+            raw = response.read()
+        return json.loads(raw) if raw else None
+
+    def call(self, method: str, path: str, body: Mapping[str, Any] | None = None) -> Any:
+        """Executa a chamada; erro HTTP vira ``GitHubError`` com a mensagem da API."""
+        try:
+            return self._request(method, path, body)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode(errors="ignore")[:300]
+            msg = f"GitHub {method} {path}: HTTP {exc.code} {detail}"
+            raise GitHubError(msg) from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            msg = f"GitHub {method} {path}: {exc}"
+            raise GitHubError(msg) from exc
+
+    def get(self, path: str) -> Any:
+        """GET que trata 404 como ausência (``None``)."""
+        try:
+            return self._request("GET", path, None)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            msg = f"GitHub GET {path}: HTTP {exc.code}"
+            raise GitHubError(msg) from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            msg = f"GitHub GET {path}: {exc}"
+            raise GitHubError(msg) from exc
+
+    def read_file(self, repo: str, path: str) -> tuple[str, str] | None:
+        """Conteúdo e sha de um arquivo do branch padrão, ou ``None``."""
+        found = self.get(f"/repos/{repo}/contents/{path}")
+        if not isinstance(found, dict) or "content" not in found:
+            return None
+        return base64.b64decode(found["content"]).decode(), str(found["sha"])
+
+    def write_file(self, repo: str, path: str, content: str, message: str) -> None:
+        """Cria ou atualiza um arquivo no branch padrão."""
+        current = self.read_file(repo, path)
+        body: dict[str, Any] = {
+            "message": message,
+            "content": base64.b64encode(content.encode()).decode(),
+        }
+        if current is not None:
+            body["sha"] = current[1]
+        self.call("PUT", f"/repos/{repo}/contents/{path}", body)
+
+
+def client_from_env(env: Mapping[str, str] | None = None) -> GitHubClient:
+    """Cliente com o token do ambiente; sem token é erro explícito."""
+    env = os.environ if env is None else env
+    token = env.get("GH_TOKEN") or env.get("GITHUB_TOKEN")
+    if not token:
+        msg = "defina GH_TOKEN (local: export GH_TOKEN=$(gh auth token))."
+        raise GitHubError(msg)
+    return GitHubClient(token)

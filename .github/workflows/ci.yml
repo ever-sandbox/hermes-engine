@@ -1,0 +1,53 @@
+# Workflow reutilizável do Hermes. Os repos chamam via caller fino (gerado por hermes init).
+# Regra da casa: cada `run:` é UMA chamada ao CLI; toda lógica mora no engine.
+name: hermes-ci
+
+on:
+  workflow_call:
+    inputs:
+      engine-ref:
+        description: Versão fixa do engine (hermes/vX.Y.Z), igual ao engine.ref do hermes.yml.
+        type: string
+        required: true
+    secrets:
+      hermes-token:
+        description: Token de automação (PRs de promoção). Opcional nesta versão.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: plano e gates
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes ci --engine-ref "${{ inputs.engine-ref }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: hermes-report
+          path: hermes-report.json
+          if-no-files-found: error
+
+  # Publica o status "Hermes CI" (contexto exigido pelo ruleset). Roda sempre:
+  # job pulado conta como aprovado no GitHub, então o veredito é explícito.
+  hermes-ci:
+    name: Hermes CI
+    if: always()
+    needs: [plan]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes status
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          GITHUB_TOKEN: ${{ github.token }}

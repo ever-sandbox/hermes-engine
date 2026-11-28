@@ -15,12 +15,13 @@ from pathlib import Path
 
 from hermes import __version__
 from hermes.adapters.git import GitError, GitRepo
+from hermes.adapters.github import GitHubError
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig
 from hermes.domain.findings import ExitCode, exit_code_for
 from hermes.domain.levels import GateMode, SecurityLevel
-from hermes.entrypoints import render
+from hermes.entrypoints import platform_commands, render
 from hermes.services.doctor import run_doctor
 from hermes.services.planning import make_plan
 from hermes.services.scaffold import InitOptions, scaffold
@@ -107,6 +108,7 @@ def _parser() -> argparse.ArgumentParser:
     init.add_argument("--nivel", choices=[lv.value for lv in SecurityLevel], default="bronze")
     init.add_argument("--modo", choices=[m.value for m in GateMode], default="observe")
     init.add_argument("--dry-run", action="store_true")
+    platform_commands.register(sub)
     return parser
 
 
@@ -115,7 +117,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         code: int = args.handler(args)
-    except GitError as exc:
+    except (GitError, GitHubError) as exc:
         sys.stderr.write(f"✗ infraestrutura: {exc}\n")
         return ExitCode.INFRASTRUCTURE_ERROR
     except (ContractError, FileNotFoundError, ValueError) as exc:

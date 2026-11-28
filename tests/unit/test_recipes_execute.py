@@ -29,7 +29,7 @@ def test_gate_recipes_pinned() -> None:
 
 def test_image_name() -> None:
     target = Target("apps/api", Stack.DOTNET, "apps/api/Api.csproj")
-    assert image_name("ghcr.io/acme", "loja", target) == "ghcr.io/acme/loja-apps-api"
+    assert image_name("ghcr.io/acme", target) == "ghcr.io/acme/apps-api"
 
 
 def test_judge_block_vs_observe() -> None:

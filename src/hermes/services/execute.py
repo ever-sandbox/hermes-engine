@@ -135,7 +135,7 @@ async def _images(
     for target in targets:
         if not (root / target.dockerfile).is_file():
             continue
-        image = image_name(opts.registry, opts.product, target)
+        image = image_name(opts.registry, target)
         digest, cached = await _image_digest(runner, target, image, opts)
         if cached:
             reused.add(target.id)

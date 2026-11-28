@@ -78,7 +78,7 @@ def base_files(options: InitOptions, targets: list[Target]) -> dict[str, str]:
     for target in targets:
         values = {
             "ALVO": target.id,
-            "IMAGEM": image_name(options.registry, options.produto, target),
+            "IMAGEM": image_name(options.registry, target),
         }
         path = base_file(target.id)
         files[path] = _fill(read_template("base-kustomization.yaml.tmpl"), values)

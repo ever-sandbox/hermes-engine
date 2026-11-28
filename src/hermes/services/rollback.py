@@ -56,12 +56,14 @@ def rollback_files(repo: GitRepo, head: str, env: str, targets: Sequence[str]) -
         if current is None:
             continue
         shas = repo.file_history(head, path)
-        history = [(_image_of(repo, sha, path) or ("", ""))[1] for sha in shas]
+        images = [_image_of(repo, sha, path) or ("", "") for sha in shas]
+        history = [digest for _, digest in images]
         previous = previous_digest(history, current[1])
         if not previous:
             continue
+        name = next(n for n, d in images if d == previous)  # nome da imagem daquela época
         doc = load_yaml(repo.read_file(head, path) or "", path)
-        files[path] = dump_yaml(with_image_digest(doc, current[0], previous))
+        files[path] = dump_yaml(with_image_digest(doc, name, previous, target))
         origin = origin_path(target, env)
         restored = _origin_at(repo, shas, history, previous, origin)
         files[origin] = restored

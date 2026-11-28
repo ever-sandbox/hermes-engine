@@ -7,7 +7,7 @@
    aceite. A produção ainda exige a aprovação de produção (PRD001).
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from hermes.adapters.github_prs import PullRequests
@@ -24,6 +24,7 @@ from hermes.domain.release import (
     manifest_hash,
     next_candidate_number,
     parse_candidate_path,
+    rc_tag,
 )
 from hermes.services.approvals import approvers_of, dev_hint
 from hermes.services.overlays import (
@@ -34,7 +35,10 @@ from hermes.services.overlays import (
     overlay_files,
 )
 
-__all__ = ["ReleaseContext", "merged_candidate", "open_candidate", "promote_candidate"]
+__all__ = ["ReleaseContext", "Tagger", "merged_candidate", "open_candidate", "promote_candidate"]
+
+Tagger = Callable[[Candidate], list[str]]
+"""Grava ``rc.<N>`` no registry (efeito com contêiner, injetado)."""
 
 _HEADER = "# Candidata gerada pelo Hermes. Imutável depois do merge (REL001).\n"
 
@@ -55,9 +59,17 @@ def _rows(candidate: Candidate) -> str:
 
 
 def open_candidate(
-    prs: PullRequests, tree: Worktree, ctx: ReleaseContext, source: EnvSpec, target: EnvSpec
+    prs: PullRequests,
+    tree: Worktree,
+    ctx: ReleaseContext,
+    source: EnvSpec,
+    target: EnvSpec,
+    tagger: Tagger | None = None,
 ) -> list[str]:
-    """PR da candidata com os digests de ``source`` que ainda não estão em ``target``."""
+    """PR da candidata com os digests de ``source`` que ainda não estão em ``target``.
+
+    Com ``tagger``, grava ``rc.<N>`` nas imagens depois de abrir o PR.
+    """
     changes = differing_digests(digests_in(tree, source.name), digests_in(tree, target.name))
     if not changes:
         return [f"{source.name} e {target.name} já têm os mesmos digests: nada a liberar"]
@@ -69,6 +81,7 @@ def open_candidate(
         f"| Alvo | Imagem | Digest |\n|---|---|---|\n{_rows(candidate)}\n\n"
         f"**Aceite (UAT):** valide em {source.name} e aprove este PR ({who}; o autor não "
         f"conta{dev_hint(ctx.dev_mode)}). Feche o PR para reprovar.\n\n"
+        f"Imagens etiquetadas `{rc_tag(number)}` no registry (o deploy segue por digest).\n\n"
         f"Depois do merge, o Hermes abre a promoção para {target.name}.\n\n_Aberto pelo Hermes._"
     )
     pr = HermesPr(
@@ -81,7 +94,8 @@ def open_candidate(
         supersede=f"hermes/candidata-{target.name}-",
         superseded_note=f"Candidata substituída pela candidata {number}",
     )
-    return open_hermes_pr(prs, pr)
+    lines = open_hermes_pr(prs, pr)
+    return lines + (tagger(candidate) if tagger is not None else [])
 
 
 def merged_candidate(changed: Sequence[str]) -> int | None:

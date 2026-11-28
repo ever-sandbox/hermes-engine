@@ -13,6 +13,10 @@ congelava a candidata e exigia aceite antes da produção.
   - uma candidata nova substitui a anterior ainda aberta. O Hermes fecha a anterior com o
     comentário "Candidata substituída pela candidata N por #PR." e a etiqueta
     `hermes:substituido`. Candidata fechada sem essa etiqueta foi reprovada.
+  - depois de abrir o PR, o Hermes grava a etiqueta `rc.<N>` em cada imagem, no mesmo digest
+    (`crane tag`). É só rótulo: o deploy segue por digest. Antes do merge, uma candidata que
+    substitui a anterior reaproveita o número e move a etiqueta; depois do merge, o número não
+    volta a ser usado. Falha ao etiquetar aparece nas ações do relatório e não desfaz a candidata.
 - **Aceite (UAT).** ACE001 bloqueia o PR da candidata até haver APPROVED de quem pode aceitar:
   `aceite` do ambiente de produção ou, se vazio, `aprovadores`; o autor não conta. Fechar o
   PR é reprovar.
@@ -32,4 +36,5 @@ congelava a candidata e exigia aceite antes da produção.
 **Consequências.**
 - São dois PRs humanos até prod (aceite e aprovação), ambos com trilha no Git.
 - Rollback em prod só volta para um digest que já esteve numa candidata aceita.
-- Pendente: tag `rc.N` no registry, CHANGELOG por target e SemVer por target.
+- Pendente: CHANGELOG e SemVer por target (`vX.Y.Z-rc.N`) e bloqueio de escrita da etiqueta no
+  registry.

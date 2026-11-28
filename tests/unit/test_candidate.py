@@ -4,7 +4,7 @@ from typing import Any
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
 from hermes.domain.promotion import EnvSpec, Origin, origin_path, overlay_path
-from hermes.domain.release import Candidate, candidate_path
+from hermes.domain.release import Candidate, candidate_path, rc_tag, rc_tag_args
 from hermes.services.candidate import ReleaseContext, open_candidate, promote_candidate
 from hermes.services.overlays import SUPERSEDED_LABEL
 
@@ -52,10 +52,16 @@ def _overlay(root: Path, env: str, digest: str) -> None:
 def test_new_candidate_marks_the_previous_one_as_superseded(tmp_path: Path) -> None:
     _overlay(tmp_path, "homolog", D2)
     _overlay(tmp_path, "prod", D1)
-    prs = FakePRs()
-    lines = open_candidate(prs, Worktree(tmp_path), CTX, HOMOLOG, PROD)  # type: ignore[arg-type]
+    prs, tagged = FakePRs(), []
+
+    def tagger(candidate: Candidate) -> list[str]:
+        tagged.append(candidate)
+        return [f"{rc_tag(candidate.number)} gravada em apps-api"]
+
+    lines = open_candidate(prs, Worktree(tmp_path), CTX, HOMOLOG, PROD, tagger)  # type: ignore[arg-type]
     assert prs.closed == [("Candidata substituída pela candidata 1 por #12.", SUPERSEDED_LABEL)]
-    assert lines[1] == "PR #7 fechado (substituído)"
+    assert lines[1:] == ["PR #7 fechado (substituído)", "rc.1 gravada em apps-api"]
+    assert tagged[0].digests == {"apps-api": ("ghcr.io/acme/x", D2)}
 
 
 def test_production_origin_records_the_candidate(tmp_path: Path) -> None:
@@ -72,3 +78,7 @@ def test_production_origin_records_the_candidate(tmp_path: Path) -> None:
     written = Origin.from_doc(load_yaml(prs.files[origin_path("apps-api", "prod")], "origem"))
     assert written.candidate == 3
     assert "candidata" not in origin.to_doc()
+
+
+def test_rc_tag_keeps_the_digest() -> None:
+    assert rc_tag_args("ghcr.io/acme/x", D1, 4) == ["tag", f"ghcr.io/acme/x@{D1}", "rc.4"]

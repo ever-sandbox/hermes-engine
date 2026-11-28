@@ -19,6 +19,7 @@ from dagger import dag
 
 from hermes.domain.config_check import KUBECONFORM_IMAGE, KUSTOMIZE_IMAGE
 from hermes.domain.recipes import SOURCE_MOUNT, Recipe
+from hermes.domain.release import CRANE_IMAGE
 from hermes.domain.signature import COSIGN_IMAGE
 
 __all__ = ["ContainerRunner", "CosignAccess", "RunResult", "session"]
@@ -35,7 +36,7 @@ class CosignAccess:
 _EXCLUDE = [".git", "**/node_modules", "**/bin", "**/obj", "**/target", "**/dist", ".venv"]
 _LOG_TAIL = 20000
 CURL_IMAGE = "curlimages/curl:8.11.1"
-_COSIGN_HOME = "/home/nonroot"  # usuário 65532 da imagem do cosign
+_NONROOT_HOME = "/home/nonroot"  # usuário 65532 das imagens distroless do cosign e do crane
 
 
 @dataclass(frozen=True)
@@ -125,15 +126,7 @@ class ContainerRunner:
 
     async def cosign(self, args: Sequence[str], ref: str, access: CosignAccess) -> RunResult:
         """Roda o cosign (assinar/verificar) com credencial do registry e, se houver, OIDC."""
-        started = time.monotonic()
-        ctr = dag.container().from_(COSIGN_IMAGE).with_env_variable("HOME", _COSIGN_HOME)
-        if access.auth is not None:
-            user, token = access.auth
-            basic = base64.b64encode(f"{user}:{token}".encode()).decode()
-            config = json.dumps({"auths": {ref.split("/", 1)[0]: {"auth": basic}}})
-            secret = dag.set_secret("hermes-docker-config", config)
-            path = f"{_COSIGN_HOME}/.docker/config.json"
-            ctr = ctr.with_mounted_secret(path, secret, owner="65532")
+        ctr = _nonroot_tool(COSIGN_IMAGE, ref, access.auth)
         if access.oidc is not None:
             url, token = access.oidc
             ctr = ctr.with_env_variable("ACTIONS_ID_TOKEN_REQUEST_URL", url)
@@ -141,14 +134,12 @@ class ContainerRunner:
                 "ACTIONS_ID_TOKEN_REQUEST_TOKEN", dag.set_secret("hermes-oidc-token", token)
             )
             ctr = ctr.with_env_variable("HERMES_NONCE", str(time.time_ns()))  # assinar não é cache
-        try:
-            out = await ctr.with_exec(list(args), use_entrypoint=True).stdout()
-        except dagger.ExecError as exc:
-            log = _tail(f"{exc.stdout}\n{exc.stderr}")
-            return RunResult(False, exc.exit_code, log, time.monotonic() - started)
-        except dagger.DaggerError as exc:
-            return RunResult(False, -1, _tail(str(exc)), time.monotonic() - started, infra=True)
-        return RunResult(True, 0, _tail(out), time.monotonic() - started)
+        return await _exec_tool(ctr, args)
+
+    async def crane(self, args: Sequence[str], ref: str, auth: tuple[str, str] | None) -> RunResult:
+        """Roda o crane (etiquetas no registry) com credencial do registry, sem cache."""
+        ctr = _nonroot_tool(CRANE_IMAGE, ref, auth)
+        return await _exec_tool(ctr.with_env_variable("HERMES_NONCE", str(time.time_ns())), args)
 
     async def validate_overlay(self, directory: str) -> RunResult:
         """``kustomize build`` do overlay e ``kubeconform -strict`` do resultado."""
@@ -184,6 +175,29 @@ class ContainerRunner:
         registry = address.split("/", 1)[0]
         image = self._source().docker_build(dockerfile=dockerfile)
         return await image.with_registry_auth(registry, username, secret).publish(address)
+
+
+def _nonroot_tool(image: str, ref: str, auth: tuple[str, str] | None) -> dagger.Container:
+    """Ferramenta distroless (usuário 65532) com o docker config do registry de ``ref``."""
+    ctr = dag.container().from_(image).with_env_variable("HOME", _NONROOT_HOME)
+    if auth is None:
+        return ctr
+    basic = base64.b64encode(f"{auth[0]}:{auth[1]}".encode()).decode()
+    config = json.dumps({"auths": {ref.split("/", 1)[0]: {"auth": basic}}})
+    secret = dag.set_secret("hermes-docker-config", config)
+    return ctr.with_mounted_secret(f"{_NONROOT_HOME}/.docker/config.json", secret, owner="65532")
+
+
+async def _exec_tool(ctr: dagger.Container, args: Sequence[str]) -> RunResult:
+    started = time.monotonic()
+    try:
+        out = await ctr.with_exec(list(args), use_entrypoint=True).stdout()
+    except dagger.ExecError as exc:
+        log = _tail(f"{exc.stdout}\n{exc.stderr}")
+        return RunResult(False, exc.exit_code, log, time.monotonic() - started)
+    except dagger.DaggerError as exc:
+        return RunResult(False, -1, _tail(str(exc)), time.monotonic() - started, infra=True)
+    return RunResult(True, 0, _tail(out), time.monotonic() - started)
 
 
 @asynccontextmanager

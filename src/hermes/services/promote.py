@@ -52,6 +52,7 @@ class PromoteHooks:
 
     smoke: Callable[[str, dict[str, tuple[str, str]]], list[SmokeResult]]
     rollback: Callable[[EnvSpec, list[str], str], list[str]]
+    was_rolled_back: Callable[[str], bool] = lambda _env: False
 
 
 @dataclass(frozen=True)
@@ -167,5 +168,7 @@ def promote(
     current = promoted_environment(data.changed, envs)
     if current is None:
         return ["nada a promover neste commit"]
+    if hooks is not None and hooks.was_rolled_back(current):
+        return [f"{current} voltou a um digest anterior (rollback): cadeia suspensa"]
     env = next(e for e in envs if e.name == current)
     return _after_promotion(prs, tree, data, hooks, env)

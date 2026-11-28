@@ -35,7 +35,7 @@ from hermes.services.promote import (
     promote,
 )
 from hermes.services.report_markdown import report_markdown
-from hermes.services.rollback import RollbackRequest, open_rollback
+from hermes.services.rollback import RollbackRequest, open_rollback, was_rolled_back
 from hermes.services.smoke import run_smoke
 from hermes.services.validation import load_org
 
@@ -175,6 +175,7 @@ def _promote(args: argparse.Namespace) -> int:
         rollback=lambda env, targets, reason: open_rollback(
             prs, repo, RollbackRequest(env, targets, reason, facts.head_sha, base)
         ),
+        was_rolled_back=lambda env: was_rolled_back(repo, facts.head_sha, env),
     )
     data = PromoteInput(
         config, facts, report, _changed(args, facts), base, repo.subject(facts.head_sha)

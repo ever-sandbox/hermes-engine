@@ -105,3 +105,26 @@ def test_smoke_infra_error_neither_rolls_back_nor_promotes(tmp_path: Path) -> No
         promote(prs, _repo_with(tmp_path, "dev"), data, hooks)  # type: ignore[arg-type]
     assert rolled == []
     assert prs.calls == []
+
+
+def test_squash_subject_of_single_commit_is_detected() -> None:
+    """Regressão: o squash de PR com 1 commit usa a mensagem do commit, não o título."""
+    assert is_rollback_commit("chore(hermes): rollback dev (#23)")
+    assert is_rollback_commit("hermes: rollback prod (abc1234) (#30)")
+    assert not is_rollback_commit("chore(hermes): promover dev")
+
+
+def test_digest_history_detects_rollback_even_with_unknown_subject(tmp_path: Path) -> None:
+    prs = FakePRs()
+    hooks = PromoteHooks(lambda e, d: [], lambda e, t, r: [], was_rolled_back=lambda env: True)
+    data = PromoteInput(
+        SMOKE_CONFIG,
+        TRUSTED,
+        None,
+        [overlay_path("apps-api", "dev")],
+        "main",
+        head_subject="qualquer mensagem",
+    )
+    lines = promote(prs, _repo_with(tmp_path, "dev"), data, hooks)  # type: ignore[arg-type]
+    assert "suspensa" in lines[0]
+    assert prs.calls == []

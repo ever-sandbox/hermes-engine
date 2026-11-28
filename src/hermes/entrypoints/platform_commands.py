@@ -28,6 +28,7 @@ from hermes.entrypoints.event_context import (
     dev_mode,
     event_facts,
     org_text,
+    repo_config,
     run_url,
 )
 from hermes.services.approvals import production_findings
@@ -39,6 +40,9 @@ from hermes.services.report_markdown import report_markdown
 from hermes.services.validation import load_org
 
 __all__ = ["register"]
+
+OrgText = tuple[str | None, str]
+"""Conteúdo do hermes-org.yml (ou ``None``) e de onde veio."""
 
 
 def _oidc() -> tuple[str, str] | None:
@@ -75,11 +79,11 @@ def _engine_repo(org_text: str | None, source: str) -> str | None:
 
 
 def _approval_findings(
-    args: argparse.Namespace, facts: EventFacts, slug: str, dev_mode: bool
+    args: argparse.Namespace, facts: EventFacts, slug: str, dev_mode: bool, org: OrgText
 ) -> list[Finding]:
     if facts.pr_number is None or not os.environ.get("GITHUB_TOKEN"):
         return []
-    config = load_contract(args.repo / "hermes.yml", HermesRepoConfig)
+    config = repo_config(args, *org)
     prs = PullRequests(client_from_env(), slug)
     changed, repo, tree = changed_files(args, facts), GitRepo(args.repo), Worktree(args.repo)
     base = facts.base_sha or facts.head_sha
@@ -105,7 +109,7 @@ def _ci(args: argparse.Namespace) -> int:
     floor, policy = load_org(org, org_source)
     dev, dev_findings = dev_mode(org, org_source)
     facts = event_facts(args)
-    extra = (*dev_findings, *_approval_findings(args, facts, slug, dev))
+    extra = (*dev_findings, *_approval_findings(args, facts, slug, dev, (org, org_source)))
     exec_options = _exec_options(args, facts, _engine_repo(org, org_source))
     ctx = CiContext(slug, facts, args.engine_ref, run_url(), floor, policy, exec_options, extra)
     report = run_ci(GitRepo(args.repo), Worktree(args.repo), ctx, date.today())

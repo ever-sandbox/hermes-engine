@@ -197,3 +197,17 @@ def test_prod_pr_needs_approval_from_allowed_non_author() -> None:
     ok = production_findings(FakePRs([("ana", "APPROVED")]), CONFIG, 5, changed)  # type: ignore[arg-type]
     assert ok == []
     assert production_findings(FakePRs(), CONFIG, 5, [overlay_path("apps-api", "dev")]) == []  # type: ignore[arg-type]
+
+
+def test_empty_production_approvers_inherit_the_org_defaults() -> None:
+    from hermes.services.approvals import with_org_approvers  # noqa: PLC0415
+
+    empty = CONFIG.model_copy(deep=True)
+    prod = empty.ciclo.ambientes[2].model_copy(update={"aprovadores": ()})
+    ciclo = empty.ciclo.model_copy(update={"ambientes": (*empty.ciclo.ambientes[:2], prod)})
+    empty = empty.model_copy(update={"ciclo": ciclo})
+    inherited = with_org_approvers(empty, ["org*leads"])
+    assert inherited.ciclo.ambientes[2].aprovadores == ("org*leads",)
+    assert inherited.ciclo.ambientes[0].aprovadores == ()  # só produção herda
+    assert with_org_approvers(CONFIG, ["org*leads"]).ciclo.ambientes[2].aprovadores == ("ana",)
+    assert with_org_approvers(empty, []).ciclo.ambientes[2].aprovadores == ()

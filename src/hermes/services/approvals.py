@@ -11,7 +11,13 @@ from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.promotion import parse_overlay_path, valid_approvers
 
-__all__ = ["APPROVAL_LABEL", "approvers_of", "dev_hint", "production_findings"]
+__all__ = [
+    "APPROVAL_LABEL",
+    "approvers_of",
+    "dev_hint",
+    "production_findings",
+    "with_org_approvers",
+]
 
 APPROVAL_LABEL = "hermes:aprovado"
 
@@ -24,6 +30,22 @@ def _allowed(prs: PullRequests, approvers: Sequence[str], reviewers: set[str]) -
         org, team = entry.split("*", 1)
         allowed |= {u for u in reviewers if prs.is_team_member(org, team, u)}
     return allowed
+
+
+def with_org_approvers(config: HermesRepoConfig, defaults: Sequence[str]) -> HermesRepoConfig:
+    """Ambiente de produção com ``aprovadores: []`` herda ``aprovadores_padrao`` da org
+    (contrato do hermes.yml). Sem padrão da org, continua vazio: qualquer revisor que não seja
+    o autor."""
+    if not defaults:
+        return config
+    envs = tuple(
+        env.model_copy(update={"aprovadores": tuple(defaults)})
+        if env.producao and not env.aprovadores
+        else env
+        for env in config.ciclo.ambientes
+    )
+    ciclo = config.ciclo.model_copy(update={"ambientes": envs})
+    return config.model_copy(update={"ciclo": ciclo})
 
 
 def dev_hint(dev_mode: bool) -> str:

@@ -4,7 +4,15 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-__all__ = ["Approver", "EngineRef", "RelativePath", "RepoSlug", "Slug", "StrictModel"]
+__all__ = [
+    "Approver",
+    "EngineRef",
+    "RelativePath",
+    "RepoSlug",
+    "Slug",
+    "StrictModel",
+    "TargetPath",
+]
 
 
 class StrictModel(BaseModel):
@@ -42,4 +50,12 @@ RelativePath = Annotated[
     # Nenhum segmento começa com '.', o que exclui '..' e caminhos absolutos sem look-around.
     StringConstraints(pattern=r"^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$"),
     Field(description="Caminho relativo à raiz do repositório, sem '..' e sem '/' inicial."),
+]
+
+TargetPath = Annotated[
+    str,
+    StringConstraints(
+        pattern=r"^(\.|[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)$"
+    ),
+    Field(description="Diretório do alvo; '.' quando o alvo é a raiz do repositório."),
 ]

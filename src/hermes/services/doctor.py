@@ -1,0 +1,87 @@
+"""Caso de uso ``hermes doctor``: por que o Hermes não funciona neste repositório?
+
+Cada verificação diz o que está errado e como corrigir. Verificações que dependem da API do
+GitHub (secrets, rulesets, Environments) entram com ``hermes setup org``.
+"""
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+
+from hermes.adapters.git import GitError, GitRepo
+from hermes.adapters.worktree import Worktree
+from hermes.adapters.yaml_loader import ContractError, parse_contract
+from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.domain.findings import Severity
+from hermes.domain.targets import discover_targets
+from hermes.services.scaffold import CALLER_FILE
+from hermes.services.snapshot import CONFIG_FILE
+from hermes.services.validation import validate_worktree
+
+__all__ = ["Check", "run_doctor"]
+
+
+@dataclass(frozen=True)
+class Check:
+    """Resultado de uma verificação."""
+
+    name: str
+    ok: bool
+    detail: str
+    blocking: bool = True
+
+
+def _git(repo: GitRepo) -> Check:
+    try:
+        repo.ensure_full_history()
+    except GitError as exc:
+        return Check("git", False, str(exc))
+    return Check("git", True, "repositório com histórico completo")
+
+
+def _contracts(tree: Worktree, org_text: str | None, today: date) -> Check:
+    findings = validate_worktree(tree, org_text, today)
+    blocking = [f for f in findings if f.severity is Severity.BLOCK]
+    if blocking:
+        return Check("contratos", False, "; ".join(f"{f.rule_id} {f.message}" for f in blocking))
+    return Check("contratos", True, f"hermes.yml e waivers válidos ({len(findings)} aviso(s))")
+
+
+def _caller(tree: Worktree) -> Check:
+    caller = tree.read(CALLER_FILE)
+    if caller is None:
+        return Check("caller", False, f"{CALLER_FILE} não existe. Rode: hermes init")
+    try:
+        config = parse_contract(tree.read(CONFIG_FILE) or "", CONFIG_FILE, HermesRepoConfig)
+    except ContractError:
+        return Check("caller", False, "hermes.yml inválido; veja a verificação 'contratos'")
+    used = re.search(r"/\.github/workflows/ci\.yml@(\S+)", caller)
+    if used is None:
+        return Check("caller", False, f"{CALLER_FILE} não chama o workflow do engine")
+    if used.group(1) != config.engine.ref:
+        detail = f"caller usa {used.group(1)} e hermes.yml diz {config.engine.ref}; alinhe"
+        return Check("caller", False, detail)
+    return Check("caller", True, f"usa o engine {config.engine.ref}")
+
+
+def _targets(tree: Worktree) -> Check:
+    try:
+        targets = discover_targets(tree.list_files())
+    except ValueError as exc:
+        return Check("alvos", False, str(exc))
+    if not targets:
+        detail = "nenhum alvo encontrado (.csproj, pom.xml, build.gradle, angular.json)"
+        return Check("alvos", False, detail, blocking=False)
+    return Check("alvos", True, ", ".join(f"{t.id} ({t.stack})" for t in targets))
+
+
+def run_doctor(tree: Worktree, repo: GitRepo, org_text: str | None, today: date) -> list[Check]:
+    """Roda todas as verificações locais, na ordem em que um humano as corrigiria."""
+    checks: list[Callable[[], Check]] = [
+        lambda: _git(repo),
+        lambda: _contracts(tree, org_text, today),
+        lambda: _caller(tree),
+        lambda: _targets(tree),
+    ]
+    return [check() for check in checks]

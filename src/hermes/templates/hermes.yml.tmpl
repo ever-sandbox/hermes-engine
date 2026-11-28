@@ -1,0 +1,25 @@
+# hermes.yml v2. Referência: @@ENGINE_REPO@@ (schemas/hermes.schema.json)
+# Este arquivo descreve o ciclo. Promoção, rollback e hotfix acontecem por PR.
+# Em PRs, o Hermes lê este arquivo da branch BASE: mudanças aqui valem depois do merge.
+version: 2
+produto: @@PRODUTO@@
+
+ciclo:
+  canais: [pull_request, merge_main]
+  ambientes:
+    - nome: dev
+      automatico: true
+    - nome: homolog
+      promove_de: dev
+      smoke: true
+    - nome: prod
+      promove_de: homolog
+      producao: true          # exige candidata (rc) e aprovação de outra pessoa
+      aprovadores: []         # vazio = aprovadores padrão da org
+
+seguranca:
+  nivel: @@NIVEL@@            # wood | bronze | silver | gold
+  modo: @@MODO@@              # observe | warn | block (secrets e compliance sempre bloqueiam)
+
+engine:
+  ref: @@ENGINE_REF@@

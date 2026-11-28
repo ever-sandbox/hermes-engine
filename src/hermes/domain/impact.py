@@ -1,0 +1,100 @@
+"""Impacto conservador: quais alvos um conjunto de mudanças afeta, e por quê.
+
+Regras, nesta ordem, para cada arquivo alterado:
+
+1. entrada global (``hermes.yml``, ``.github/``, ``global.json`` …) → todos os alvos;
+2. dentro de um alvo → esse alvo (o mais profundo);
+3. caminho inerte (``docs/``, ``*.md`` …) → nenhum alvo;
+4. qualquer outro caminho (não mapeado) → todos os alvos. Na dúvida, roda mais.
+
+Depois, os dependentes transitivos de cada alvo selecionado também entram. O grafo usado é a
+união dos grafos base e head: remover uma aresta no PR ainda seleciona o consumidor antigo.
+"""
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from fnmatch import fnmatch
+
+from hermes.domain.targets import Target, owner_of
+
+__all__ = ["DEFAULT_GLOBAL_INPUTS", "DEFAULT_INERT", "Selection", "select_targets"]
+
+DEFAULT_GLOBAL_INPUTS: tuple[str, ...] = (
+    "hermes.yml",
+    ".hermes/*",
+    ".github/*",
+    "global.json",
+    "Directory.Build.props",
+    "Directory.Build.targets",
+    "Directory.Packages.props",
+    "nuget.config",
+    "package-lock.json",
+)
+DEFAULT_INERT: tuple[str, ...] = ("docs/*", "*.md", "LICENSE", ".gitignore", ".editorconfig")
+
+
+@dataclass(frozen=True)
+class Selection:
+    """Alvos selecionados e os motivos de cada um (``--why``)."""
+
+    reasons: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+
+    @property
+    def selected(self) -> frozenset[str]:
+        """IDs dos alvos selecionados."""
+        return frozenset(self.reasons)
+
+
+def _matches(path: str, patterns: Sequence[str]) -> bool:
+    return any(fnmatch(path, p) for p in patterns)
+
+
+def _direct(
+    changed: Iterable[str],
+    targets: Sequence[Target],
+    global_inputs: Sequence[str],
+    inert: Sequence[str],
+) -> dict[str, list[str]]:
+    reasons: dict[str, list[str]] = {}
+    everyone = [t.id for t in targets]
+    for path in sorted(changed):
+        owner = owner_of(path, targets)
+        if _matches(path, global_inputs):
+            hits, why = everyone, f"entrada global alterada: {path}"
+        elif owner is not None:
+            hits, why = [owner.id], f"arquivo alterado: {path}"
+        elif _matches(path, inert):
+            continue
+        else:
+            hits, why = everyone, f"caminho não mapeado (conservador): {path}"
+        for target_id in hits:
+            reasons.setdefault(target_id, []).append(why)
+    return reasons
+
+
+def _dependents(graph: Mapping[str, frozenset[str]]) -> dict[str, set[str]]:
+    reverse: dict[str, set[str]] = {}
+    for target_id, deps in graph.items():
+        for dep in deps:
+            reverse.setdefault(dep, set()).add(target_id)
+    return reverse
+
+
+def select_targets(
+    changed: Iterable[str],
+    targets: Sequence[Target],
+    graph: Mapping[str, frozenset[str]],
+    global_inputs: Sequence[str] = DEFAULT_GLOBAL_INPUTS,
+    inert: Sequence[str] = DEFAULT_INERT,
+) -> Selection:
+    """Seleciona alvos afetados; ``graph`` mapeia alvo → dependências (união base + head)."""
+    reasons = _direct(changed, targets, global_inputs, inert)
+    reverse = _dependents(graph)
+    queue = sorted(reasons)
+    while queue:
+        current = queue.pop(0)
+        for consumer in sorted(reverse.get(current, ())):
+            if consumer not in reasons:
+                queue.append(consumer)
+            reasons.setdefault(consumer, []).append(f"depende de {current}")
+    return Selection({k: tuple(dict.fromkeys(v)) for k, v in sorted(reasons.items())})

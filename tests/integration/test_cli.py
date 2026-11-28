@@ -1,0 +1,93 @@
+"""CLI de ponta a ponta contra um repositório git real (temporário)."""
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from hermes.entrypoints.cli import main
+
+ENGINE = ["--engine-repo", "acme/hermes-engine", "--engine-ref", "hermes/v0.1.0"]
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def write(repo: Path, rel: str, content: str = "x\n") -> None:
+    path = repo / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def commit(repo: Path, message: str) -> str:
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", message)
+    return git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "config", "user.email", "dev@example.com")
+    git(tmp_path, "config", "user.name", "dev")
+    write(tmp_path, "libs/core/Core.csproj", "<Project/>")
+    write(
+        tmp_path,
+        "apps/api/Api.csproj",
+        '<Project><ProjectReference Include="../../libs/core/Core.csproj"/></Project>',
+    )
+    write(tmp_path, "apps/web/angular.json", "{}")
+    assert main(["init", "--repo", str(tmp_path), "--produto", "loja", *ENGINE]) == 0
+    commit(tmp_path, "chore: init")
+    return tmp_path
+
+
+def test_init_is_idempotent(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["init", "--repo", str(repo), *ENGINE]) == 0
+    assert "+ " not in capsys.readouterr().out
+
+
+def test_validate_and_doctor_pass(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["validate", "--repo", str(repo)]) == 0
+    assert main(["doctor", "--repo", str(repo)]) == 0
+    out = capsys.readouterr().out
+    assert "✓ caller: usa o engine hermes/v0.1.0" in out
+
+
+def test_plan_selects_lib_consumers(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    base = git(repo, "rev-parse", "HEAD")
+    write(repo, "libs/core/Util.cs")
+    commit(repo, "feat: util")
+    assert main(["plan", "--repo", str(repo), "--base", base, "--json"]) == 0
+    plan = json.loads(capsys.readouterr().out)["plan"]
+    assert plan["waves"] == [["libs-core"], ["apps-api"]]
+    selected = {t["id"] for t in plan["targets"] if t["selected"]}
+    assert selected == {"libs-core", "apps-api"}
+
+
+def test_pr_weakening_security_is_blocked(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    base = git(repo, "rev-parse", "HEAD")
+    config = (repo / "hermes.yml").read_text().replace("nivel: bronze", "nivel: wood")
+    write(repo, "hermes.yml", config)
+    commit(repo, "chore: relax")
+    assert main(["plan", "--repo", str(repo), "--base", base, "--why"]) == 3
+    out = capsys.readouterr().out
+    assert "GOV009" in out
+    assert "nível bronze" in out
+
+
+def test_shallow_clone_fails_closed(repo: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
+    write(repo, "apps/api/X.cs")
+    commit(repo, "feat: x")
+    clone = tmp_path_factory.mktemp("shallow") / "c"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{repo}", str(clone)], check=True)
+    assert main(["plan", "--repo", str(clone), "--base", "HEAD"]) == 4
+
+
+def test_invalid_config_exits_2(repo: Path) -> None:
+    write(repo, "hermes.yml", "version: 2\nprodutoo: x\n")
+    assert main(["validate", "--repo", str(repo)]) == 2

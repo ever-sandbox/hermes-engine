@@ -1,0 +1,13 @@
+# Catálogo de regras
+
+| Regra | Severidade | Dispensável | Quando |
+|---|---|---|---|
+| CFG001 | block | não | contrato inválido (campo, tipo, chave desconhecida) |
+| CFG002 | block | não | `hermes.yml` ausente |
+| POL001 | block | não | `seguranca` abaixo do piso da org |
+| GOV001 | info | — | adoção: a base não tem `hermes.yml`, então vale o do head |
+| GOV008 | block | não | o PR adiciona waiver junto com outras mudanças |
+| GOV009 | block | não | o PR afrouxa `seguranca` em relação à base |
+| WAI001 | warn | não | waiver expirado |
+| WAI002 | block | não | validade do waiver acima de `waivers.max_dias` da org |
+| WAI003 | block | não | waiver para regra que nunca pode ser dispensada |

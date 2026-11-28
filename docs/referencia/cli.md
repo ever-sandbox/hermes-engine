@@ -1,0 +1,41 @@
+# Referência do CLI `hermes`
+
+Todos os comandos aceitam `--repo DIR` (padrão: diretório atual) e `--org hermes-org.yml`, que
+define os pisos de segurança, os limites de waiver e o engine da org.
+
+| Comando | O que faz | Precisa de Docker? |
+|---|---|---|
+| `hermes validate` | Valida `hermes.yml`, `.hermes/waivers.yml` e o piso da org | não |
+| `hermes plan --base REV [--head REV] [--why] [--json]` | Diz quais alvos rodam, em que ordem e por quê | não |
+| `hermes init [--produto X] [--engine-repo O/R] [--engine-ref hermes/vX.Y.Z] [--nivel N] [--modo M] [--dry-run]` | Cria `hermes.yml`, `waivers.yml` e o caller. Nunca sobrescreve | não |
+| `hermes doctor` | Checklist: git, contratos, caller alinhado ao engine, alvos | não |
+| `hermes-schemas export\|check\|validate` | Gera, confere e valida os contratos | não |
+
+## `hermes plan`
+
+- A config, os waivers e a política vêm de `--base` (ADR 0003). O head só fornece o diff.
+- Um clone raso (`fetch-depth: 1`) **falha** com código 4. Use `fetch-depth: 0`.
+- `--json` produz a seção `plan` do `hermes-report.json`.
+
+Como cada arquivo alterado é classificado:
+
+| Arquivo alterado | Efeito |
+|---|---|
+| `hermes.yml`, `.hermes/*`, `.github/*`, `global.json`, `Directory.*.props`, `nuget.config` | todos os alvos |
+| dentro de um alvo | esse alvo (o mais profundo) e todos os seus dependentes |
+| `docs/*`, `*.md`, `LICENSE` | nenhum alvo |
+| qualquer outro (não mapeado) | todos os alvos (conservador) |
+
+Os alvos são descobertos pelos marcadores de cada stack:
+
+| Stack | Marcadores |
+|---|---|
+| dotnet | `*.csproj` |
+| java | `pom.xml`, `build.gradle(.kts)` |
+| angular | `angular.json` |
+
+As dependências .NET vêm de `<ProjectReference>`.
+
+## Códigos de saída
+
+0 passou · 1 check falhou · 2 config inválida · 3 bloqueado por política · 4 infraestrutura.

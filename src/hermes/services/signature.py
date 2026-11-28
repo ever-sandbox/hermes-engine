@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from hermes.adapters.containers import ContainerRunner, CosignAccess, RunResult
 from hermes.adapters.yaml_loader import load_yaml
 from hermes.contracts.report import Artifact, GateResult
-from hermes.domain.findings import Finding, FindingClass, Severity
+from hermes.domain.findings import Finding, FindingClass
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.logs import summarize_log
 from hermes.domain.promotion import parse_overlay_path
@@ -74,7 +74,7 @@ def _judge(job: SignatureJob, target: str, result: RunResult, rule: str, what: s
     )
     if ok:
         return gate, None
-    severity = Severity.BLOCK if job.enforcement is Enforcement.BLOCK else Severity.WARN
+    severity = job.enforcement.severity
     hint = _NO_OIDC if job.access.oidc is None and rule == "SIG001" else _UNSIGNED
     message = f"{what} do alvo {target} falhou (exit {result.exit_code}):\n"
     detail = message + summarize_log(result.log)

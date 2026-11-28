@@ -39,7 +39,10 @@ def test_judge_block_vs_observe() -> None:
     assert finding is not None
     assert finding.severity is Severity.BLOCK
     assert "erro final" in finding.message
-    _, warn = _judge(Gate.SAST, Enforcement.OBSERVE, failed, None)
+    _, info = _judge(Gate.SAST, Enforcement.OBSERVE, failed, None)
+    assert info is not None
+    assert info.severity is Severity.INFO
+    _, warn = _judge(Gate.SAST, Enforcement.WARN, failed, None)
     assert warn is not None
     assert warn.severity is Severity.WARN
     ok_gate, none = _judge(Gate.SECRETS, Enforcement.BLOCK, RunResult(True, 0, "", 0.1), None)

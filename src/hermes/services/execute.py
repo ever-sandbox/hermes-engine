@@ -95,7 +95,7 @@ def _judge(
     gate_result = GateResult(gate=gate, target=target, enforcement=enforcement, status=status)
     if result.ok:
         return gate_result, None
-    severity = Severity.BLOCK if enforcement is Enforcement.BLOCK else Severity.WARN
+    severity = enforcement.severity
     where = f"alvo {target}" if target else "repositório"
     message = f"{gate} falhou no {where} (exit {result.exit_code}):\n{summarize_log(result.log)}"
     finding = Finding(_RULE[gate], severity, FindingClass.VALIDATION, message, _FIX[gate], target)

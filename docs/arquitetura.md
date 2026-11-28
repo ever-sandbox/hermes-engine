@@ -76,8 +76,10 @@ Cada nível é um superconjunto do anterior.
 | dast | – | – | observe | block |
 
 `seguranca.modo` (`observe`, `warn` ou `block`) permite adotar aos poucos. Fora do modo
-`block`, os gates bloqueantes viram informativos, **exceto `compliance` e `secrets`**, que
-bloqueiam sempre.
+`block`, os gates que bloqueariam deixam de bloquear, **exceto `compliance` e `secrets`**, que
+bloqueiam sempre:
+- **`warn`:** a falha vira aviso no resumo do PR (exigência `warn`, achado `warn`).
+- **`observe`:** a falha só fica registrada como informação (exigência `observe`, achado `info`).
 
 ## Gates que ninguém consegue contornar
 

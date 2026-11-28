@@ -20,20 +20,13 @@ from hermes.domain.signature import SignerIdentity
 from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Target
 from hermes.domain.versioning import build_tag
+from hermes.domain.waiving import GATE_RULE
 from hermes.services.config_validation import validate_overlays
 from hermes.services.signature import SignatureJob, run_signature
 
 __all__ = ["EXECUTED_GATES", "ExecOptions", "ExecOutcome", "execute_plan"]
 
 EXECUTED_GATES = frozenset({Gate.TEST, Gate.SIGNATURE, *GATE_RECIPES})
-_RULE = {
-    Gate.TEST: "TST001",
-    Gate.SECRETS: "SEC001",
-    Gate.SAST: "SAS001",
-    Gate.VULNERABILITY: "VUL001",
-    Gate.SCA: "SCA001",
-    Gate.SBOM: "SBM001",
-}
 _FIX = {
     Gate.TEST: "Reproduza localmente com o comando do log e corrija build/testes do alvo.",
     Gate.SECRETS: "Remova o segredo, revogue-o na origem e reescreva o histórico se preciso.",
@@ -98,7 +91,9 @@ def _judge(
     severity = enforcement.severity
     where = f"alvo {target}" if target else "repositório"
     message = f"{gate} falhou no {where} (exit {result.exit_code}):\n{summarize_log(result.log)}"
-    finding = Finding(_RULE[gate], severity, FindingClass.VALIDATION, message, _FIX[gate], target)
+    finding = Finding(
+        GATE_RULE[gate][0], severity, FindingClass.VALIDATION, message, _FIX[gate], target
+    )
     return gate_result, finding
 
 

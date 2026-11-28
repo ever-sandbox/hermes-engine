@@ -31,6 +31,8 @@ class RunResult:
     exit_code: int
     log: str
     seconds: float
+    infra: bool = False
+    """Falha de infraestrutura (registry, engine), não do código ou do app."""
 
 
 def _tail(text: str) -> str:
@@ -65,12 +67,18 @@ class ContainerRunner:
             return RunResult(False, exc.exit_code, log, time.monotonic() - started)
         return RunResult(True, 0, _tail(out), time.monotonic() - started)
 
-    async def smoke(self, image_ref: str, port: int, path: str, url: str | None) -> RunResult:
+    async def smoke(
+        self, image_ref: str, port: int, path: str, url: str | None, auth: tuple[str, str] | None
+    ) -> RunResult:
         """Health HTTP: na URL do ambiente, ou na imagem (por digest) subida como serviço."""
         started = time.monotonic()
         curl = dag.container().from_(CURL_IMAGE)
         if url is None:
-            service = dag.container().from_(image_ref).with_exposed_port(port).as_service()
+            app = dag.container()
+            if auth is not None:
+                secret = dag.set_secret("hermes-registry-token", auth[1])
+                app = app.with_registry_auth(image_ref.split("/", 1)[0], auth[0], secret)
+            service = app.from_(image_ref).with_exposed_port(port).as_service()
             curl = curl.with_service_binding("app", service)
             url = f"http://app:{port}"
         command = [
@@ -90,6 +98,8 @@ class ContainerRunner:
         except dagger.ExecError as exc:
             log = _tail(f"{exc.stdout}\n{exc.stderr}")
             return RunResult(False, exc.exit_code, log, time.monotonic() - started)
+        except dagger.DaggerError as exc:
+            return RunResult(False, -1, _tail(str(exc)), time.monotonic() - started, infra=True)
         return RunResult(True, 0, _tail(out), time.monotonic() - started)
 
     async def publish_image(self, dockerfile: str, address: str, username: str, token: str) -> str:

@@ -87,3 +87,21 @@ def test_prod_is_smoked_and_cycle_ends(tmp_path: Path) -> None:
     lines = promote(FakePRs(), _repo_with(tmp_path, "prod"), data, _hooks(True, calls))  # type: ignore[arg-type]
     assert calls == ["smoke prod"]
     assert "ciclo concluído" in lines[-1]
+
+
+def test_smoke_infra_error_neither_rolls_back_nor_promotes(tmp_path: Path) -> None:
+    import pytest  # noqa: PLC0415
+
+    from hermes.services.promote import SmokeUnavailableError  # noqa: PLC0415
+
+    def smoke(env: str, digests: dict[str, Any]) -> list[SmokeResult]:
+        return [SmokeResult("apps-api", False, "smoke indisponível", infra=True)]
+
+    rolled: list[str] = []
+    hooks = PromoteHooks(smoke, lambda env, t, r: rolled.append(r) or [])
+    prs = FakePRs()
+    data = PromoteInput(SMOKE_CONFIG, TRUSTED, None, [overlay_path("apps-api", "dev")], "main")
+    with pytest.raises(SmokeUnavailableError):
+        promote(prs, _repo_with(tmp_path, "dev"), data, hooks)  # type: ignore[arg-type]
+    assert rolled == []
+    assert prs.calls == []

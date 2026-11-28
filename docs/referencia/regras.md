@@ -4,6 +4,8 @@
 |---|---|---|---|
 | CFG001 | block | não | contrato inválido (campo, tipo, chave desconhecida) |
 | CFG002 | block | não | `hermes.yml` ausente |
+| CFG010 | block | não | overlay alterado não renderiza (`kustomize build`) ou falha no `kubeconform -strict` |
+| CFG011 | block | não | imagem de overlay sem `digest: sha256:...` ou com tag |
 | POL001 | block | não | `seguranca` abaixo do piso da org |
 | GOV001 | info | — | adoção: a base não tem `hermes.yml`, então vale o do head |
 | GOV008 | block | não | o PR adiciona waiver junto com outras mudanças |

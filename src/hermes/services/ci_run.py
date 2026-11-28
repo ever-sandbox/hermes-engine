@@ -24,11 +24,13 @@ from hermes.contracts.report import (
     SecurityInfo,
 )
 from hermes.domain.ci_event import EventFacts
+from hermes.domain.config_check import overlays_to_validate
 from hermes.domain.findings import Finding, FindingClass, Severity, exit_code_for
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.recipes import SBOM_FILE
 from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Target, discover_targets
+from hermes.services.config_validation import overlay_image_findings
 from hermes.services.execute import EXECUTED_GATES, ExecOptions, execute_plan
 from hermes.services.planning import PlanPolicy, make_plan
 from hermes.services.signature import promoted_refs
@@ -89,13 +91,21 @@ def _waves(tree: Worktree, plan: Plan) -> list[list[Target]]:
     return [[by_id[i] for i in wave if i in by_id] for wave in plan.waves]
 
 
-def _with_verify(repo: GitRepo, tree: Worktree, ctx: CiContext) -> ExecOptions | None:
-    """Opções de execução com os digests dos overlays alterados (gate ``signature``)."""
-    opts, facts = ctx.exec_options, ctx.facts
-    if opts is None or facts.base_sha is None:
-        return opts
-    changed = repo.changed_files(facts.base_sha, facts.head_sha)
-    return replace(opts, verify=tuple(promoted_refs(changed, tree.read)))
+def _changed(repo: GitRepo, ctx: CiContext) -> tuple[str, ...] | None:
+    """Arquivos alterados; ``None`` sem base (execução completa: valida todos os overlays)."""
+    facts = ctx.facts
+    return repo.changed_files(facts.base_sha, facts.head_sha) if facts.base_sha else None
+
+
+def _with_overlays(
+    tree: Worktree, ctx: CiContext, changed: tuple[str, ...] | None, overlays: tuple[str, ...]
+) -> ExecOptions | None:
+    """Opções de execução com os digests a verificar (signature) e os overlays a validar."""
+    opts = ctx.exec_options
+    if opts is None:
+        return None
+    verify = tuple(promoted_refs(changed, tree.read)) if changed is not None else ()
+    return replace(opts, verify=verify, overlays=overlays)
 
 
 def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> HermesReport:
@@ -107,7 +117,11 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
     enforcement = dict(outcome.security.effective_gates())
     executed: tuple[GateResult, ...] = ()
     artifacts: tuple[Artifact, ...] = ()
-    opts = _with_verify(repo, tree, ctx)
+    changed = _changed(repo, ctx)
+    files = tree.list_files()
+    overlays = overlays_to_validate(files if changed is None else changed, files)
+    findings += overlay_image_findings(tree, overlays)
+    opts = _with_overlays(tree, ctx, changed, overlays)
     if opts is not None:
         result = execute_plan(tree.root, _waves(tree, outcome.plan), enforcement, opts)
         executed, artifacts = result.gates, result.artifacts

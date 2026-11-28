@@ -1,0 +1,46 @@
+"""``config-validacao``: os overlays alterados renderizam, são válidos e usam só digest.
+
+- CFG011 (puro, sempre): imagem de overlay sem digest ou com tag.
+- CFG010 (com ``--execute``): ``kustomize build`` + ``kubeconform -strict`` falhou.
+"""
+
+import asyncio
+import posixpath
+from collections.abc import Sequence
+
+from hermes.adapters.containers import ContainerRunner
+from hermes.adapters.worktree import Worktree
+from hermes.adapters.yaml_loader import load_yaml
+from hermes.domain.config_check import image_findings
+from hermes.domain.findings import Finding, FindingClass, Severity
+from hermes.domain.logs import summarize_log
+
+__all__ = ["overlay_image_findings", "validate_overlays"]
+
+
+def overlay_image_findings(tree: Worktree, overlays: Sequence[str]) -> list[Finding]:
+    """CFG011 de cada overlay a validar."""
+    findings: list[Finding] = []
+    for directory in overlays:
+        path = posixpath.join(directory, "kustomization.yaml")
+        findings += image_findings(path, load_yaml(tree.read(path) or "", path))
+    return findings
+
+
+async def validate_overlays(runner: ContainerRunner, overlays: Sequence[str]) -> list[Finding]:
+    """CFG010 de cada overlay que não renderiza ou não passa no kubeconform."""
+    results = await asyncio.gather(*(runner.validate_overlay(d) for d in overlays))
+    return [
+        Finding(
+            "CFG010",
+            Severity.BLOCK,
+            FindingClass.VALIDATION,
+            f"{directory}: overlay inválido (exit {result.exit_code}):\n"
+            + summarize_log(result.log),
+            "Rode `kustomize build` no diretório e corrija o recurso apontado pelo kubeconform.",
+            directory,
+            waivable=False,
+        )
+        for directory, result in zip(overlays, results, strict=True)
+        if not result.ok
+    ]

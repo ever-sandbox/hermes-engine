@@ -13,7 +13,7 @@ Estado do engine em relação ao catálogo de pipelines do padrão de monorepo.
 | 7 | uat | ✅ aceite = APPROVED no PR da candidata por `aceite` (ACE001); prod só com candidata aceita (REL002) | `hermes ci` |
 | 8 | prd | ✅ PR de digest com aprovação de não-autor (PRD001); modo dev temporário | `hermes promote` + `hermes ci` |
 | 9 | rollback | ✅ automático (smoke) e manual (`hermes-rollback`), sempre por PR | `hermes rollback` |
-| 10 | config-validacao | 🟡 contratos validados; `kustomize build` dos overlays pendente | `hermes validate` |
+| 10 | config-validacao | ✅ contratos; overlays do target alterado com `kustomize build` + `kubeconform -strict` (CFG010) e só digest (CFG011) | `hermes ci` |
 | 11 | seg-varredura-continua | ⏳ | — |
 | 12 | dep-atualizacao | ⏳ | — |
 | 13 | img-base-reconstrucao | ⏳ | — |

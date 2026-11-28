@@ -13,6 +13,7 @@ from hermes.adapters.containers import ContainerRunner, RunResult, session
 from hermes.contracts.report import Artifact, GateResult
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.levels import Enforcement, Gate
+from hermes.domain.logs import summarize_log
 from hermes.domain.recipes import GATE_RECIPES, image_name, recipe_for_target
 from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Target
@@ -58,8 +59,7 @@ def _judge(
         return gate_result, None
     severity = Severity.BLOCK if enforcement is Enforcement.BLOCK else Severity.WARN
     where = f"alvo {target}" if target else "repositório"
-    last_lines = "\n".join(result.log.strip().splitlines()[-15:])
-    message = f"{gate} falhou no {where} (exit {result.exit_code}):\n{last_lines}"
+    message = f"{gate} falhou no {where} (exit {result.exit_code}):\n{summarize_log(result.log)}"
     finding = Finding(_RULE[gate], severity, FindingClass.VALIDATION, message, _FIX[gate], target)
     return gate_result, finding
 

@@ -58,3 +58,16 @@ def test_only_push_on_default_branch_is_trusted() -> None:
         "c" * 40,
     )
     assert (main.trusted, feature.trusted, pr.trusted) == (True, False, False)
+
+
+def test_summarize_log_keeps_the_cause() -> None:
+    from hermes.domain.logs import summarize_log  # noqa: PLC0415
+
+    log = "\n".join(
+        ["npm error code EUSAGE", "npm error `npm ci` can only install ... in sync"]
+        + [f"npm error usage line {i}" for i in range(30)]
+        + ["\x1b[31mfim\x1b[0m"]
+    )
+    summary = summarize_log(log)
+    assert "in sync" in summary
+    assert summary.splitlines()[-1] == "fim"

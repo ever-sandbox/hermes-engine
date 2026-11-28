@@ -19,7 +19,7 @@ from hermes.domain.recipes import SOURCE_MOUNT, Recipe
 __all__ = ["ContainerRunner", "RunResult", "session"]
 
 _EXCLUDE = [".git", "**/node_modules", "**/bin", "**/obj", "**/target", "**/dist", ".venv"]
-_LOG_TAIL = 4000
+_LOG_TAIL = 20000
 
 
 @dataclass(frozen=True)

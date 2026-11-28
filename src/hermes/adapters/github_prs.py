@@ -25,21 +25,26 @@ class PullRequests:
     repo: str
 
     def open_branch_with_files(
-        self, branch: str, from_sha: str, files: Mapping[str, str], message: str
+        self, branch: str, from_sha: str, files: Mapping[str, str | None], message: str
     ) -> None:
-        """Cria a branch a partir de ``from_sha`` e grava os arquivos (um commit por arquivo)."""
+        """Cria a branch a partir de ``from_sha`` e grava os arquivos (um commit por arquivo).
+
+        Conteúdo ``None`` remove o arquivo (se ele existir).
+        """
         self.gh.call(
             "POST", f"/repos/{self.repo}/git/refs", {"ref": f"refs/heads/{branch}", "sha": from_sha}
         )
         for path, content in files.items():
             current = self.gh.get(f"/repos/{self.repo}/contents/{path}?ref={branch}")
-            body: dict[str, str] = {
-                "message": message,
-                "branch": branch,
-                "content": base64.b64encode(content.encode()).decode(),
-            }
-            if isinstance(current, dict) and "sha" in current:
-                body["sha"] = str(current["sha"])
+            sha = str(current["sha"]) if isinstance(current, dict) and "sha" in current else None
+            body: dict[str, str] = {"message": message, "branch": branch}
+            if sha is not None:
+                body["sha"] = sha
+            if content is None:
+                if sha is not None:
+                    self.gh.call("DELETE", f"/repos/{self.repo}/contents/{path}", body)
+                continue
+            body["content"] = base64.b64encode(content.encode()).decode()
             self.gh.call("PUT", f"/repos/{self.repo}/contents/{path}", body)
 
     def create(self, branch: str, base: str, title: str, body: str) -> tuple[int, str, str]:

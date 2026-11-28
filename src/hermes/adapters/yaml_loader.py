@@ -12,7 +12,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 from ruamel.yaml.events import AliasEvent
 
-__all__ = ["ContractError", "load_contract", "load_yaml"]
+__all__ = ["ContractError", "load_contract", "load_yaml", "parse_contract"]
 
 MAX_BYTES = 256 * 1024
 
@@ -44,9 +44,9 @@ def load_yaml(text: str, source: str) -> Any:
         raise ContractError(msg) from exc
 
 
-def load_contract[M: BaseModel](path: Path, model: type[M]) -> M:
-    """Lê e valida um arquivo de contrato contra o modelo, com erros legíveis."""
-    data = load_yaml(path.read_text(encoding="utf-8"), str(path))
+def parse_contract[M: BaseModel](text: str, source: str, model: type[M]) -> M:
+    """Valida um texto YAML contra o modelo, com erros que apontam arquivo e campo."""
+    data = load_yaml(text, source)
     try:
         return model.model_validate(data)
     except ValidationError as exc:
@@ -54,5 +54,10 @@ def load_contract[M: BaseModel](path: Path, model: type[M]) -> M:
             f"  - {'.'.join(str(p) for p in err['loc']) or '(raiz)'}: {err['msg']}"
             for err in exc.errors()
         )
-        msg = f"{path}: não segue o contrato {model.__name__}:\n{problems}"
+        msg = f"{source}: não segue o contrato {model.__name__}:\n{problems}"
         raise ContractError(msg) from exc
+
+
+def load_contract[M: BaseModel](path: Path, model: type[M]) -> M:
+    """Lê e valida um arquivo de contrato do disco."""
+    return parse_contract(path.read_text(encoding="utf-8"), str(path), model)

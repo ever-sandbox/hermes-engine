@@ -1,0 +1,21 @@
+# Caller fino do Hermes: não coloque lógica aqui. Toda a lógica mora no engine.
+name: hermes
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+  packages: write
+  id-token: write
+
+jobs:
+  hermes:
+    uses: @@ENGINE_REPO@@/.github/workflows/ci.yml@@@ENGINE_REF@@
+    secrets:
+      hermes-token: ${{ secrets.HERMES_PAT }}

@@ -1,0 +1,128 @@
+"""CLI ``hermes``. Cada comando só lê argumentos, chama um serviço e renderiza.
+
+hermes validate            contratos da cópia de trabalho
+hermes plan --base REV     o que roda e por quê (--why, --json)
+hermes init                prepara o repositório (não sobrescreve nada)
+hermes doctor              diagnóstico local
+"""
+
+import argparse
+import re
+import sys
+from collections.abc import Callable, Sequence
+from datetime import date
+from pathlib import Path
+
+from hermes import __version__
+from hermes.adapters.git import GitError, GitRepo
+from hermes.adapters.worktree import Worktree
+from hermes.adapters.yaml_loader import ContractError, parse_contract
+from hermes.contracts.org_config import HermesOrgConfig
+from hermes.domain.findings import ExitCode, exit_code_for
+from hermes.domain.levels import GateMode, SecurityLevel
+from hermes.entrypoints import render
+from hermes.services.doctor import run_doctor
+from hermes.services.planning import make_plan
+from hermes.services.scaffold import InitOptions, scaffold
+from hermes.services.validation import load_org, validate_worktree
+
+__all__ = ["main"]
+
+
+def _org_text(args: argparse.Namespace) -> str | None:
+    return Path(args.org).read_text(encoding="utf-8") if args.org else None
+
+
+def _validate(args: argparse.Namespace) -> int:
+    findings = validate_worktree(Worktree(args.repo), _org_text(args), date.today())
+    render.render_findings(findings, sys.stdout)
+    return exit_code_for(findings)
+
+
+def _plan(args: argparse.Namespace) -> int:
+    floor, policy = load_org(_org_text(args), args.org or "hermes-org.yml")
+    outcome = make_plan(GitRepo(args.repo), args.base, args.head, date.today(), floor, policy)
+    if args.json:
+        render.render_plan_json(outcome, sys.stdout)
+    else:
+        render.render_plan(outcome, args.why, sys.stdout)
+    return exit_code_for(outcome.findings)
+
+
+def _init_options(args: argparse.Namespace) -> InitOptions:
+    engine_repo, engine_ref = args.engine_repo, args.engine_ref
+    if args.org:
+        org = parse_contract(_org_text(args) or "", args.org, HermesOrgConfig)
+        engine_repo, engine_ref = engine_repo or org.engine.repo, engine_ref or org.engine.ref
+    if not engine_repo:
+        msg = "informe --engine-repo <owner>/<repo> ou --org hermes-org.yml"
+        raise ContractError(msg)
+    produto = args.produto or re.sub(r"[^a-z0-9-]+", "-", args.repo.resolve().name.lower())
+    return InitOptions(
+        produto,
+        engine_repo,
+        engine_ref or f"hermes/v{__version__}",
+        SecurityLevel(args.nivel),
+        GateMode(args.modo),
+    )
+
+
+def _init(args: argparse.Namespace) -> int:
+    result = scaffold(Worktree(args.repo), _init_options(args), args.dry_run)
+    render.render_init(result, args.dry_run, sys.stdout)
+    return ExitCode.PASS
+
+
+def _doctor(args: argparse.Namespace) -> int:
+    checks = run_doctor(Worktree(args.repo), GitRepo(args.repo), _org_text(args), date.today())
+    render.render_checks(checks, sys.stdout)
+    failed = any(not c.ok and c.blocking for c in checks)
+    return ExitCode.CONFIG_ERROR if failed else ExitCode.PASS
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="hermes", description="Hermes CI/CD")
+    parser.add_argument("--version", action="version", version=f"hermes {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+    commands: dict[str, Callable[[argparse.Namespace], int]] = {
+        "validate": _validate,
+        "plan": _plan,
+        "init": _init,
+        "doctor": _doctor,
+    }
+    for name, handler in commands.items():
+        cmd = sub.add_parser(name)
+        cmd.set_defaults(handler=handler)
+        cmd.add_argument("--repo", type=Path, default=Path())
+        cmd.add_argument("--org", help="caminho do hermes-org.yml (pisos e engine da org)")
+    plan = sub.choices["plan"]
+    plan.add_argument("--base", required=True)
+    plan.add_argument("--head", default="HEAD")
+    plan.add_argument("--why", action="store_true")
+    plan.add_argument("--json", action="store_true")
+    init = sub.choices["init"]
+    init.add_argument("--produto")
+    init.add_argument("--engine-repo")
+    init.add_argument("--engine-ref")
+    init.add_argument("--nivel", choices=[lv.value for lv in SecurityLevel], default="bronze")
+    init.add_argument("--modo", choices=[m.value for m in GateMode], default="observe")
+    init.add_argument("--dry-run", action="store_true")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Executa o comando; erros viram o código de saída documentado."""
+    args = _parser().parse_args(argv)
+    try:
+        code: int = args.handler(args)
+    except GitError as exc:
+        sys.stderr.write(f"✗ infraestrutura: {exc}\n")
+        return ExitCode.INFRASTRUCTURE_ERROR
+    except (ContractError, FileNotFoundError, ValueError) as exc:
+        sys.stderr.write(f"✗ config: {exc}\n")
+        return ExitCode.CONFIG_ERROR
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

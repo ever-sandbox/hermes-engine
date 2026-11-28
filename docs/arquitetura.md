@@ -15,6 +15,7 @@ código roda igual no laptop e no CI.
         ▼
  hermes CLI / funções Dagger      ← todo o comportamento
         │
+        ├─ services/    casos de uso
         ├─ contracts/   lê hermes.yml (da branch BASE), hermes-org.yml, waivers
         ├─ domain/      plano, níveis/gates, política "só endurece", versão
         └─ adapters/    git, GitHub, registry, Dagger (contêineres por stack)
@@ -27,7 +28,8 @@ código roda igual no laptop e no CI.
 
 | Camada | Pode importar | Responsabilidade |
 |---|---|---|
-| `entrypoints/` | adapters, contracts, domain | CLI e funções Dagger, de 3 a 5 linhas cada |
+| `entrypoints/` | services, adapters, contracts, domain | CLI e funções Dagger, só parse de argumentos e saída |
+| `services/` | adapters, contracts, domain | Casos de uso (`plan`, `validate`, `init`, `doctor`) |
 | `adapters/` | contracts, domain | IO: arquivos, YAML estrito, git, GitHub, registry, Dagger |
 | `contracts/` | domain | Modelos pydantic de fronteira; fonte dos JSON Schemas |
 | `domain/` | nada do Hermes, só stdlib | Regras puras, testáveis em milissegundos |

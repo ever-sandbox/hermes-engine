@@ -1,0 +1,56 @@
+"""Caso de uso ``hermes validate``: os contratos da cópia de trabalho estão corretos?"""
+
+from datetime import date
+
+from hermes.adapters.worktree import Worktree
+from hermes.adapters.yaml_loader import ContractError, parse_contract
+from hermes.contracts.org_config import HermesOrgConfig, SecurityFloor, WaiverPolicy
+from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.contracts.waivers import WaiversFile
+from hermes.domain.findings import Finding, FindingClass, Severity
+from hermes.domain.governance import WAIVERS_FILE, WaiverEntry, evaluate_waivers
+from hermes.domain.levels import resolve_security
+from hermes.services.snapshot import CONFIG_FILE
+
+__all__ = ["config_error", "load_org", "validate_worktree"]
+
+
+def config_error(rule_id: str, message: str, fix: str, location: str) -> Finding:
+    """Achado de configuração inválida (código de saída 2)."""
+    return Finding(rule_id, Severity.BLOCK, FindingClass.CONFIG, message, fix, location, False)
+
+
+def load_org(text: str | None, source: str) -> tuple[SecurityFloor, WaiverPolicy]:
+    """Pisos da org; sem arquivo, valem os padrões do contrato."""
+    if text is None:
+        return SecurityFloor(), WaiverPolicy()
+    org = parse_contract(text, source, HermesOrgConfig)
+    return org.seguranca, org.waivers
+
+
+def _waiver_findings(tree: Worktree, policy: WaiverPolicy, today: date) -> list[Finding]:
+    text = tree.read(WAIVERS_FILE)
+    if text is None:
+        return []
+    parsed = parse_contract(text, WAIVERS_FILE, WaiversFile)
+    entries = [WaiverEntry(w.regra, w.alvo, w.dono, w.criado, w.expira) for w in parsed.waivers]
+    _, findings = evaluate_waivers(entries, today, policy.max_dias, policy.nunca_dispensaveis)
+    return list(findings)
+
+
+def validate_worktree(tree: Worktree, org_text: str | None, today: date) -> tuple[Finding, ...]:
+    """Valida hermes.yml, waivers e o piso da org. Erro de contrato vira achado CFG."""
+    text = tree.read(CONFIG_FILE)
+    if text is None:
+        return (config_error("CFG002", "hermes.yml não encontrado.", "Rode: hermes init", "."),)
+    try:
+        floor, policy = load_org(org_text, "hermes-org.yml")
+        config = parse_contract(text, CONFIG_FILE, HermesRepoConfig)
+        findings = _waiver_findings(tree, policy, today)
+    except ContractError as exc:
+        fix = "Corrija o campo indicado; veja schemas/*.schema.json."
+        return (config_error("CFG001", str(exc), fix, CONFIG_FILE),)
+    security = resolve_security(
+        floor.nivel_minimo, floor.modo_minimo, config.seguranca.nivel, config.seguranca.modo
+    )
+    return (*security.findings, *findings)

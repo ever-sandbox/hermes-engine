@@ -1,0 +1,102 @@
+"""Caso de uso ``hermes plan``: o que roda neste PR/push, e por quê.
+
+Config, waivers e política vêm da **base** (ADR 0003). O head só fornece o diff e é comparado
+contra a base para detectar afrouxamento.
+"""
+
+from dataclasses import dataclass
+from datetime import date
+
+from hermes.adapters.git import GitRepo
+from hermes.contracts.org_config import SecurityFloor, WaiverPolicy
+from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.contracts.report import Plan, TargetPlan
+from hermes.domain.findings import Finding, FindingClass, Severity
+from hermes.domain.governance import compare_head, evaluate_waivers
+from hermes.domain.impact import select_targets
+from hermes.domain.levels import ResolvedSecurity, resolve_security
+from hermes.domain.plan import build_waves, plan_hash
+from hermes.services.snapshot import Snapshot, security_of, take_snapshot, union_graph
+
+__all__ = ["PlanOutcome", "make_plan"]
+
+
+@dataclass(frozen=True)
+class PlanOutcome:
+    """Plano, segurança efetiva e todos os achados da avaliação."""
+
+    plan: Plan
+    security: ResolvedSecurity
+    findings: tuple[Finding, ...]
+
+
+def _governing_config(base: Snapshot, head: Snapshot) -> tuple[HermesRepoConfig, list[Finding]]:
+    if base.config is not None:
+        return base.config, []
+    if head.config is None:
+        msg = "hermes.yml não existe na base nem no head. Rode: hermes init"
+        raise FileNotFoundError(msg)
+    adoption = Finding(
+        "GOV001",
+        Severity.INFO,
+        FindingClass.POLICY,
+        "adoção: a base não tem hermes.yml; usando o do head neste PR.",
+        "Nada a fazer. A partir do merge, a base passa a governar.",
+        location="hermes.yml",
+    )
+    return head.config, [adoption]
+
+
+def _target_plans(head: Snapshot, reasons: dict[str, tuple[str, ...]]) -> tuple[TargetPlan, ...]:
+    return tuple(
+        TargetPlan(
+            id=t.id,
+            path=t.path or ".",
+            stack=t.stack.value,
+            selected=t.id in reasons,
+            reasons=reasons.get(t.id, ("nenhum arquivo do alvo ou dependência alterado",)),
+        )
+        for t in head.targets
+    )
+
+
+def make_plan(
+    repo: GitRepo,
+    base_rev: str,
+    head_rev: str,
+    today: date,
+    floor: SecurityFloor | None = None,
+    waiver_policy: WaiverPolicy | None = None,
+) -> PlanOutcome:
+    """Monta o plano determinístico e reúne os achados de governança."""
+    floor, waiver_policy = floor or SecurityFloor(), waiver_policy or WaiverPolicy()
+    repo.ensure_full_history()
+    base, head = take_snapshot(repo, base_rev), take_snapshot(repo, head_rev)
+    config, findings = _governing_config(base, head)
+    security = resolve_security(
+        floor.nivel_minimo, floor.modo_minimo, config.seguranca.nivel, config.seguranca.modo
+    )
+    findings.extend(security.findings)
+    _, waiver_findings = evaluate_waivers(
+        base.waivers, today, waiver_policy.max_dias, waiver_policy.nunca_dispensaveis
+    )
+    findings.extend(waiver_findings)
+    changed = repo.changed_files(base.sha, head.sha)
+    if head.config is not None and base.config is not None:
+        findings.extend(
+            compare_head(
+                security_of(base.config),
+                security_of(head.config),
+                base.waivers,
+                head.waivers,
+                changed,
+            )
+        )
+    graph = union_graph(base, head)
+    selection = select_targets(changed, head.targets, graph)
+    waves = build_waves(selection.selected, graph)
+    payload = {"waves": waves, "level": security.level, "mode": security.mode}
+    plan = Plan(
+        hash=plan_hash(payload), targets=_target_plans(head, dict(selection.reasons)), waves=waves
+    )
+    return PlanOutcome(plan=plan, security=security, findings=tuple(findings))

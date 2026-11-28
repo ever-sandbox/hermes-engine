@@ -27,7 +27,7 @@ uv run python -m tools.guards literals
 
 | Regra | Limite | Quem verifica |
 |---|---|---|
-| Camadas `entrypoints → adapters → contracts → domain` | só nessa direção | `lint-imports` |
+| Camadas `entrypoints → services → adapters → contracts → domain` | só nessa direção | `lint-imports` |
 | `domain/` é puro | sem IO, pydantic, YAML, Dagger, `os`, `pathlib` | `lint-imports` |
 | Tamanho de arquivo `.py` | aviso > 300, falha > 500 linhas | `guards size` |
 | Complexidade por função | ≤ 10 (C901), ≤ 40 statements, ≤ 10 branches | `ruff` |

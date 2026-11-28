@@ -12,7 +12,7 @@ from hermes.contracts.org_config import SecurityFloor, WaiverPolicy
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import Plan, TargetPlan
 from hermes.domain.findings import Finding, FindingClass, Severity
-from hermes.domain.governance import compare_head, evaluate_waivers
+from hermes.domain.governance import WaiverEntry, compare_head, evaluate_waivers
 from hermes.domain.impact import select_targets
 from hermes.domain.levels import ResolvedSecurity, resolve_security
 from hermes.domain.plan import build_waves, plan_hash
@@ -38,6 +38,8 @@ class PlanOutcome:
     plan: Plan
     security: ResolvedSecurity
     findings: tuple[Finding, ...]
+    waivers: tuple[WaiverEntry, ...] = ()
+    """Waivers ativos (da branch base, validados): aplicados aos achados dos gates."""
 
 
 def _governing_config(
@@ -101,7 +103,7 @@ def make_plan(
         floor.nivel_minimo, floor.modo_minimo, config.seguranca.nivel, config.seguranca.modo
     )
     findings.extend(security.findings)
-    _, waiver_findings = evaluate_waivers(
+    active_waivers, waiver_findings = evaluate_waivers(
         base.waivers, today, waiver_policy.max_dias, waiver_policy.nunca_dispensaveis
     )
     findings.extend(waiver_findings)
@@ -126,4 +128,6 @@ def make_plan(
     payload = {"waves": waves, "level": security.level, "mode": security.mode}
     hashes = target_hashes(repo, head.sha, head.targets, head.graph)
     plan = Plan(hash=plan_hash(payload), targets=_target_plans(head, reasons, hashes), waves=waves)
-    return PlanOutcome(plan=plan, security=security, findings=tuple(findings))
+    return PlanOutcome(
+        plan=plan, security=security, findings=tuple(findings), waivers=active_waivers
+    )

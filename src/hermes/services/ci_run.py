@@ -36,6 +36,7 @@ from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.recipes import SBOM_FILE
 from hermes.domain.status import CacheStatus, CheckStatus
 from hermes.domain.targets import Target, discover_targets
+from hermes.domain.waiving import waive
 from hermes.services.config_validation import overlay_image_findings
 from hermes.services.execute import EXECUTED_GATES, ExecOptions, execute_plan
 from hermes.services.planning import PlanPolicy, make_plan
@@ -106,6 +107,23 @@ def _versions(repo: GitRepo, tree: Worktree, plan: Plan, head: str) -> tuple[Ver
     return target_versions(repo, head, chosen, [t.id for t in every])
 
 
+def _paths(plan: Plan) -> dict[str, str]:
+    """ID do target -> caminho (o ``alvo`` dos waivers é um caminho)."""
+    return {t.id: t.path for t in plan.targets}
+
+
+def _mark_waived(
+    gates: Sequence[GateResult], waived: set[tuple[Gate, str | None]]
+) -> tuple[GateResult, ...]:
+    """Gate que falhou e teve todos os achados dispensados fica ``waived``."""
+    return tuple(
+        g.model_copy(update={"status": CheckStatus.WAIVED})
+        if g.status is CheckStatus.FAILED and (g.gate, g.target) in waived
+        else g
+        for g in gates
+    )
+
+
 def _with_cache(plan: Plan, artifacts: Sequence[Artifact], reused: frozenset[str]) -> Plan:
     """Marca no plano se a imagem de cada alvo veio do cache ou foi construída agora."""
     built = {a.target for a in artifacts}
@@ -165,8 +183,10 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
         hashes = {t.id: t.content_hash for t in plan.targets if t.content_hash}
         opts = replace(opts, versions={v.target: v.version for v in versions}, hashes=hashes)
         result = execute_plan(tree.root, _waves(tree, plan), enforcement, opts)
-        executed, artifacts = result.gates, result.artifacts
-        findings += result.findings
+        artifacts = result.artifacts
+        waived_findings, waived = waive(result.findings, outcome.waivers, _paths(plan))
+        findings += waived_findings
+        executed = _mark_waived(result.gates, waived)
         plan = _with_cache(plan, artifacts, result.reused)
     pending = _pending(enforcement, EXECUTED_GATES if ctx.exec_options else frozenset())
     if pending:

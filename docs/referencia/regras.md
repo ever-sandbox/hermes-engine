@@ -30,3 +30,12 @@
 | SBM001 | block/warn | sim | Syft não gerou o SBOM |
 | SIG001 | block/warn | não | cosign não assinou a imagem publicada (sem `id-token: write`, por exemplo); bloqueante: a imagem não é promovida |
 | SIG002 | block/warn | não | PR de overlay com digest sem assinatura do workflow do engine para este repo |
+
+## Como um waiver dispensa um achado
+
+O waiver ativo (`.hermes/waivers.yml` da branch base, validado por WAI001–WAI003) tem `regra`
+igual ao nome de um gate executado (`test`, `sast`, `vulnerability`, `sca`, `sbom`,
+`signature`) e `alvo` igual ao caminho de um target, ou nenhum `alvo` para valer no
+repositório inteiro. O achado desse gate nesse target continua no relatório, como `info` e com
+"dispensado por waiver de <dono> até <data>", e o resultado do gate fica `waived`. Achados não
+dispensáveis (coluna acima) e vulnerabilidades CRITICAL nunca são dispensados.

@@ -120,6 +120,24 @@ def _environments(gh: GitHubClient, repo: str) -> Iterator[Step]:
             yield Step("criar", f"{repo} env {env.nome}", "", partial(gh.call, "PUT", path, {}))
 
 
+_MERGE_SETTINGS = {
+    "allow_auto_merge": True,
+    "allow_squash_merge": True,
+    "delete_branch_on_merge": True,
+}
+
+
+def _merge_settings(gh: GitHubClient, repo: str, info: dict[str, Any]) -> Step:
+    if all(info.get(k) == v for k, v in _MERGE_SETTINGS.items()):
+        return Step("ok", f"{repo} merge", "squash + auto-merge + apagar branch")
+    return Step(
+        "atualizar",
+        f"{repo} merge",
+        "ligar auto-merge (promoções automáticas)",
+        partial(gh.call, "PATCH", f"/repos/{repo}", _MERGE_SETTINGS),
+    )
+
+
 def _repo_steps(gh: GitHubClient, repo: str, wanted: dict[str, Any]) -> Iterator[Step]:
     info = gh.get(f"/repos/{repo}")
     if info is None:
@@ -128,6 +146,7 @@ def _repo_steps(gh: GitHubClient, repo: str, wanted: dict[str, Any]) -> Iterator
     if not gh.get(f"/repos/{repo}/branches"):
         yield Step("pular", repo, "repositório vazio; rode de novo depois do primeiro push")
         return
+    yield _merge_settings(gh, repo, info)
     yield _ruleset(gh, repo, wanted)
     yield from _environments(gh, repo)
 

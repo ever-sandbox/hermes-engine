@@ -11,7 +11,7 @@ on:
         required: true
     secrets:
       hermes-token:
-        description: Token de automação (PRs de promoção). Opcional nesta versão.
+        description: Token de automação (abre PRs de promoção que disparam o CI).
         required: false
 
 permissions:
@@ -25,6 +25,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -33,6 +34,10 @@ jobs:
       - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes ci --execute --registry "${{ vars.HERMES_REGISTRY }}" --engine-ref "${{ inputs.engine-ref }}"
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      # Só faz algo em push confiável no branch padrão; nos demais eventos é no-op.
+      - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes promote --report hermes-report.json
+        env:
+          HERMES_TOKEN: ${{ secrets.hermes-token }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

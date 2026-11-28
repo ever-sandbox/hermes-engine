@@ -10,6 +10,7 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes init [--produto X] [--engine-repo O/R] [--engine-ref hermes/vX.Y.Z] [--nivel N] [--modo M] [--dry-run]` | Cria `hermes.yml`, `waivers.yml` e o caller. Nunca sobrescreve | não |
 | `hermes doctor` | Checklist: git, contratos, caller alinhado ao engine, alvos | não |
 | `hermes ci [--report F] [--engine-ref R]` | No CI: lê o evento (`GITHUB_*`), valida, planeja, grava `hermes-report.json` e o resumo do job. Local: `--base/--head` | não |
+| `hermes promote [--report F]` | Em push confiável: abre o PR de promoção (primeiro ambiente com digests novos, ou o seguinte após merge de uma promoção). Requer `HERMES_TOKEN` | não |
 | `hermes status` | Publica o commit status `Hermes CI` a partir de `NEEDS_JSON` (job pulado = falha) | não |
 | `hermes setup org ORG --config hermes-org.yml [--apply]` | Aplica arquivo da org, variables, rulesets e Environments. Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
 | `hermes-schemas export\|check\|validate` | Gera, confere e valida os contratos | não |

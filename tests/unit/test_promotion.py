@@ -1,0 +1,138 @@
+from pathlib import Path
+from typing import Any
+
+from hermes.adapters.worktree import Worktree
+from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.domain.ci_event import EventFacts
+from hermes.domain.promotion import (
+    EnvSpec,
+    approval_ok,
+    next_environment,
+    overlay_path,
+    promoted_environment,
+    with_image_digest,
+)
+from hermes.services.approvals import production_findings
+from hermes.services.promote import PromoteInput, promote
+
+ENVS = [
+    EnvSpec("dev", None, True, False, ()),
+    EnvSpec("homolog", "dev", False, False, ()),
+    EnvSpec("prod", "homolog", False, True, ("ana",)),
+]
+D1, D2 = "sha256:" + "1" * 64, "sha256:" + "2" * 64
+
+
+def test_chain_and_detection() -> None:
+    nxt = next_environment(ENVS, "dev")
+    assert nxt is not None
+    assert nxt.name == "homolog"
+    assert next_environment(ENVS, "prod") is None
+    dev_api = overlay_path("apps-api", "dev")
+    assert promoted_environment([dev_api], ENVS) == "dev"
+    assert promoted_environment([dev_api, "apps/api/x.cs"], ENVS) is None
+    assert promoted_environment([dev_api, overlay_path("apps-api", "prod")], ENVS) is None
+
+
+def test_overlay_digest_replaces_and_never_uses_tag() -> None:
+    doc = {"resources": ["../../base"], "images": [{"name": "img", "newTag": "v1"}]}
+    out = with_image_digest(doc, "img", D1)
+    assert out["images"] == [{"name": "img", "digest": D1}]
+    assert out["kind"] == "Kustomization"
+
+
+def test_approval_rules() -> None:
+    assert not approval_ok([("bob", "APPROVED")], "bob", None)
+    assert approval_ok([("ana", "APPROVED")], "bob", {"ana"})
+    assert not approval_ok([("ana", "APPROVED"), ("ana", "CHANGES_REQUESTED")], "bob", None)
+    assert not approval_ok([("caio", "APPROVED")], "bob", {"ana"})
+
+
+CONFIG = HermesRepoConfig.model_validate(
+    {
+        "version": 2,
+        "produto": "loja",
+        "ciclo": {
+            "ambientes": [
+                {"nome": "dev", "automatico": True},
+                {"nome": "homolog", "promove_de": "dev"},
+                {"nome": "prod", "promove_de": "homolog", "producao": True, "aprovadores": ["ana"]},
+            ]
+        },
+        "seguranca": {"nivel": "wood"},
+        "engine": {"ref": "hermes/v0.5.0"},
+    }
+)
+
+
+class FakePRs:
+    def __init__(self, reviews: list[tuple[str, str]] | None = None) -> None:
+        self.files: dict[str, str] = {}
+        self.calls: list[str] = []
+        self.reviews = reviews or []
+
+    def open_branch_with_files(self, branch: str, sha: str, files: Any, message: str) -> None:
+        self.files = dict(files)
+        self.calls.append(f"branch {branch}")
+
+    def create(self, branch: str, base: str, title: str, body: str) -> tuple[int, str, str]:
+        self.calls.append(f"pr {title}")
+        return 9, "node", "https://example/pr/9"
+
+    def close_open_with_prefix(self, prefix: str, keep: int, comment: str) -> list[int]:
+        return [3]
+
+    def enable_auto_merge(self, node_id: str) -> None:
+        self.calls.append("auto-merge")
+
+    def author_and_reviews(self, number: int) -> tuple[str, list[tuple[str, str]]]:
+        return "bot", self.reviews
+
+    def is_team_member(self, org: str, team: str, user: str) -> bool:
+        return False
+
+
+TRUSTED = EventFacts("push", "a" * 40, "b" * 40, trusted=True)
+
+
+def test_new_build_opens_dev_pr_with_auto_merge(tmp_path: Path) -> None:
+    from hermes.contracts.report import Artifact  # noqa: PLC0415
+
+    report: Any = type(
+        "R", (), {"artifacts": (Artifact(target="apps-api", image="ghcr.io/acme/x", digest=D1),)}
+    )()
+    prs = FakePRs()
+    lines = promote(prs, Worktree(tmp_path), PromoteInput(CONFIG, TRUSTED, report, [], "main"))  # type: ignore[arg-type]
+    assert "auto-merge" in prs.calls
+    assert D1 in prs.files[overlay_path("apps-api", "dev")]
+    assert lines[0].startswith("PR #9")
+
+
+def test_merged_dev_promotion_opens_homolog_with_same_digest(tmp_path: Path) -> None:
+    path = overlay_path("apps-api", "dev")
+    (tmp_path / path).parent.mkdir(parents=True)
+    (tmp_path / path).write_text(f"images:\n- name: ghcr.io/acme/x\n  digest: {D2}\n")
+    prs = FakePRs()
+    data = PromoteInput(CONFIG, TRUSTED, None, [path], "main")
+    promote(prs, Worktree(tmp_path), data)  # type: ignore[arg-type]
+    assert D2 in prs.files[overlay_path("apps-api", "homolog")]
+    assert "auto-merge" not in prs.calls
+
+
+def test_untrusted_or_paused_does_nothing(tmp_path: Path) -> None:
+    untrusted = EventFacts("pull_request", "a" * 40, "b" * 40, 1)
+    prs = FakePRs()
+    assert (
+        "não confiável"
+        in promote(prs, Worktree(tmp_path), PromoteInput(CONFIG, untrusted, None, [], "main"))[0]
+    )  # type: ignore[arg-type]
+    assert prs.calls == []
+
+
+def test_prod_pr_needs_approval_from_allowed_non_author() -> None:
+    changed = [overlay_path("apps-api", "prod")]
+    blocked = production_findings(FakePRs(), CONFIG, 5, changed)  # type: ignore[arg-type]
+    assert [f.rule_id for f in blocked] == ["PRD001"]
+    ok = production_findings(FakePRs([("ana", "APPROVED")]), CONFIG, 5, changed)  # type: ignore[arg-type]
+    assert ok == []
+    assert production_findings(FakePRs(), CONFIG, 5, [overlay_path("apps-api", "dev")]) == []  # type: ignore[arg-type]

@@ -27,7 +27,7 @@ from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Target, discover_targets
 from hermes.services.execute import EXECUTED_GATES, ExecOptions, execute_plan
-from hermes.services.planning import make_plan
+from hermes.services.planning import PlanPolicy, make_plan
 from hermes.services.validation import validate_worktree
 
 __all__ = ["CiContext", "run_ci"]
@@ -86,7 +86,8 @@ def _waves(tree: Worktree, plan: Plan) -> list[list[Target]]:
 def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> HermesReport:
     """Valida, planeja, executa (se pedido) e monta o relatório."""
     started, facts = datetime.now(UTC), ctx.facts
-    outcome = make_plan(repo, facts.base_sha, facts.head_sha, today, ctx.floor, ctx.waiver_policy)
+    policy = PlanPolicy(ctx.floor, ctx.waiver_policy, facts.trusted)
+    outcome = make_plan(repo, facts.base_sha, facts.head_sha, today, policy)
     findings = [*validate_worktree(tree, None, today), *outcome.findings, *ctx.extra_findings]
     enforcement = dict(outcome.security.effective_gates())
     executed: tuple[GateResult, ...] = ()

@@ -71,3 +71,13 @@ def test_summarize_log_keeps_the_cause() -> None:
     summary = summarize_log(log)
     assert "in sync" in summary
     assert summary.splitlines()[-1] == "fim"
+
+
+def test_supply_chain_gates() -> None:
+    from hermes.domain.recipes import SBOM_FILE  # noqa: PLC0415
+
+    assert {Gate.VULNERABILITY, Gate.SCA, Gate.SBOM} <= set(GATE_RECIPES)
+    assert GATE_RECIPES[Gate.SBOM].export == ("/hermes-out/sbom.json", SBOM_FILE)
+    vuln = " ".join(GATE_RECIPES[Gate.VULNERABILITY].commands[0])
+    assert "--exit-code 1" in vuln
+    assert "--scanners vuln" in vuln

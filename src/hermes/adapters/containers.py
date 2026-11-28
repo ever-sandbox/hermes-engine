@@ -4,6 +4,7 @@ O código-fonte entra montado em ``/src`` (sem ``.git`` e sem diretórios de bui
 receita roda isolada; caches de pacote são volumes nomeados do Dagger.
 """
 
+import posixpath
 import sys
 import time
 from collections.abc import AsyncIterator
@@ -51,6 +52,8 @@ class ContainerRunner:
     def _container(self, recipe: Recipe) -> dagger.Container:
         ctr = dag.container().from_(recipe.image)
         ctr = ctr.with_mounted_directory(SOURCE_MOUNT, self._source()).with_workdir(SOURCE_MOUNT)
+        if recipe.export is not None:
+            ctr = ctr.with_directory(posixpath.dirname(recipe.export[0]), dag.directory())
         if recipe.cache_path and recipe.cache_key:
             ctr = ctr.with_mounted_cache(recipe.cache_path, dag.cache_volume(recipe.cache_key))
         for command in recipe.commands:
@@ -60,8 +63,12 @@ class ContainerRunner:
     async def run(self, recipe: Recipe) -> RunResult:
         """Roda a receita; falha de comando vira ``ok=False`` com o log, nunca exceção."""
         started = time.monotonic()
+        ctr = self._container(recipe)
         try:
-            out = await self._container(recipe).stdout()
+            out = await ctr.stdout()
+            if recipe.export is not None:
+                inside, host = recipe.export
+                await ctr.file(inside).export(str(self.root / host))
         except dagger.ExecError as exc:
             log = _tail(f"{exc.stdout}\n{exc.stderr}")
             return RunResult(False, exc.exit_code, log, time.monotonic() - started)

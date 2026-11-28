@@ -23,7 +23,7 @@ from hermes.domain.findings import ExitCode, exit_code_for
 from hermes.domain.levels import GateMode, SecurityLevel
 from hermes.entrypoints import platform_commands, render
 from hermes.services.doctor import run_doctor
-from hermes.services.planning import make_plan
+from hermes.services.planning import PlanPolicy, make_plan
 from hermes.services.scaffold import InitOptions, scaffold
 from hermes.services.validation import load_org, validate_worktree
 
@@ -42,7 +42,8 @@ def _validate(args: argparse.Namespace) -> int:
 
 def _plan(args: argparse.Namespace) -> int:
     floor, policy = load_org(_org_text(args), args.org or "hermes-org.yml")
-    outcome = make_plan(GitRepo(args.repo), args.base, args.head, date.today(), floor, policy)
+    plan_policy = PlanPolicy(floor, policy)
+    outcome = make_plan(GitRepo(args.repo), args.base, args.head, date.today(), plan_policy)
     if args.json:
         render.render_plan_json(outcome, sys.stdout)
     else:

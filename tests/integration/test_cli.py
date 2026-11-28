@@ -158,3 +158,22 @@ def test_was_rolled_back_from_overlay_history(tmp_path: Path) -> None:
     write(tmp_path, path, f"images:\n- name: img\n  digest: {d1}\n")
     back = commit(tmp_path, "volta")
     assert was_rolled_back(GitRepo(tmp_path), back, "dev")
+
+
+def test_trusted_push_is_governed_by_merged_config(repo: Path) -> None:
+    """Regressão: após merge de 'nivel: silver', o push na main deve rodar em silver."""
+    from hermes.adapters.git import GitRepo  # noqa: PLC0415
+    from hermes.services.planning import PlanPolicy, make_plan  # noqa: PLC0415
+
+    base = git(repo, "rev-parse", "HEAD")
+    write(
+        repo,
+        "hermes.yml",
+        (repo / "hermes.yml").read_text().replace("nivel: bronze", "nivel: silver"),
+    )
+    head = commit(repo, "chore: silver")
+    from datetime import date  # noqa: PLC0415
+
+    pr = make_plan(GitRepo(repo), base, head, date.today(), PlanPolicy())
+    push = make_plan(GitRepo(repo), base, head, date.today(), PlanPolicy(trusted=True))
+    assert (pr.security.level, push.security.level) == ("bronze", "silver")

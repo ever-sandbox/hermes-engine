@@ -7,17 +7,20 @@ smoke e as ações tomadas, para o portal mostrar o que aconteceu naquele commit
 import argparse
 import os
 import sys
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from hermes.adapters.git import GitRepo
 from hermes.adapters.github import GitHubClient
 from hermes.adapters.github_prs import PullRequests
+from hermes.adapters.github_releases import Releases
 from hermes.adapters.worktree import Worktree, write_output
 from hermes.adapters.yaml_loader import load_contract
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import HermesReport, SmokeEntry
 from hermes.domain.findings import ExitCode
+from hermes.domain.targets import discover_targets
 from hermes.entrypoints.event_context import changed_files, dev_mode, event_facts, org_text
 from hermes.services.promote import (
     PromoteHooks,
@@ -26,7 +29,8 @@ from hermes.services.promote import (
     env_specs,
     promote,
 )
-from hermes.services.release_tags import tag_candidate
+from hermes.services.release import publish_release, release_items
+from hermes.services.release_tags import tag_candidate, tag_images
 from hermes.services.rollback import RollbackRequest, open_rollback, was_rolled_back
 from hermes.services.smoke import SmokeResult, run_smoke
 
@@ -85,8 +89,18 @@ def _hooks(
         ),
         was_rolled_back=lambda env: was_rolled_back(repo, head, env),
         tag_candidate=lambda candidate: tag_candidate(args.repo, candidate, _registry_auth()),
+        release=lambda env, number: _release(args.repo, prs, env, number),
     )
     return hooks, collected
+
+
+def _release(root: Path, prs: PullRequests, env: str, number: int) -> list[str]:
+    """Liberação da candidata que entrou em produção (tags Git e de imagem, Release)."""
+    tree, repo = Worktree(root), GitRepo(root)
+    items, notes = release_items(tree, env, number)
+    units = [t.id for t in discover_targets(tree.list_files())]
+    tagger = partial(tag_images, root, auth=_registry_auth())
+    return notes + publish_release(Releases(prs.gh, prs.repo), repo, tagger, items, units)
 
 
 def _promote(args: argparse.Namespace) -> int:

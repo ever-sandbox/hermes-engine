@@ -23,14 +23,17 @@ já tinha a regra (Conventional Commits por unidade do monorepo), validada com o
     nunca reprova.
   - No push da main, cada imagem publicada ganha a tag `X.Y.Z-build.<run>.<sha7>` no mesmo
     digest (OCI não aceita o `+` do SemVer) e `version` no artefato.
-- **Liberação (próxima entrega).** A candidata congela a versão de cada target e grava
-  `vX.Y.Z-rc.N`. O merge em produção grava:
-  - `vX.Y.Z` no registry;
-  - a tag Git `<alvo>/vX.Y.Z` no commit de origem;
-  - um GitHub Release com as notas.
-
-  O CHANGELOG vive nas notas do Release, não em arquivo no target. Commitar um CHANGELOG no
-  target mudaria o hash e reconstruiria a imagem.
+- **Liberação:**
+  - O `hermes-origem.yaml` guarda a versão do build (`versao`). A candidata congela essa versão
+    por alvo (`alvos.<alvo>.versao`) e grava `vX.Y.Z-rc.N` além de `rc.N`.
+  - O merge do PR de produção da candidata N dispara, para cada alvo com versão:
+    - a tag Git `<alvo>/vX.Y.Z` (ou `vX.Y.Z` na raiz) no commit do build;
+    - `vX.Y.Z` na imagem, no mesmo digest;
+    - um GitHub Release `<alvo> vX.Y.Z` com as notas, agrupadas em quebras, novidades e
+      correções, desde a versão anterior.
+  - Tag já existente em outro commit pula o alvo sem gravar nada. Reexecutar é seguro.
+  - O CHANGELOG são as notas dos Releases, não um arquivo no target. Commitar um arquivo
+    mudaria o hash e reconstruiria a imagem.
 
 **Consequências.**
 - Para a versão ficar certa, o checkout precisa de `fetch-depth: 0`, que já é exigido.

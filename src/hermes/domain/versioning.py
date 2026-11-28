@@ -25,6 +25,7 @@ __all__ = [
     "latest_stable",
     "max_level",
     "next_version",
+    "release_notes",
     "release_tag",
     "tag_prefix",
 ]
@@ -173,6 +174,31 @@ def _section_level(message: str, unit: str, units: Sequence[str]) -> str:
     if generic:
         return max_level(h.level for h in generic)
     return "patch" if max_level(h.level for h in found) else ""
+
+
+_TITLES = {"major": "Quebras de compatibilidade", "minor": "Novidades", "patch": "Correções"}
+
+
+def _summary(section: str) -> str:
+    first = section.strip().splitlines()[0].strip()
+    match = _HEADER.match(first)
+    return first[match.end() :].strip() if match else first
+
+
+def release_notes(unit: str, units: Sequence[str], messages: Iterable[str]) -> str:
+    """Notas da versão (CHANGELOG) do target: itens versionáveis agrupados por nível."""
+    groups: dict[str, list[str]] = {level: [] for level in _TITLES}
+    for message in messages:
+        for section in _sections(message):
+            level = _section_level(section, unit, units)
+            if level:
+                groups[level].append(_summary(section))
+    parts = [
+        f"### {_TITLES[level]}\n\n" + "\n".join(f"- {item}" for item in dict.fromkeys(items))
+        for level, items in groups.items()
+        if items
+    ]
+    return "\n\n".join(parts) or "Sem mudanças versionáveis (só build e configuração)."
 
 
 def commit_level(message: str, unit: str, units: Sequence[str]) -> str:

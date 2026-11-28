@@ -32,6 +32,7 @@ __all__ = [
     "parse_candidate_path",
     "rc_tag",
     "rc_tag_args",
+    "rc_tags",
 ]
 
 RELEASES_DIR = "infra/releases"
@@ -80,9 +81,14 @@ def rc_tag(number: int) -> str:
     return f"rc.{number}"
 
 
-def rc_tag_args(image: str, digest: str, number: int) -> list[str]:
-    """``crane tag``: grava ``rc.<N>`` no digest sem baixar nem refazer a imagem."""
-    return ["tag", f"{image}@{digest}", rc_tag(number)]
+def rc_tags(number: int, version: str | None) -> list[str]:
+    """Etiquetas da candidata numa imagem: ``rc.<N>`` e, com versão, ``vX.Y.Z-rc.<N>``."""
+    return [rc_tag(number), *([f"v{version}-rc.{number}"] if version else [])]
+
+
+def rc_tag_args(image: str, digest: str, tag: str) -> list[str]:
+    """``crane tag``: grava a etiqueta no digest sem baixar nem refazer a imagem."""
+    return ["tag", f"{image}@{digest}", tag]
 
 
 def manifest_hash(text: str) -> str:
@@ -104,15 +110,22 @@ class Candidate:
     target: str
     commit: str
     digests: Mapping[str, tuple[str, str]] = field(default_factory=dict)
+    versions: Mapping[str, str] = field(default_factory=dict)
+    """Alvo -> versão SemVer do build (da origem do digest; ADR 0013)."""
 
     def to_doc(self) -> dict[str, Any]:
         """Documento YAML do manifesto."""
+        targets: dict[str, dict[str, str]] = {}
+        for t, (i, d) in sorted(self.digests.items()):
+            targets[t] = {"imagem": i, "digest": d}
+            if t in self.versions:
+                targets[t]["versao"] = self.versions[t]
         return {
             "candidata": self.number,
             "de": self.source,
             "para": self.target,
             "commit": self.commit,
-            "alvos": {t: {"imagem": i, "digest": d} for t, (i, d) in sorted(self.digests.items())},
+            "alvos": targets,
         }
 
     @classmethod
@@ -125,6 +138,7 @@ class Candidate:
             target=str(doc["para"]),
             commit=str(doc["commit"]),
             digests={t: (str(v["imagem"]), str(v["digest"])) for t, v in targets.items()},
+            versions={t: str(v["versao"]) for t, v in targets.items() if v.get("versao")},
         )
 
 

@@ -23,7 +23,7 @@ from hermes.domain.promotion import (
     promoted_environment,
     promotion_branch,
 )
-from hermes.domain.release import RELEASES_DIR
+from hermes.domain.release import RELEASES_DIR, parse_acceptance_path
 from hermes.domain.rollback import is_rollback_commit
 from hermes.services.candidate import (
     ReleaseContext,
@@ -74,6 +74,8 @@ class PromoteHooks:
     rollback: Callable[[EnvSpec, list[str], str], list[str]]
     was_rolled_back: Callable[[str], bool] = lambda _env: False
     tag_candidate: Tagger | None = None
+    release: Callable[[str, int], list[str]] | None = None
+    """Liberação (tags, Release) da candidata ``N`` que entrou no ambiente de produção."""
 
 
 @dataclass(frozen=True)
@@ -147,7 +149,11 @@ def _after_promotion(
             return lines + hooks.rollback(current, failed, reason)
     nxt = next_environment(envs, current.name)
     if nxt is None:
-        return [*lines, f"{current.name} é o último ambiente: ciclo concluído"]
+        return [
+            *lines,
+            f"{current.name} é o último ambiente: ciclo concluído",
+            *_release(data, hooks, current),
+        ]
     if nxt.production:
         if nxt.name in data.config.ciclo.entrega.pausar:
             return [*lines, f"ambiente {nxt.name} congelado (entrega.pausar): sem candidata"]
@@ -156,6 +162,13 @@ def _after_promotion(
     origins = origins_in(tree, current.name, digests)
     move = _Move(nxt, digests, f"promoção de {current.name}", origins)
     return lines + _open(prs, tree, move, data)
+
+
+def _release(data: PromoteInput, hooks: PromoteHooks | None, env: EnvSpec) -> list[str]:
+    numbers = [n for n in map(parse_acceptance_path, data.changed) if n is not None]
+    if not env.production or hooks is None or hooks.release is None or len(numbers) != 1:
+        return []
+    return hooks.release(env.name, numbers[0])
 
 
 def promote(
@@ -188,7 +201,15 @@ def _from_overlays(
         report = data.report
         digests = {a.target: (a.image, a.digest) for a in report.artifacts}
         origins = {
-            a.target: Origin(a.target, a.image, a.digest, report.run.sha, report.run.url, a.signed)
+            a.target: Origin(
+                a.target,
+                a.image,
+                a.digest,
+                report.run.sha,
+                report.run.url,
+                a.signed,
+                version=a.version,
+            )
             for a in report.artifacts
         }
         move = _Move(first_environment(envs), digests, "build novo", origins)

@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: @@ALVO@@
+  labels: {app: @@ALVO@@}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: @@ALVO@@}
+  template:
+    metadata:
+      labels: {app: @@ALVO@@}
+    spec:
+      securityContext: {runAsNonRoot: true}
+      containers:
+        - name: @@ALVO@@
+          # Nome igual ao dos overlays: o Kustomize troca pelo digest promovido.
+          image: @@IMAGEM@@
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}

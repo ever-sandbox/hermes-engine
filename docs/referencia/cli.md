@@ -7,7 +7,7 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 |---|---|---|
 | `hermes validate` | Valida `hermes.yml`, `.hermes/waivers.yml` e o piso da org | não |
 | `hermes plan --base REV [--head REV] [--why] [--json]` | Diz quais alvos rodam, em que ordem e por quê | não |
-| `hermes init [--produto X] [--engine-repo O/R] [--engine-ref hermes/vX.Y.Z] [--nivel N] [--modo M] [--dry-run]` | Cria `hermes.yml`, `waivers.yml` e o caller. Nunca sobrescreve | não |
+| `hermes init [--produto X] [--engine-repo O/R] [--engine-ref hermes/vX.Y.Z] [--registry R] [--nivel N] [--modo M] [--dry-run]` | Cria `hermes.yml`, `waivers.yml`, os callers e, com registry (flag ou `--org`), a base do Kustomize (Deployment) de cada target com Dockerfile. O produto vem do `hermes.yml` existente. Nunca sobrescreve | não |
 | `hermes doctor` | Checklist: git, contratos, caller alinhado ao engine, alvos | não |
 | `hermes ci [--report F] [--engine-ref R]` | No CI: lê o evento (`GITHUB_*`), valida, planeja, grava `hermes-report.json` e o resumo do job. Local: `--base/--head` | não |
 | `hermes promote [--report F]` | Em push confiável: abre o PR de promoção (primeiro ambiente com digests novos, o seguinte após merge de uma promoção, ou a candidata antes da produção). Roda o smoke. Grava `smoke` e `delivery` no relatório. Requer `HERMES_TOKEN` | não |

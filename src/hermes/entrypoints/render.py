@@ -67,6 +67,8 @@ def render_init(result: InitResult, dry_run: bool, out: TextIO) -> None:
         out.write(f"+ {verb}: {path}\n")
     for path in result.kept:
         out.write(f"= já existe (mantido): {path}\n")
+    for note in result.notes:
+        out.write(f"! {note}\n")
     if not dry_run:
         out.write("Próximo passo: hermes doctor\n")
 

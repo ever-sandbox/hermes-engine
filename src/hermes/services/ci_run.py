@@ -5,6 +5,7 @@ roda também ``test`` (por alvo, em ondas), ``secrets`` e ``sast`` em contêiner
 nível que o engine ainda não executa aparecem como ``skipped:not-applicable`` com motivo.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 
@@ -24,7 +25,11 @@ from hermes.contracts.report import (
     SecurityInfo,
 )
 from hermes.domain.ci_event import EventFacts
-from hermes.domain.config_check import overlays_to_validate
+from hermes.domain.config_check import (
+    missing_base_finding,
+    overlays_to_validate,
+    targets_without_base,
+)
 from hermes.domain.findings import Finding, FindingClass, Severity, exit_code_for
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.recipes import SBOM_FILE
@@ -91,6 +96,13 @@ def _waves(tree: Worktree, plan: Plan) -> list[list[Target]]:
     return [[by_id[i] for i in wave if i in by_id] for wave in plan.waves]
 
 
+def _missing_bases(tree: Worktree, plan: Plan, files: Sequence[str]) -> list[Finding]:
+    """CFG012 dos targets do plano que publicam imagem sem base do Kustomize."""
+    present = set(files)
+    deployable = [t.id for wave in _waves(tree, plan) for t in wave if t.dockerfile in present]
+    return [missing_base_finding(t) for t in targets_without_base(deployable, files)]
+
+
 def _changed(repo: GitRepo, ctx: CiContext) -> tuple[str, ...] | None:
     """Arquivos alterados; ``None`` sem base (execução completa: valida todos os overlays)."""
     facts = ctx.facts
@@ -121,6 +133,7 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
     files = tree.list_files()
     overlays = overlays_to_validate(files if changed is None else changed, files)
     findings += overlay_image_findings(tree, overlays)
+    findings += _missing_bases(tree, outcome.plan, files)
     opts = _with_overlays(tree, ctx, changed, overlays)
     if opts is not None:
         result = execute_plan(tree.root, _waves(tree, outcome.plan), enforcement, opts)

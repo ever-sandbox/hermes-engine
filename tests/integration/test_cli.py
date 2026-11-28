@@ -51,6 +51,24 @@ def test_init_is_idempotent(repo: Path, capsys: pytest.CaptureFixture[str]) -> N
     assert "+ " not in capsys.readouterr().out
 
 
+def test_init_creates_kustomize_base_and_doctor_checks_it(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(repo, "apps/api/Dockerfile", "FROM scratch\n")
+    assert main(["doctor", "--repo", str(repo)]) == 2
+    assert "✗ kustomize: targets com Dockerfile sem base" in capsys.readouterr().out
+    assert main(["init", "--repo", str(repo), *ENGINE]) == 0
+    assert "sem registry" in capsys.readouterr().out
+    assert main(["init", "--repo", str(repo), *ENGINE, "--registry", "ghcr.io/acme"]) == 0
+    base = repo / "infra/kubernetes/kustomize/apps-api/base"
+    assert "image: ghcr.io/acme/loja-apps-api" in (base / "deployment.yaml").read_text()
+    assert (base / "kustomization.yaml").is_file()
+    assert not (repo / "infra/kubernetes/kustomize/apps-web").exists()
+    capsys.readouterr()
+    assert main(["doctor", "--repo", str(repo)]) == 0
+    assert "✓ kustomize" in capsys.readouterr().out
+
+
 def test_validate_and_doctor_pass(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["validate", "--repo", str(repo)]) == 0
     assert main(["doctor", "--repo", str(repo)]) == 0

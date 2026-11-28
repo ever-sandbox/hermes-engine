@@ -7,10 +7,13 @@ from dataclasses import dataclass
 from hermes.adapters.worktree import Worktree, read_template
 from hermes.adapters.yaml_loader import parse_contract
 from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.domain.config_check import base_file
 from hermes.domain.levels import GateMode, SecurityLevel
+from hermes.domain.recipes import image_name
+from hermes.domain.targets import Target, discover_targets
 from hermes.services.snapshot import CONFIG_FILE
 
-__all__ = ["InitOptions", "InitResult", "render_files", "scaffold"]
+__all__ = ["InitOptions", "InitResult", "base_files", "render_files", "scaffold"]
 
 CALLER_FILE = ".github/workflows/hermes.yml"
 _FILES: Mapping[str, str] = {
@@ -30,14 +33,17 @@ class InitOptions:
     engine_ref: str
     nivel: SecurityLevel = SecurityLevel.BRONZE
     modo: GateMode = GateMode.OBSERVE
+    registry: str | None = None
+    """Prefixo das imagens (hermes-org.yml). Sem ele, a base do Kustomize não é gerada."""
 
 
 @dataclass(frozen=True)
 class InitResult:
-    """O que foi (ou seria, em dry-run) criado e o que já existia."""
+    """O que foi (ou seria, em dry-run) criado, o que já existia e avisos."""
 
     created: tuple[str, ...]
     kept: tuple[str, ...]
+    notes: tuple[str, ...] = ()
 
 
 def _fill(template: str, values: Mapping[str, str]) -> str:
@@ -64,13 +70,37 @@ def render_files(options: InitOptions) -> dict[str, str]:
     return rendered
 
 
+def base_files(options: InitOptions, targets: list[Target]) -> dict[str, str]:
+    """Base do Kustomize (kustomization + Deployment) de cada target implantável."""
+    if options.registry is None:
+        return {}
+    files: dict[str, str] = {}
+    for target in targets:
+        values = {
+            "ALVO": target.id,
+            "IMAGEM": image_name(options.registry, options.produto, target),
+        }
+        path = base_file(target.id)
+        files[path] = _fill(read_template("base-kustomization.yaml.tmpl"), values)
+        files[path.replace("kustomization.yaml", "deployment.yaml")] = _fill(
+            read_template("base-deployment.yaml.tmpl"), values
+        )
+    return files
+
+
 def scaffold(tree: Worktree, options: InitOptions, dry_run: bool) -> InitResult:
     """Cria só os arquivos que faltam (idempotente). Em dry-run, não escreve nada."""
+    files = tree.list_files()
+    deployable = [t for t in discover_targets(files) if t.dockerfile in set(files)]
     created: list[str] = []
     kept: list[str] = []
-    for path, content in render_files(options).items():
+    rendered = {**render_files(options), **base_files(options, deployable)}
+    for path, content in rendered.items():
         if tree.exists(path):
             kept.append(path)
         elif dry_run or tree.write_new(path, content):
             created.append(path)
-    return InitResult(tuple(created), tuple(kept))
+    notes: tuple[str, ...] = ()
+    if deployable and options.registry is None:
+        notes = ("sem registry (--registry ou --org): base do Kustomize não gerada",)
+    return InitResult(tuple(created), tuple(kept), notes)

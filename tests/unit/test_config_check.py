@@ -2,7 +2,12 @@ import asyncio
 from dataclasses import dataclass
 
 from hermes.adapters.containers import RunResult
-from hermes.domain.config_check import image_findings, overlays_to_validate
+from hermes.domain.config_check import (
+    image_findings,
+    missing_base_finding,
+    overlays_to_validate,
+    targets_without_base,
+)
 from hermes.services.config_validation import validate_overlays
 
 ROOT = "infra/kubernetes/kustomize"
@@ -50,3 +55,10 @@ def test_invalid_overlay_is_cfg010() -> None:
     findings = asyncio.run(validate_overlays(FakeRunner(dirs[1]), dirs))  # type: ignore[arg-type]
     assert [(f.rule_id, f.location) for f in findings] == [("CFG010", dirs[1])]
     assert "spec.replicas" in findings[0].message
+
+
+def test_deployable_target_needs_a_kustomize_base() -> None:
+    assert targets_without_base(["api", "web"], FILES) == ["web"]
+    finding = missing_base_finding("web")
+    assert finding.rule_id == "CFG012"
+    assert not finding.waivable

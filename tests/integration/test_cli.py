@@ -91,3 +91,33 @@ def test_shallow_clone_fails_closed(repo: Path, tmp_path_factory: pytest.TempPat
 def test_invalid_config_exits_2(repo: Path) -> None:
     write(repo, "hermes.yml", "version: 2\nprodutoo: x\n")
     assert main(["validate", "--repo", str(repo)]) == 2
+
+
+def test_standard_layout_sln_and_shared_library(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "config", "user.email", "dev@example.com")
+    git(tmp_path, "config", "user.name", "dev")
+    write(tmp_path, "shared/libraries/loja-core/loja-core.sln", "")
+    write(tmp_path, "shared/libraries/loja-core/src/Loja.Core/Loja.Core.csproj", "<Project/>")
+    write(tmp_path, "apps/backend/loja-api/loja-api.sln", "")
+    ref = "../../../../../shared/libraries/loja-core/src/Loja.Core/Loja.Core.csproj"
+    write(
+        tmp_path,
+        "apps/backend/loja-api/src/Loja.Api/Loja.Api.csproj",
+        f'<Project><ProjectReference Include="{ref}"/></Project>',
+    )
+    write(
+        tmp_path, "apps/backend/loja-api/tests/Loja.Api.Tests/Loja.Api.Tests.csproj", "<Project/>"
+    )
+    assert main(["init", "--repo", str(tmp_path), "--produto", "loja", *ENGINE]) == 0
+    base = commit(tmp_path, "chore: init")
+    write(tmp_path, "shared/libraries/loja-core/src/Loja.Core/Util.cs")
+    commit(tmp_path, "feat: util")
+    capsys.readouterr()
+    assert main(["plan", "--repo", str(tmp_path), "--base", base, "--json"]) == 0
+    plan = json.loads(capsys.readouterr().out)["plan"]
+    assert plan["waves"] == [["loja-core"], ["loja-api"]]
+    assert main(["doctor", "--repo", str(tmp_path)]) == 0
+    assert "✓ padrão" in capsys.readouterr().out

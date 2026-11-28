@@ -13,3 +13,4 @@ aceito não é editado: é substituído por outro.
 | [0006](0006-status-hermes-ci.md) | "Hermes CI" como commit status publicado pelo engine | aceito |
 | [0007](0007-promocao-por-pr.md) | Promoção por PR de digest | aceito |
 | [0008](0008-modo-desenvolvimento.md) | Modo desenvolvimento (autoaprovação temporária) | aceito |
+| [0009](0009-ids-do-padrao-de-monorepo.md) | IDs e descoberta de targets pelo padrão de monorepo | aceito |

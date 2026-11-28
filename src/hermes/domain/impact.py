@@ -4,13 +4,15 @@ Regras, nesta ordem, para cada arquivo alterado:
 
 1. entrada global (``hermes.yml``, ``.github/``, ``global.json`` …) → todos os alvos;
 2. dentro de um alvo → esse alvo (o mais profundo);
-3. caminho inerte (``docs/``, ``*.md`` …) → nenhum alvo;
-4. qualquer outro caminho (não mapeado) → todos os alvos. Na dúvida, roda mais.
+3. raiz de bounded context (pasta em ``apps/`` que agrupa targets) → todos os subtargets;
+4. caminho inerte (``docs/``, ``*.md``, ``infra/``, ``observability/`` …) → nenhum alvo;
+5. qualquer outro caminho (não mapeado) → todos os alvos. Na dúvida, roda mais.
 
 Depois, os dependentes transitivos de cada alvo selecionado também entram. O grafo usado é a
 união dos grafos base e head: remover uma aresta no PR ainda seleciona o consumidor antigo.
 """
 
+import posixpath
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
@@ -37,6 +39,7 @@ DEFAULT_INERT: tuple[str, ...] = (
     ".gitignore",
     ".editorconfig",
     "infra/*",  # overlays/manifests: validados à parte, não reconstroem alvos
+    "observability/*",
 )
 
 
@@ -56,6 +59,17 @@ def _matches(path: str, patterns: Sequence[str]) -> bool:
     return any(fnmatch(path, p) for p in patterns)
 
 
+def _context_group(path: str, targets: Sequence[Target]) -> tuple[str, list[str]] | None:
+    """Bounded context mais profundo em ``apps/`` que contém o arquivo e agrupa targets."""
+    directory = posixpath.dirname(path)
+    while directory.count("/") >= 2 and directory.startswith("apps/"):
+        group = [t.id for t in targets if t.path.startswith(directory + "/")]
+        if group:
+            return directory, group
+        directory = posixpath.dirname(directory)
+    return None
+
+
 def _direct(
     changed: Iterable[str],
     targets: Sequence[Target],
@@ -70,6 +84,8 @@ def _direct(
             hits, why = everyone, f"entrada global alterada: {path}"
         elif owner is not None:
             hits, why = [owner.id], f"arquivo alterado: {path}"
+        elif (group := _context_group(path, targets)) is not None:
+            hits, why = group[1], f"raiz do bounded context {group[0]} alterada: {path}"
         elif _matches(path, inert):
             continue
         else:

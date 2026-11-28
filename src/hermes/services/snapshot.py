@@ -33,17 +33,21 @@ def _waivers(repo: GitRepo, sha: str) -> tuple[WaiverEntry, ...]:
     return tuple(WaiverEntry(w.regra, w.alvo, w.dono, w.criado, w.expira) for w in parsed.waivers)
 
 
-def _graph(repo: GitRepo, sha: str, targets: tuple[Target, ...]) -> dict[str, frozenset[str]]:
-    graph: dict[str, frozenset[str]] = {}
-    for target in targets:
-        deps: set[str] = set()
-        if target.stack is Stack.DOTNET:
-            content = repo.read_file(sha, target.marker) or ""
-            for ref in dotnet_references(target.marker, content):
-                owner = owner_of(ref, targets)
-                if owner is not None and owner.id != target.id:
-                    deps.add(owner.id)
-        graph[target.id] = frozenset(deps)
+def _graph(
+    repo: GitRepo, sha: str, targets: tuple[Target, ...], files: tuple[str, ...]
+) -> dict[str, frozenset[str]]:
+    """Dependências .NET: todos os ``.csproj`` de cada target (inclusive src/ e tests/)."""
+    graph: dict[str, frozenset[str]] = {t.id: frozenset() for t in targets}
+    for csproj in (f for f in files if f.endswith(".csproj")):
+        owner = owner_of(csproj, targets)
+        if owner is None or owner.stack is not Stack.DOTNET:
+            continue
+        deps = set(graph[owner.id])
+        for ref in dotnet_references(csproj, repo.read_file(sha, csproj) or ""):
+            dep = owner_of(ref, targets)
+            if dep is not None and dep.id != owner.id:
+                deps.add(dep.id)
+        graph[owner.id] = frozenset(deps)
     return graph
 
 
@@ -54,8 +58,9 @@ def take_snapshot(repo: GitRepo, rev: str) -> Snapshot:
     config = (
         None if text is None else parse_contract(text, f"{CONFIG_FILE}@{sha[:7]}", HermesRepoConfig)
     )
-    targets = discover_targets(repo.list_files(sha))
-    return Snapshot(sha, config, _waivers(repo, sha), targets, _graph(repo, sha, targets))
+    files = repo.list_files(sha)
+    targets = discover_targets(files)
+    return Snapshot(sha, config, _waivers(repo, sha), targets, _graph(repo, sha, targets, files))
 
 
 def union_graph(*snapshots: Snapshot) -> dict[str, frozenset[str]]:

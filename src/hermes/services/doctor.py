@@ -76,6 +76,21 @@ def _targets(tree: Worktree) -> Check:
     return Check("alvos", True, ", ".join(f"{t.id} ({t.stack})" for t in targets))
 
 
+_STANDARD_ROOTS = ("apps/", "shared/libraries/")
+
+
+def _layout(tree: Worktree) -> Check:
+    try:
+        targets = discover_targets(tree.list_files())
+    except ValueError as exc:
+        return Check("padrão", False, str(exc))
+    outside = [t.path or "." for t in targets if not t.path.startswith(_STANDARD_ROOTS)]
+    if outside:
+        detail = f"targets fora de apps/<categoria>/ ou shared/libraries/: {', '.join(outside)}"
+        return Check("padrão", False, detail, blocking=False)
+    return Check("padrão", True, "targets nas pastas do padrão de monorepo")
+
+
 def run_doctor(tree: Worktree, repo: GitRepo, org_text: str | None, today: date) -> list[Check]:
     """Roda todas as verificações locais, na ordem em que um humano as corrigiria."""
     checks: list[Callable[[], Check]] = [
@@ -83,5 +98,6 @@ def run_doctor(tree: Worktree, repo: GitRepo, org_text: str | None, today: date)
         lambda: _contracts(tree, org_text, today),
         lambda: _caller(tree),
         lambda: _targets(tree),
+        lambda: _layout(tree),
     ]
     return [check() for check in checks]

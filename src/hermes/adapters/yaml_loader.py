@@ -68,6 +68,7 @@ def dump_yaml(data: Any) -> str:
     """YAML 1.2 em bloco, sem aliases, na ordem das chaves recebidas."""
     yaml = YAML(typ="safe", pure=True)
     yaml.default_flow_style = False
+    yaml.width = 4096  # digests e URLs nunca quebram de linha
     yaml.representer.ignore_aliases = lambda _data: True
     stream = io.StringIO()
     yaml.dump(data, stream)

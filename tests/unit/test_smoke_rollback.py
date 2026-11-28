@@ -128,3 +128,16 @@ def test_digest_history_detects_rollback_even_with_unknown_subject(tmp_path: Pat
     lines = promote(prs, _repo_with(tmp_path, "dev"), data, hooks)  # type: ignore[arg-type]
     assert "suspensa" in lines[0]
     assert prs.calls == []
+
+
+def test_promotion_merge_is_never_a_new_build(tmp_path: Path) -> None:
+    """Regressão (laço): merge de promoção com imagens no relatório não reabre o 1º ambiente."""
+    from hermes.contracts.report import Artifact  # noqa: PLC0415
+
+    report: Any = type(
+        "R", (), {"artifacts": (Artifact(target="apps-api", image="ghcr.io/acme/x", digest=D1),)}
+    )()
+    prs = FakePRs()
+    data = PromoteInput(SMOKE_CONFIG, TRUSTED, report, [overlay_path("apps-api", "dev")], "main")
+    promote(prs, _repo_with(tmp_path, "dev"), data, _hooks(True, []))  # type: ignore[arg-type]
+    assert not any("promover dev" in c for c in prs.calls)

@@ -47,11 +47,19 @@ class Environment(StrictModel):
     aprovadores: tuple[Approver, ...] = Field(
         default=(), description="Vazio herda os aprovadores padrão da org.", max_length=50
     )
+    aceite: tuple[Approver, ...] = Field(
+        default=(),
+        description="Produção: quem aceita a candidata (UAT). Vazio usa 'aprovadores'.",
+        max_length=50,
+    )
 
     @model_validator(mode="after")
     def _production_rules(self) -> Self:
         if self.producao and self.automatico:
             msg = f"ambiente {self.nome!r}: produção nunca é automática; remova 'automatico'."
+            raise ValueError(msg)
+        if self.aceite and not self.producao:
+            msg = f"ambiente {self.nome!r}: 'aceite' só vale em ambiente de produção."
             raise ValueError(msg)
         if self.producao and self.promove_de is None:
             msg = f"ambiente {self.nome!r}: produção precisa de 'promove_de' (build uma vez)."

@@ -98,6 +98,18 @@
       "additionalProperties": false,
       "description": "Um ambiente da cadeia de promoção.",
       "properties": {
+        "aceite": {
+          "default": [],
+          "description": "Produção: quem aceita a candidata (UAT). Vazio usa 'aprovadores'.",
+          "items": {
+            "description": "Usuário do GitHub ou time no formato <org>*<time>.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*(\\*[A-Za-z0-9][A-Za-z0-9._-]*)?$",
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Aceite",
+          "type": "array"
+        },
         "aprovadores": {
           "default": [],
           "description": "Vazio herda os aprovadores padrão da org.",

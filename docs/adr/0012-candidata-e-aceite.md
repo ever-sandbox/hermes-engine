@@ -1,0 +1,31 @@
+# 0012 — Candidata e aceite (UAT) antes da produção
+
+**Contexto.** Promover direto de homolog para prod levava um conjunto que podia mudar até o
+merge, e não havia registro de quem aceitou o quê. O ciclo documentado no jenkins-mtenant
+congelava a candidata e exigia aceite antes da produção.
+
+**Decisão.**
+- **Candidata.** Quando uma promoção para o ambiente anterior à produção entra (e o smoke
+  passa), o Hermes não abre a promoção de prod. Ele abre o PR da candidata com o manifesto
+  `infra/releases/candidata-<N>.yaml`:
+  - contém só os digests que diferem de prod;
+  - a numeração é sequencial;
+  - uma candidata nova substitui a anterior ainda aberta.
+- **Aceite (UAT).** ACE001 bloqueia o PR da candidata até haver APPROVED de quem pode aceitar:
+  `aceite` do ambiente de produção ou, se vazio, `aprovadores`; o autor não conta. Fechar o
+  PR é reprovar.
+- **Produção.** O merge da candidata abre o PR de prod com:
+  - os overlays nos digests do manifesto;
+  - o registro `infra/releases/aceite-candidata-<N>.yaml` (hash do manifesto, PR e quem aceitou).
+
+  PRD001 continua exigindo a aprovação de produção.
+- **Anti-bypass:**
+  - REL002: todo digest novo num overlay de produção precisa estar numa candidata aceita. O CI
+    confere o hash do manifesto da base e reconfere o aceite na API (PR mergeado, contendo o
+    manifesto e com aprovação válida).
+  - REL001: o que já está em `infra/releases/` não muda nem some.
+
+**Consequências.**
+- São dois PRs humanos até prod (aceite e aprovação), ambos com trilha no Git.
+- Rollback em prod só volta para um digest que já esteve numa candidata aceita.
+- Pendente: tag `rc.N` no registry, CHANGELOG por target e SemVer por target.

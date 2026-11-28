@@ -1,0 +1,155 @@
+"""Regras de liberação avaliadas no PR (ADR 0012). Todas bloqueiam e não são dispensáveis.
+
+- REL001: arquivo de ``infra/releases/`` que já existe na base não muda nem some.
+- ACE001: PR que adiciona uma candidata espera o aceite (UAT) de quem pode aceitar.
+- REL002: digest novo num overlay de produção precisa estar numa candidata aceita; o aceite é
+  reconferido na API (PR mergeado, com o manifesto e com aprovação válida).
+"""
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+
+from hermes.adapters.github_prs import PullRequests
+from hermes.adapters.yaml_loader import load_yaml
+from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.domain.findings import Finding, FindingClass, Severity
+from hermes.domain.promotion import parse_overlay_path
+from hermes.domain.release import (
+    RELEASES_DIR,
+    Acceptance,
+    Candidate,
+    candidate_path,
+    manifest_hash,
+    parse_acceptance_path,
+    parse_candidate_path,
+)
+from hermes.services.approvals import approvers_of, dev_hint
+
+__all__ = ["ReleaseCheck", "release_findings"]
+
+Reader = Callable[[str], str | None]
+
+
+@dataclass(frozen=True)
+class ReleaseCheck:
+    """O que o PR muda e como ler a base e o head."""
+
+    config: HermesRepoConfig
+    pr_number: int
+    changed: Sequence[str]
+    base_files: frozenset[str]
+    head_files: frozenset[str]
+    read_base: Reader
+    read_head: Reader
+    dev_mode: bool = False
+    _verified: dict[int, bool] = field(default_factory=dict, compare=False)
+
+
+def _block(rule: str, message: str, fix: str, location: str) -> Finding:
+    return Finding(rule, Severity.BLOCK, FindingClass.POLICY, message, fix, location, False)
+
+
+def _immutable(check: ReleaseCheck) -> list[Finding]:
+    return [
+        _block(
+            "REL001",
+            f"{path} já foi liberado e é imutável.",
+            "Desfaça a mudança; uma nova candidata gera um arquivo novo.",
+            path,
+        )
+        for path in check.changed
+        if path.startswith(RELEASES_DIR + "/") and path in check.base_files
+    ]
+
+
+def _acceptors(check: ReleaseCheck, env_name: str) -> tuple[str, ...]:
+    env = next((e for e in check.config.ciclo.ambientes if e.nome == env_name), None)
+    return (env.aceite or env.aprovadores) if env is not None else ()
+
+
+def _awaiting_acceptance(prs: PullRequests, check: ReleaseCheck) -> list[Finding]:
+    findings: list[Finding] = []
+    for path in check.changed:
+        number = parse_candidate_path(path)
+        if number is None or path in check.base_files:
+            continue
+        doc = load_yaml(check.read_head(path) or "", path) or {}
+        acceptors = _acceptors(check, str(doc.get("para", "")))
+        if approvers_of(prs, check.pr_number, acceptors, check.dev_mode):
+            continue
+        who = ", ".join(acceptors) or "qualquer revisor"
+        findings.append(
+            _block(
+                "ACE001",
+                f"candidata {number} aguardando aceite (UAT) de {who}; o autor não conta.",
+                f"Valide no ambiente e aprove o PR{dev_hint(check.dev_mode)}; fechar = reprovar.",
+                f"PR #{check.pr_number}",
+            )
+        )
+    return findings
+
+
+def _acceptance_valid(prs: PullRequests, check: ReleaseCheck, acc: Acceptance) -> bool:
+    if acc.number not in check._verified:
+        files = prs.merged_files(acc.pr)
+        cand = load_yaml(check.read_base(candidate_path(acc.number)) or "", "candidata") or {}
+        acceptors = _acceptors(check, str(cand.get("para", "")))
+        check._verified[acc.number] = bool(
+            files is not None
+            and candidate_path(acc.number) in files
+            and approvers_of(prs, acc.pr, acceptors, check.dev_mode)
+        )
+    return check._verified[acc.number]
+
+
+def _accepted_digests(prs: PullRequests, check: ReleaseCheck, env: str) -> set[tuple[str, str]]:
+    allowed: set[tuple[str, str]] = set()
+    for path in sorted(check.head_files):
+        number = parse_acceptance_path(path)
+        manifest = check.read_base(candidate_path(number)) if number is not None else None
+        if manifest is None:
+            continue
+        acc = Acceptance.from_doc(load_yaml(check.read_head(path) or "", path) or {})
+        cand = Candidate.from_doc(load_yaml(manifest, candidate_path(acc.number)) or {})
+        if acc.manifest_sha256 != manifest_hash(manifest) or cand.target != env:
+            continue
+        if _acceptance_valid(prs, check, acc):
+            allowed |= {(t, d) for t, (_, d) in cand.digests.items()}
+    return allowed
+
+
+def _overlay_digests(check: ReleaseCheck, path: str) -> list[str]:
+    doc = load_yaml(check.read_head(path) or "", path) or {}
+    return [str(i["digest"]) for i in doc.get("images", []) if i.get("digest")]
+
+
+def _production_digests(prs: PullRequests, check: ReleaseCheck) -> list[Finding]:
+    prod = {e.nome for e in check.config.ciclo.ambientes if e.producao}
+    findings: list[Finding] = []
+    for path in sorted(check.changed):
+        parsed = parse_overlay_path(path)
+        if parsed is None or parsed[1] not in prod or path not in check.head_files:
+            continue
+        target, env = parsed
+        allowed = _accepted_digests(prs, check, env)
+        findings += [
+            _block(
+                "REL002",
+                f"{target}@{env}: digest {digest[:19]}… não está numa candidata aceita.",
+                "Produção só recebe candidata aceita: promova pelo fluxo do Hermes (candidata → "
+                "aceite → promoção).",
+                path,
+            )
+            for digest in _overlay_digests(check, path)
+            if (target, digest) not in allowed
+        ]
+    return findings
+
+
+def release_findings(prs: PullRequests, check: ReleaseCheck) -> list[Finding]:
+    """REL001, ACE001 e REL002 do PR."""
+    return [
+        *_immutable(check),
+        *_awaiting_acceptance(prs, check),
+        *_production_digests(prs, check),
+    ]

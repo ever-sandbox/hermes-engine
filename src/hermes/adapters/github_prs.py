@@ -75,6 +75,21 @@ class PullRequests:
         author = str(pr.get("user", {}).get("login", ""))
         return author, [(str(r["user"]["login"]), str(r["state"])) for r in reviews]
 
+    def pr_for_commit(self, sha: str) -> int | None:
+        """PR cujo merge gerou o commit (squash), se houver."""
+        for pr in self.gh.get(f"/repos/{self.repo}/commits/{sha}/pulls") or []:
+            if pr.get("merge_commit_sha") == sha:
+                return int(pr["number"])
+        return None
+
+    def merged_files(self, number: int) -> tuple[str, ...] | None:
+        """Arquivos de um PR mergeado; ``None`` se o PR não existe ou não foi mergeado."""
+        pr = self.gh.get(f"/repos/{self.repo}/pulls/{number}") or {}
+        if not pr.get("merged"):
+            return None
+        files = self.gh.get(f"/repos/{self.repo}/pulls/{number}/files?per_page=100") or []
+        return tuple(str(f["filename"]) for f in files)
+
     def is_team_member(self, org: str, team: str, user: str) -> bool:
         """Se o usuário é membro ativo do time."""
         found = self.gh.get(f"/orgs/{org}/teams/{team}/memberships/{user}")

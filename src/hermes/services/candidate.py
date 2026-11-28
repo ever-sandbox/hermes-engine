@@ -1,0 +1,125 @@
+"""Candidata e aceite (UAT) na cadeia de promoção (ADR 0012).
+
+1. Promoção para o ambiente anterior à produção entrou: abre o PR da candidata, que congela
+   os digests que diferem dos de produção em ``infra/releases/candidata-<N>.yaml``.
+2. Aceite: APPROVED no PR da candidata por quem pode aceitar (ACE001 no CI até lá).
+3. Merge da candidata: abre o PR de produção com os digests do manifesto e o registro do
+   aceite. A produção ainda exige a aprovação de produção (PRD001).
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from hermes.adapters.github_prs import PullRequests
+from hermes.adapters.worktree import Worktree
+from hermes.adapters.yaml_loader import dump_yaml, load_yaml
+from hermes.domain.promotion import EnvSpec, promotion_branch
+from hermes.domain.release import (
+    Acceptance,
+    Candidate,
+    acceptance_path,
+    candidate_branch,
+    candidate_path,
+    differing_digests,
+    manifest_hash,
+    next_candidate_number,
+    parse_candidate_path,
+)
+from hermes.services.approvals import approvers_of, dev_hint
+from hermes.services.overlays import HermesPr, digests_in, open_hermes_pr, overlay_files
+
+__all__ = ["ReleaseContext", "merged_candidate", "open_candidate", "promote_candidate"]
+
+_HEADER = "# Candidata gerada pelo Hermes. Imutável depois do merge (REL001).\n"
+
+
+@dataclass(frozen=True)
+class ReleaseContext:
+    """Commit avaliado, branch padrão e se o modo desenvolvimento vale para o aceite."""
+
+    head_sha: str
+    base_branch: str
+    dev_mode: bool = False
+
+
+def _rows(candidate: Candidate) -> str:
+    return "\n".join(
+        f"| `{t}` | `{i}` | `{d[:19]}…` |" for t, (i, d) in sorted(candidate.digests.items())
+    )
+
+
+def open_candidate(
+    prs: PullRequests, tree: Worktree, ctx: ReleaseContext, source: EnvSpec, target: EnvSpec
+) -> list[str]:
+    """PR da candidata com os digests de ``source`` que ainda não estão em ``target``."""
+    changes = differing_digests(digests_in(tree, source.name), digests_in(tree, target.name))
+    if not changes:
+        return [f"{source.name} e {target.name} já têm os mesmos digests: nada a liberar"]
+    sha, number = ctx.head_sha, next_candidate_number(tree.list_files())
+    candidate = Candidate(number, source.name, target.name, sha, changes)
+    who = ", ".join(target.acceptance_approvers) or "qualquer revisor"
+    body = (
+        f"Candidata **{number}**: {source.name} → {target.name} (commit `{sha[:7]}`).\n\n"
+        f"| Alvo | Imagem | Digest |\n|---|---|---|\n{_rows(candidate)}\n\n"
+        f"**Aceite (UAT):** valide em {source.name} e aprove este PR ({who}; o autor não "
+        f"conta{dev_hint(ctx.dev_mode)}). Feche o PR para reprovar.\n\n"
+        f"Depois do merge, o Hermes abre a promoção para {target.name}.\n\n_Aberto pelo Hermes._"
+    )
+    pr = HermesPr(
+        branch=candidate_branch(target.name, sha),
+        from_sha=sha,
+        base=ctx.base_branch,
+        files={candidate_path(number): _HEADER + dump_yaml(candidate.to_doc())},
+        title=f"hermes: candidata {number} para {target.name} ({sha[:7]})",
+        body=body,
+        supersede=f"hermes/candidata-{target.name}-",
+    )
+    return open_hermes_pr(prs, pr)
+
+
+def merged_candidate(changed: Sequence[str]) -> int | None:
+    """Número da candidata, se o commit só adicionou um manifesto (merge do PR da candidata)."""
+    numbers = [parse_candidate_path(p) for p in changed]
+    return numbers[0] if len(numbers) == 1 and numbers[0] is not None else None
+
+
+def promote_candidate(
+    prs: PullRequests,
+    tree: Worktree,
+    ctx: ReleaseContext,
+    envs: Sequence[EnvSpec],
+    number: int,
+) -> list[str]:
+    """PR de produção a partir da candidata aceita (overlays + registro do aceite)."""
+    path = candidate_path(number)
+    text = tree.read(path) or ""
+    candidate = Candidate.from_doc(load_yaml(text, path) or {})
+    target = next((e for e in envs if e.name == candidate.target), None)
+    pr_number = prs.pr_for_commit(ctx.head_sha)
+    if target is None or pr_number is None:
+        return [f"candidata {number}: ambiente ou PR não encontrado; nada promovido"]
+    accepted = approvers_of(prs, pr_number, target.acceptance_approvers, ctx.dev_mode)
+    if not accepted:
+        return [f"candidata {number} entrou sem aceite válido: produção não aberta (ACE001)"]
+    acceptance = Acceptance(number, manifest_hash(text), pr_number, tuple(accepted))
+    files = overlay_files(tree, target.name, candidate.digests)
+    files[acceptance_path(number)] = dump_yaml(acceptance.to_doc())
+    sha = ctx.head_sha
+    body = (
+        f"Promoção para **{target.name}** da candidata **{number}** (aceita por "
+        f"{', '.join(accepted)} no PR #{pr_number}).\n\n"
+        f"| Alvo | Imagem | Digest |\n|---|---|---|\n{_rows(candidate)}\n\n"
+        "Produção: o `Hermes CI` só passa com aprovação de um aprovador que não seja o autor.\n\n"
+        "_Aberto pelo Hermes._"
+    )
+    pr = HermesPr(
+        branch=promotion_branch(target.name, sha),
+        from_sha=sha,
+        base=ctx.base_branch,
+        files=files,
+        title=f"hermes: promover {target.name} ({sha[:7]})",
+        body=body,
+        supersede=f"hermes/promover-{target.name}-",
+        commit_message=f"chore(hermes): promover {target.name}",
+    )
+    return open_hermes_pr(prs, pr)

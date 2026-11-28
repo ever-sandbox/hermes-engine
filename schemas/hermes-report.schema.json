@@ -197,6 +197,16 @@
       "title": "Gate",
       "type": "string"
     },
+    "GateMode": {
+      "description": "Como um gate bloqueante se comporta durante a adoção: observa, avisa ou bloqueia.",
+      "enum": [
+        "observe",
+        "warn",
+        "block"
+      ],
+      "title": "GateMode",
+      "type": "string"
+    },
     "GateResult": {
       "additionalProperties": false,
       "description": "Resultado de um gate, opcionalmente por alvo.",
@@ -338,6 +348,55 @@
       "title": "RunInfo",
       "type": "object"
     },
+    "SbomInfo": {
+      "additionalProperties": false,
+      "description": "Onde o SBOM desta execução foi publicado (artefato do Actions).",
+      "properties": {
+        "artifact": {
+          "title": "Artifact",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifact",
+        "path"
+      ],
+      "title": "SbomInfo",
+      "type": "object"
+    },
+    "SecurityInfo": {
+      "additionalProperties": false,
+      "description": "Nível e modo efetivos aplicados nesta execução (depois do piso da org).",
+      "properties": {
+        "level": {
+          "$ref": "#/$defs/SecurityLevel"
+        },
+        "mode": {
+          "$ref": "#/$defs/GateMode"
+        }
+      },
+      "required": [
+        "level",
+        "mode"
+      ],
+      "title": "SecurityInfo",
+      "type": "object"
+    },
+    "SecurityLevel": {
+      "description": "Nível de exigência de segurança de um repositório, do mais leve ao mais rígido.",
+      "enum": [
+        "wood",
+        "bronze",
+        "silver",
+        "gold"
+      ],
+      "title": "SecurityLevel",
+      "type": "string"
+    },
     "Severity": {
       "description": "Peso do achado. Só ``block`` altera o código de saída.",
       "enum": [
@@ -347,6 +406,36 @@
       ],
       "title": "Severity",
       "type": "string"
+    },
+    "SmokeEntry": {
+      "additionalProperties": false,
+      "description": "Smoke de um target num ambiente, rodado depois de a promoção entrar.",
+      "properties": {
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "environment": {
+          "title": "Environment",
+          "type": "string"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target",
+        "environment",
+        "ok",
+        "detail"
+      ],
+      "title": "SmokeEntry",
+      "type": "object"
     },
     "TargetPlan": {
       "additionalProperties": false,
@@ -421,6 +510,14 @@
       "title": "Artifacts",
       "type": "array"
     },
+    "delivery": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Delivery",
+      "type": "array"
+    },
     "engine": {
       "$ref": "#/$defs/EngineInfo"
     },
@@ -448,10 +545,40 @@
     "run": {
       "$ref": "#/$defs/RunInfo"
     },
+    "sbom": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SbomInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "schema": {
       "const": "hermes-report/v1",
       "title": "Schema",
       "type": "string"
+    },
+    "security": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SecurityInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "smoke": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SmokeEntry"
+      },
+      "title": "Smoke",
+      "type": "array"
     },
     "verdict": {
       "$ref": "#/$defs/CheckStatus"

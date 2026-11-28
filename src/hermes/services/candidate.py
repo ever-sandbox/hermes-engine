@@ -26,7 +26,13 @@ from hermes.domain.release import (
     parse_candidate_path,
 )
 from hermes.services.approvals import approvers_of, dev_hint
-from hermes.services.overlays import HermesPr, digests_in, open_hermes_pr, overlay_files
+from hermes.services.overlays import (
+    HermesPr,
+    digests_in,
+    open_hermes_pr,
+    origins_in,
+    overlay_files,
+)
 
 __all__ = ["ReleaseContext", "merged_candidate", "open_candidate", "promote_candidate"]
 
@@ -102,7 +108,8 @@ def promote_candidate(
     if not accepted:
         return [f"candidata {number} entrou sem aceite válido: produção não aberta (ACE001)"]
     acceptance = Acceptance(number, manifest_hash(text), pr_number, tuple(accepted))
-    files = overlay_files(tree, target.name, candidate.digests)
+    origins = origins_in(tree, candidate.source, candidate.digests)
+    files = overlay_files(tree, target.name, candidate.digests, origins)
     files[acceptance_path(number)] = dump_yaml(acceptance.to_doc())
     sha = ctx.head_sha
     body = (

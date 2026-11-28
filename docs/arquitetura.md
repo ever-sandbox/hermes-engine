@@ -43,7 +43,9 @@ A direção das importações é verificada pelo `import-linter` em todo PR.
 | `hermes.yml` v2 | raiz de cada repo | `schemas/hermes.schema.json` |
 | `hermes-org.yml` | repo `.github` da org | `schemas/hermes-org.schema.json` |
 | `.hermes/waivers.yml` | cada repo | `schemas/hermes-waivers.schema.json` |
-| `hermes-report.json` | artefato de cada execução | `schemas/hermes-report.schema.json` |
+| `hermes-report.json` | artefato de cada execução; inclui `security` efetivo, `sbom`, `smoke` e `delivery` | `schemas/hermes-report.schema.json` |
+| `hermes-origem.yaml` | ao lado de cada overlay: commit, execução e assinatura do build do digest; acompanha o digest na promoção e no rollback | `domain/promotion.py` (`Origin`) |
+| `infra/releases/` | candidatas e aceites (imutáveis) | `domain/release.py` |
 
 O YAML é lido no modo estrito: sem âncoras e aliases, sem chaves duplicadas, sem chaves
 desconhecidas e com limite de tamanho.

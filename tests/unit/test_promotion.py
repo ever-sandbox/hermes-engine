@@ -2,12 +2,15 @@ from pathlib import Path
 from typing import Any
 
 from hermes.adapters.worktree import Worktree
+from hermes.adapters.yaml_loader import dump_yaml, load_yaml
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.ci_event import EventFacts
 from hermes.domain.promotion import (
     EnvSpec,
+    Origin,
     approval_ok,
     next_environment,
+    origin_path,
     overlay_path,
     promoted_environment,
     with_image_digest,
@@ -98,14 +101,32 @@ TRUSTED = EventFacts("push", "a" * 40, "b" * 40, trusted=True)
 def test_new_build_opens_dev_pr_with_auto_merge(tmp_path: Path) -> None:
     from hermes.contracts.report import Artifact  # noqa: PLC0415
 
-    report: Any = type(
-        "R", (), {"artifacts": (Artifact(target="apps-api", image="ghcr.io/acme/x", digest=D1),)}
-    )()
+    run: Any = type("Run", (), {"sha": "c" * 40, "url": "https://ci/run/1"})()
+    artifact = Artifact(target="apps-api", image="ghcr.io/acme/x", digest=D1, signed=True)
+    report: Any = type("R", (), {"artifacts": (artifact,), "run": run})()
     prs = FakePRs()
     lines = promote(prs, Worktree(tmp_path), PromoteInput(CONFIG, TRUSTED, report, [], "main"))  # type: ignore[arg-type]
     assert "auto-merge" in prs.calls
     assert D1 in prs.files[overlay_path("apps-api", "dev")]
+    origin = Origin.from_doc(load_yaml(prs.files[origin_path("apps-api", "dev")], "origem"))
+    assert origin == Origin("apps-api", "ghcr.io/acme/x", D1, "c" * 40, "https://ci/run/1", True)
     assert lines[0].startswith("PR #9")
+
+
+def test_origin_follows_the_digest_to_the_next_environment(tmp_path: Path) -> None:
+    path = overlay_path("apps-api", "dev")
+    (tmp_path / path).parent.mkdir(parents=True)
+    (tmp_path / path).write_text(f"images:\n- name: ghcr.io/acme/x\n  digest: {D2}\n")
+    origin = Origin("apps-api", "ghcr.io/acme/x", D2, "c" * 40, "https://ci/run/1", True)
+    (tmp_path / origin_path("apps-api", "dev")).write_text(dump_yaml(origin.to_doc()))
+    prs = FakePRs()
+    promote(prs, Worktree(tmp_path), PromoteInput(CONFIG, TRUSTED, None, [path], "main"))  # type: ignore[arg-type]
+    assert prs.files[origin_path("apps-api", "homolog")] == dump_yaml(origin.to_doc())
+    stale = Origin("apps-api", "ghcr.io/acme/x", D1, "d" * 40)
+    (tmp_path / origin_path("apps-api", "dev")).write_text(dump_yaml(stale.to_doc()))
+    prs = FakePRs()
+    promote(prs, Worktree(tmp_path), PromoteInput(CONFIG, TRUSTED, None, [path], "main"))  # type: ignore[arg-type]
+    assert origin_path("apps-api", "homolog") not in prs.files
 
 
 def test_merged_dev_promotion_opens_homolog_with_same_digest(tmp_path: Path) -> None:

@@ -15,6 +15,7 @@ from hermes.domain.promotion import (
     origin_path,
     overlay_path,
     parse_overlay_path,
+    promotion_branch,
     with_image_digest,
 )
 
@@ -25,6 +26,7 @@ __all__ = [
     "open_hermes_pr",
     "origins_in",
     "overlay_files",
+    "refresh_promotions",
 ]
 
 Origins = Mapping[str, Origin]
@@ -105,3 +107,18 @@ def open_hermes_pr(prs: PullRequests, pr: HermesPr) -> list[str]:
     if pr.automatic:
         prs.enable_auto_merge(node_id)
     return [f"PR #{number} aberto: {url}", *(f"PR #{n} fechado (substituído)" for n in closed)]
+
+
+def refresh_promotions(prs: PullRequests, env: str, base_sha: str) -> list[str]:
+    """PRs de promoção abertos para ``env`` refeitos sobre ``base_sha`` com o mesmo conteúdo.
+
+    Depois de um rollback no ambiente, a promoção aberta (de um build mais novo) mexe nos mesmos
+    overlays e fica em conflito; o GitHub não roda CI em PR com conflito e ninguém o reabriria.
+    """
+    lines: list[str] = []
+    for number, branch in prs.open_prs_with_prefix(promotion_branch(env, "")):
+        files = prs.files_at(number, branch)
+        message = f"chore(hermes): promover {env} (refeito sobre o rollback)"
+        prs.rebase_branch_with_files(branch, base_sha, files, message)
+        lines.append(f"PR #{number} refeito sobre a main depois do rollback de {env}")
+    return lines

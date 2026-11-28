@@ -24,7 +24,7 @@ from hermes.domain.promotion import (
     promotion_branch,
 )
 from hermes.domain.release import RELEASES_DIR, differing_digests, parse_acceptance_path
-from hermes.domain.rollback import is_rollback_commit
+from hermes.domain.rollback import is_rollback_commit, rollback_branch
 from hermes.services.candidate import (
     ReleaseContext,
     Tagger,
@@ -38,6 +38,7 @@ from hermes.services.overlays import (
     open_hermes_pr,
     origins_in,
     overlay_files,
+    refresh_promotions,
 )
 from hermes.services.smoke import SmokeResult
 
@@ -178,9 +179,11 @@ def promote(
     facts, config = data.facts, data.config
     if not facts.trusted:
         return ["evento não confiável: nenhuma promoção (só push no branch padrão promove)"]
-    if is_rollback_commit(data.head_subject):
-        return ["merge de rollback: cadeia de promoção suspensa até o próximo build"]
     envs = env_specs(config)
+    if is_rollback_commit(data.head_subject):
+        lines = ["merge de rollback: cadeia de promoção suspensa até o próximo build"]
+        env = promoted_environment(data.changed, envs)
+        return lines + (refresh_promotions(prs, env, facts.head_sha) if env else [])
     candidate = merged_candidate(data.changed)
     if candidate is not None:
         return promote_candidate(prs, tree, data.release, envs, candidate)
@@ -224,4 +227,11 @@ def _from_overlays(
     if hooks is not None and hooks.was_rolled_back(current):
         return [f"{current} voltou a um digest anterior (rollback): cadeia suspensa"]
     env = next(e for e in envs if e.name == current)
-    return _after_promotion(prs, tree, data, hooks, env)
+    stale = prs.close_open_with_prefix(
+        rollback_branch(current, ""),
+        0,
+        f"Obsoleto: uma promoção mais nova entrou em {current}. Reabra o rollback se ainda for "
+        "necessário (Actions → hermes-rollback).",
+    )
+    closed = [f"PR de rollback #{n} fechado (promoção mais nova em {current})" for n in stale]
+    return closed + _after_promotion(prs, tree, data, hooks, env)

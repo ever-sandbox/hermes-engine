@@ -13,7 +13,12 @@ from hermes.domain.promotion import (
     parse_overlay_path,
     with_image_digest,
 )
-from hermes.domain.rollback import ROLLBACK_PREFIX, is_rollback_digest, previous_digest
+from hermes.domain.rollback import (
+    ROLLBACK_PREFIX,
+    is_rollback_digest,
+    previous_digest,
+    rollback_branch,
+)
 
 __all__ = [
     "RollbackRequest",
@@ -111,7 +116,7 @@ def open_rollback(prs: PullRequests, repo: GitRepo, req: RollbackRequest) -> lis
     files = rollback_files(repo, head, env.name, req.targets or targets_in(repo, head, env.name))
     if not files:
         return [f"rollback de {env.name}: nenhum digest anterior encontrado no histórico"]
-    branch = f"hermes/rollback-{env.name}-{head[:7]}"
+    branch = rollback_branch(env.name, head)
     title = f"{ROLLBACK_PREFIX} {env.name} ({head[:7]})"
     prs.open_branch_with_files(branch, head, files, title)
     rows = "\n".join(

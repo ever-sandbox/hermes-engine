@@ -34,6 +34,44 @@ class PullRequests:
         self.gh.call(
             "POST", f"/repos/{self.repo}/git/refs", {"ref": f"refs/heads/{branch}", "sha": from_sha}
         )
+        self._write_files(branch, files, message)
+
+    def rebase_branch_with_files(
+        self, branch: str, onto_sha: str, files: Mapping[str, str | None], message: str
+    ) -> None:
+        """Aponta a branch (do Hermes) para ``onto_sha`` e regrava os arquivos: o PR fica sem
+        conflito com a base e com o mesmo conteúdo."""
+        self.gh.call(
+            "PATCH",
+            f"/repos/{self.repo}/git/refs/heads/{branch}",
+            {"sha": onto_sha, "force": True},
+        )
+        self._write_files(branch, files, message)
+
+    def open_prs_with_prefix(self, prefix: str) -> list[tuple[int, str]]:
+        """(número, branch) dos PRs abertos cuja branch começa com ``prefix``."""
+        pulls = self.gh.get(f"/repos/{self.repo}/pulls?state=open&per_page=100") or []
+        return [
+            (int(pr["number"]), str(pr["head"]["ref"]))
+            for pr in pulls
+            if str(pr["head"]["ref"]).startswith(prefix)
+        ]
+
+    def files_at(self, number: int, branch: str) -> dict[str, str | None]:
+        """Arquivos que o PR altera, com o conteúdo na branch (``None`` = removido)."""
+        changed = self.gh.get(f"/repos/{self.repo}/pulls/{number}/files?per_page=100") or []
+        result: dict[str, str | None] = {}
+        for item in changed:
+            path = str(item["filename"])
+            if item.get("status") == "removed":
+                result[path] = None
+                continue
+            found = self.gh.get(f"/repos/{self.repo}/contents/{path}?ref={branch}")
+            content = found.get("content", "") if isinstance(found, dict) else ""
+            result[path] = base64.b64decode(content).decode()
+        return result
+
+    def _write_files(self, branch: str, files: Mapping[str, str | None], message: str) -> None:
         for path, content in files.items():
             current = self.gh.get(f"/repos/{self.repo}/contents/{path}?ref={branch}")
             sha = str(current["sha"]) if isinstance(current, dict) and "sha" in current else None

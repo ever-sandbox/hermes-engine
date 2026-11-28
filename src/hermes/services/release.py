@@ -87,7 +87,10 @@ def publish_release(
     for item in items:
         outcome = releases.tag_commit(item.tag, item.commit)
         if outcome == "conflict":
-            lines.append(f"✗ {item.tag} já existe em outro commit: {item.target.id} não liberado")
+            lines.append(
+                f"! {item.tag} já foi liberada em outro commit: {item.target.id} não etiquetado "
+                "(rebuild sem mudança versionável; a versão só sobe com feat/fix/breaking)"
+            )
             continue
         ready.append(item)
         lines.append(f"tag {item.tag} {'criada' if outcome == 'created' else 'já existia'}")

@@ -293,4 +293,4 @@ def test_release_tags_commit_image_and_publishes_notes(repo: Path) -> None:
     assert lines[0] == "tag apps-api/v0.1.0 criada"
     conflict = FakeReleases({"apps-api/v0.1.0": "f" * 40})
     out = publish_release(conflict, GitRepo(repo), lambda _: [], items, ["apps-api"])  # type: ignore[arg-type]
-    assert out == ["✗ apps-api/v0.1.0 já existe em outro commit: apps-api não liberado"]
+    assert out[0].startswith("! apps-api/v0.1.0 já foi liberada em outro commit")

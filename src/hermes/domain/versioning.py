@@ -1,0 +1,180 @@
+"""SemVer por target a partir de Conventional Commits (padrão do legado, ADR 0013).
+
+- Base: última tag estável do target, ``<alvo>/vX.Y.Z`` (monorepo) ou ``vX.Y.Z`` (target na
+  raiz). Pré-releases (``-rc``, ``-build``) não contam.
+- Commits desde a base que tocam o target: ``feat`` sobe MINOR, ``fix`` sobe PATCH, ``!`` ou
+  ``BREAKING CHANGE`` sobe MAJOR; os demais tipos não sobem. Sem tag, parte de 0.0.0 e nunca
+  fica abaixo de 0.1.0.
+- Commit que toca vários targets decide por target, nesta ordem:
+  1. rodapé ``Versao: <alvo>=<major|minor|patch|nenhuma>``;
+  2. escopo que nomeia o target (``feat(pix-api,receipt-kit): ...``) aplica o tipo;
+  3. sem escopo, ou escopo que não é target (``fix(deps): ...``), o tipo vale para todos;
+  4. target tocado fora dos escopos recebe ``patch`` se o commit é versionável.
+- Squash do GitHub com ``COMMIT_MESSAGES``: cada ``* tipo(escopo): ...`` do corpo é um commit.
+"""
+
+import re
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+
+__all__ = [
+    "LEVELS",
+    "Version",
+    "build_tag",
+    "commit_level",
+    "latest_stable",
+    "max_level",
+    "next_version",
+    "release_tag",
+    "tag_prefix",
+]
+
+LEVELS = ("", "patch", "minor", "major")
+_TYPES = frozenset(
+    {"feat", "fix", "chore", "docs", "refactor", "test", "perf", "build", "ci", "style", "revert"}
+)
+_STABLE = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
+_HEADER = re.compile(
+    r"^(?:[*-]\s+)?(?P<type>[a-z]+)(?:\((?P<scope>[^)]*)\))?(?P<bang>!)?:\s", re.IGNORECASE
+)
+_TRAILER = re.compile(
+    r"^Versao:\s*(?P<unit>[A-Za-z0-9._/-]+)\s*=\s*(?P<level>major|minor|patch|nenhuma)\s*$",
+    re.IGNORECASE,
+)
+_SHA7 = re.compile(r"[0-9a-f]{7}")
+
+
+@dataclass(frozen=True, order=True)
+class Version:
+    """Versão estável X.Y.Z."""
+
+    major: int
+    minor: int
+    patch: int
+
+    def __str__(self) -> str:
+        return f"{self.major}.{self.minor}.{self.patch}"
+
+    def bump(self, level: str) -> "Version":
+        """Sobe o nível pedido (``""`` mantém)."""
+        if level == "major":
+            return Version(self.major + 1, 0, 0)
+        if level == "minor":
+            return Version(self.major, self.minor + 1, 0)
+        if level == "patch":
+            return Version(self.major, self.minor, self.patch + 1)
+        return self
+
+
+def tag_prefix(target_id: str, at_root: bool) -> str:
+    """Prefixo das tags do target: vazio para o target na raiz do repositório."""
+    return "" if at_root else f"{target_id}/"
+
+
+def release_tag(prefix: str, version: Version) -> str:
+    """Tag Git e de imagem da versão liberada (sem o prefixo na imagem: use ``f"v{version}"``)."""
+    return f"{prefix}v{version}"
+
+
+def latest_stable(tags: Iterable[str], prefix: str) -> Version | None:
+    """Maior ``<prefix>vX.Y.Z`` entre as tags; pré-releases e outros targets ficam de fora."""
+    found = [
+        Version(int(m[1]), int(m[2]), int(m[3]))
+        for t in tags
+        if t.startswith(prefix) and (m := _STABLE.fullmatch(t[len(prefix) :]))
+    ]
+    return max(found, default=None)
+
+
+def next_version(last: Version | None, level: str) -> Version:
+    """Próxima versão; sem tag anterior nunca fica abaixo de 0.1.0."""
+    result = (last or Version(0, 0, 0)).bump(level)
+    return max(result, Version(0, 1, 0)) if last is None else result
+
+
+def max_level(levels: Iterable[str]) -> str:
+    """Maior nível entre os pedidos."""
+    return max(levels, key=LEVELS.index, default="")
+
+
+def build_tag(version: Version | str, run_number: int, sha: str) -> str:
+    """Tag OCI legível da imagem da main: ``X.Y.Z-build.<n>.<sha7>`` (OCI não aceita ``+``)."""
+    sha7 = sha[:7]
+    if run_number < 0 or not _SHA7.fullmatch(sha7):
+        msg = f"run_number/sha inválidos: {run_number!r}, {sha!r}"
+        raise ValueError(msg)
+    return f"{version}-build.{run_number}.{sha7}"
+
+
+@dataclass(frozen=True)
+class _Header:
+    kind: str
+    scopes: tuple[str, ...]
+    breaking: bool
+
+    @property
+    def level(self) -> str:
+        if self.breaking:
+            return "major"
+        return {"feat": "minor", "fix": "patch"}.get(self.kind, "")
+
+
+def _headers(message: str) -> list[_Header]:
+    found: list[_Header] = []
+    for line in message.strip().splitlines():
+        match = _HEADER.match(line.strip())
+        if match and match["type"].lower() in _TYPES:
+            scopes = tuple(s.strip() for s in (match["scope"] or "").split(",") if s.strip())
+            found.append(_Header(match["type"].lower(), scopes, bool(match["bang"])))
+    if found and "BREAKING CHANGE" in message:
+        found[0] = _Header(found[0].kind, found[0].scopes, True)
+    return found
+
+
+def _trailers(message: str) -> list[tuple[str, str]]:
+    result: list[tuple[str, str]] = []
+    for line in message.splitlines():
+        match = _TRAILER.match(line.strip())
+        if match:
+            level = match["level"].lower()
+            result.append((match["unit"], "" if level == "nenhuma" else level))
+    return result
+
+
+def _names(name: str, unit: str) -> bool:
+    return name in (unit, unit.rsplit("/", 1)[-1])
+
+
+def _sections(message: str) -> list[str]:
+    lines = message.strip().splitlines()
+    starts = [
+        i
+        for i, line in enumerate(lines)
+        if i > 0
+        and re.match(r"^[*-]\s", line.strip())
+        and (m := _HEADER.match(line.strip()))
+        and m["type"].lower() in _TYPES
+    ]
+    if not starts:
+        return [message]
+    ends = [*starts[1:], len(lines)]
+    return ["\n".join(lines[a:b]) for a, b in zip(starts, ends, strict=True)]
+
+
+def _section_level(message: str, unit: str, units: Sequence[str]) -> str:
+    declared = [level for name, level in _trailers(message) if _names(name, unit)]
+    if declared:
+        return max_level(declared)
+    found = _headers(message)
+    own = [h for h in found if any(_names(s, unit) for s in h.scopes)]
+    if own:
+        return max_level(h.level for h in own)
+    generic = [h for h in found if not any(_names(s, u) for s in h.scopes for u in units)]
+    if generic:
+        return max_level(h.level for h in generic)
+    return "patch" if max_level(h.level for h in found) else ""
+
+
+def commit_level(message: str, unit: str, units: Sequence[str]) -> str:
+    """Nível que um commit que tocou ``unit`` pede para ela (regras no topo do módulo)."""
+    return max_level(_section_level(s, unit, units) for s in _sections(message))

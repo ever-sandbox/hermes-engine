@@ -220,3 +220,23 @@ def test_trusted_push_is_governed_by_merged_config(repo: Path) -> None:
     pr = make_plan(GitRepo(repo), base, head, date.today(), PlanPolicy())
     push = make_plan(GitRepo(repo), base, head, date.today(), PlanPolicy(trusted=True))
     assert (pr.security.level, push.security.level) == ("bronze", "silver")
+
+
+def test_target_versions_from_tags_and_commits(repo: Path) -> None:
+    from hermes.adapters.git import GitRepo  # noqa: PLC0415
+    from hermes.domain.targets import discover_targets  # noqa: PLC0415
+    from hermes.services.versioning import target_versions  # noqa: PLC0415
+
+    write(repo, "apps/api/A.cs")
+    commit(repo, "feat(api): primeira")
+    git(repo, "tag", "apps-api/v1.2.0")
+    write(repo, "apps/api/B.cs")
+    commit(repo, "fix(api): ajuste")
+    write(repo, "apps/web/x.ts")
+    head = commit(repo, "feat(web): tela")
+    gitrepo = GitRepo(repo)
+    targets = discover_targets(gitrepo.list_files(head))
+    found = {v.target: v for v in target_versions(gitrepo, head, targets, [t.id for t in targets])}
+    assert (found["apps-api"].previous, found["apps-api"].version) == ("1.2.0", "1.2.1")
+    assert (found["apps-web"].previous, found["apps-web"].version) == (None, "0.1.0")
+    assert found["apps-web"].level == "minor"

@@ -6,7 +6,7 @@ termina. Falha num gate ``block`` reprova; num gate ``observe`` vira aviso.
 
 import asyncio
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from hermes.adapters.containers import ContainerRunner, CosignAccess, RunResult, session
@@ -18,6 +18,7 @@ from hermes.domain.recipes import GATE_RECIPES, image_name, recipe_for_target
 from hermes.domain.signature import SignerIdentity
 from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Target
+from hermes.domain.versioning import build_tag
 from hermes.services.config_validation import validate_overlays
 from hermes.services.signature import SignatureJob, run_signature
 
@@ -56,9 +57,12 @@ class ExecOptions:
     oidc: tuple[str, str] | None = None
     """(URL, token) do OIDC do Actions para assinar; só existe com ``id-token: write``."""
     verify: tuple[tuple[str, str], ...] = ()
+    """(alvo, imagem@digest) dos overlays alterados, cuja assinatura é verificada."""
     overlays: tuple[str, ...] = ()
     """Diretórios de overlay a validar com kustomize + kubeconform (config-validacao)."""
-    """(alvo, imagem@digest) dos overlays alterados, cuja assinatura é verificada."""
+    versions: Mapping[str, str] = field(default_factory=dict)
+    """Alvo -> versão SemVer; a imagem publicada ganha a tag ``X.Y.Z-build.<n>.<sha7>``."""
+    run_number: int | None = None
 
     def signature_job(
         self, enforcement: Enforcement, artifacts: Sequence[Artifact]
@@ -128,15 +132,30 @@ async def _images(
         address = f"{image_name(opts.registry, opts.product, target)}:sha-{opts.head_sha[:12]}"
         ref = await runner.publish_image(dockerfile, address, opts.username, opts.token)
         name, digest = ref.split("@", 1)
+        image = name.rsplit(":", 1)[0]
+        extra = await _build_tag(runner, opts, target.id, f"{image}@{digest}")
         artifacts.append(
             Artifact(
                 target=target.id,
-                image=name.rsplit(":", 1)[0],
+                image=image,
                 digest=digest,
-                tags=(f"sha-{opts.head_sha[:12]}",),
+                tags=(f"sha-{opts.head_sha[:12]}", *extra),
+                version=opts.versions.get(target.id),
             )
         )
     return artifacts
+
+
+async def _build_tag(
+    runner: ContainerRunner, opts: ExecOptions, target: str, ref: str
+) -> tuple[str, ...]:
+    """Tag legível ``X.Y.Z-build.<n>.<sha7>`` no mesmo digest; falha só deixa de etiquetar."""
+    version = opts.versions.get(target)
+    if version is None or opts.run_number is None or opts.token is None:
+        return ()
+    tag = build_tag(version, opts.run_number, opts.head_sha)
+    result = await runner.crane(["tag", ref, tag], ref, (opts.username, opts.token))
+    return (tag,) if result.ok else ()
 
 
 async def _run(

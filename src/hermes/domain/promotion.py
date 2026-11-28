@@ -64,6 +64,8 @@ class Origin:
     signed: bool = False
     candidate: int | None = None
     """Candidata aceita que trouxe o digest para o ambiente (só em produção)."""
+    version: str | None = None
+    """Versão SemVer do target no build do digest (ADR 0013)."""
 
     def to_doc(self) -> dict[str, Any]:
         """Documento do ``hermes-origem.yaml``."""
@@ -75,6 +77,7 @@ class Origin:
             "execucao": self.run_url,
             "assinada": self.signed,
             **({"candidata": self.candidate} if self.candidate is not None else {}),
+            **({"versao": self.version} if self.version else {}),
         }
 
     @classmethod
@@ -88,6 +91,7 @@ class Origin:
             run_url=str(doc["execucao"]) if doc.get("execucao") else None,
             signed=bool(doc.get("assinada", False)),
             candidate=int(doc["candidata"]) if doc.get("candidata") is not None else None,
+            version=str(doc["versao"]) if doc.get("versao") else None,
         )
 
 

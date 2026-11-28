@@ -1,0 +1,99 @@
+"""Liberação depois do merge em produção (ADR 0013).
+
+Para cada alvo da candidata aceita que entrou em produção, com versão na origem do digest:
+tag Git ``<alvo>/vX.Y.Z`` no commit do build, ``vX.Y.Z`` na imagem (mesmo digest) e um
+GitHub Release com as notas (o CHANGELOG do alvo). Tag já existente em outro commit pula o
+alvo sem gravar nada. Falhas viram linhas nas ações do relatório; produção já está no ar.
+"""
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+from hermes.adapters.git import GitRepo
+from hermes.adapters.github_releases import Releases
+from hermes.adapters.worktree import Worktree
+from hermes.adapters.yaml_loader import load_yaml
+from hermes.domain.release import Candidate, candidate_path
+from hermes.domain.targets import Target, discover_targets
+from hermes.domain.versioning import latest_stable, release_notes, release_tag, tag_prefix
+from hermes.services.overlays import origins_in
+from hermes.services.release_tags import ImageTag
+from hermes.services.versioning import target_paths
+
+__all__ = ["ReleaseItem", "publish_release", "release_items"]
+
+Tagger = Callable[[Sequence[ImageTag]], list[str]]
+
+
+@dataclass(frozen=True)
+class ReleaseItem:
+    """Um alvo a liberar."""
+
+    target: Target
+    image: str
+    digest: str
+    version: str
+    commit: str
+    candidate: int
+
+    @property
+    def tag(self) -> str:
+        """Tag Git da versão (``<alvo>/vX.Y.Z`` ou ``vX.Y.Z`` na raiz)."""
+        return f"{tag_prefix(self.target.id, not self.target.path)}v{self.version}"
+
+
+def release_items(tree: Worktree, env: str, number: int) -> tuple[list[ReleaseItem], list[str]]:
+    """Alvos da candidata ``number`` em ``env`` com versão e commit na origem; e avisos."""
+    path = candidate_path(number)
+    candidate = Candidate.from_doc(load_yaml(tree.read(path) or "", path) or {})
+    origins = origins_in(tree, env, candidate.digests)
+    by_id = {t.id: t for t in discover_targets(tree.list_files())}
+    items: list[ReleaseItem] = []
+    notes: list[str] = []
+    for target_id, (image, digest) in sorted(candidate.digests.items()):
+        origin = origins.get(target_id)
+        target = by_id.get(target_id)
+        if origin is None or not origin.version or target is None:
+            notes.append(f"{target_id}: sem versão na origem do digest; liberado sem tag")
+            continue
+        items.append(ReleaseItem(target, image, digest, origin.version, origin.commit, number))
+    return items, notes
+
+
+def _notes(repo: GitRepo, item: ReleaseItem, units: Sequence[str]) -> str:
+    prefix = tag_prefix(item.target.id, not item.target.path)
+    others = [t for t in repo.tags() if t != item.tag]
+    last = latest_stable(others, prefix)
+    since = release_tag(prefix, last) if last else None
+    messages = repo.messages(since, item.commit, target_paths(item.target))
+    previous = f"desde `{since}`" if since else "primeira versão"
+    footer = (
+        f"\n\n---\nCandidata {item.candidate} · imagem `{item.image}@{item.digest}` · "
+        f"commit `{item.commit[:7]}` · {previous}\n\n_Liberado pelo Hermes._"
+    )
+    return release_notes(item.target.id, units, messages) + footer
+
+
+def publish_release(
+    releases: Releases,
+    repo: GitRepo,
+    tagger: Tagger,
+    items: Sequence[ReleaseItem],
+    units: Sequence[str],
+) -> list[str]:
+    """Tag Git, etiqueta da imagem e Release de cada alvo (``units``: todos os targets)."""
+    lines: list[str] = []
+    ready: list[ReleaseItem] = []
+    for item in items:
+        outcome = releases.tag_commit(item.tag, item.commit)
+        if outcome == "conflict":
+            lines.append(f"✗ {item.tag} já existe em outro commit: {item.target.id} não liberado")
+            continue
+        ready.append(item)
+        lines.append(f"tag {item.tag} {'criada' if outcome == 'created' else 'já existia'}")
+    lines += tagger([ImageTag(i.target.id, i.image, i.digest, f"v{i.version}") for i in ready])
+    for item in ready:
+        name = f"{item.target.id} v{item.version}"
+        url = releases.create_release(item.tag, name, _notes(repo, item, units))
+        lines.append(f"release {name}: {url}")
+    return lines

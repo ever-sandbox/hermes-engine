@@ -54,7 +54,8 @@ class ReleaseContext:
 
 def _rows(candidate: Candidate) -> str:
     return "\n".join(
-        f"| `{t}` | `{i}` | `{d[:19]}…` |" for t, (i, d) in sorted(candidate.digests.items())
+        f"| `{t}` | {candidate.versions.get(t, '—')} | `{i}` | `{d[:19]}…` |"
+        for t, (i, d) in sorted(candidate.digests.items())
     )
 
 
@@ -74,14 +75,18 @@ def open_candidate(
     if not changes:
         return [f"{source.name} e {target.name} já têm os mesmos digests: nada a liberar"]
     sha, number = ctx.head_sha, next_candidate_number(tree.list_files())
-    candidate = Candidate(number, source.name, target.name, sha, changes)
+    versions = {
+        t: o.version for t, o in origins_in(tree, source.name, changes).items() if o.version
+    }
+    candidate = Candidate(number, source.name, target.name, sha, changes, versions)
     who = ", ".join(target.acceptance_approvers) or "qualquer revisor"
     body = (
         f"Candidata **{number}**: {source.name} → {target.name} (commit `{sha[:7]}`).\n\n"
-        f"| Alvo | Imagem | Digest |\n|---|---|---|\n{_rows(candidate)}\n\n"
+        f"| Alvo | Versão | Imagem | Digest |\n|---|---|---|---|\n{_rows(candidate)}\n\n"
         f"**Aceite (UAT):** valide em {source.name} e aprove este PR ({who}; o autor não "
         f"conta{dev_hint(ctx.dev_mode)}). Feche o PR para reprovar.\n\n"
-        f"Imagens etiquetadas `{rc_tag(number)}` no registry (o deploy segue por digest).\n\n"
+        f"Imagens etiquetadas `{rc_tag(number)}` e `vX.Y.Z-rc.{number}` no registry (o deploy "
+        "segue por digest).\n\n"
         f"Depois do merge, o Hermes abre a promoção para {target.name}.\n\n_Aberto pelo Hermes._"
     )
     pr = HermesPr(
@@ -131,7 +136,7 @@ def promote_candidate(
     body = (
         f"Promoção para **{target.name}** da candidata **{number}** (aceita por "
         f"{', '.join(accepted)} no PR #{pr_number}).\n\n"
-        f"| Alvo | Imagem | Digest |\n|---|---|---|\n{_rows(candidate)}\n\n"
+        f"| Alvo | Versão | Imagem | Digest |\n|---|---|---|---|\n{_rows(candidate)}\n\n"
         "Produção: o `Hermes CI` só passa com aprovação de um aprovador que não seja o autor.\n\n"
         "_Aberto pelo Hermes._"
     )

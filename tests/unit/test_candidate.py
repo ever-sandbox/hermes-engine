@@ -4,7 +4,7 @@ from typing import Any
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
 from hermes.domain.promotion import EnvSpec, Origin, origin_path, overlay_path
-from hermes.domain.release import Candidate, candidate_path, rc_tag, rc_tag_args
+from hermes.domain.release import Candidate, candidate_path, rc_tag, rc_tag_args, rc_tags
 from hermes.services.candidate import ReleaseContext, open_candidate, promote_candidate
 from hermes.services.overlays import SUPERSEDED_LABEL
 
@@ -81,4 +81,18 @@ def test_production_origin_records_the_candidate(tmp_path: Path) -> None:
 
 
 def test_rc_tag_keeps_the_digest() -> None:
-    assert rc_tag_args("ghcr.io/acme/x", D1, 4) == ["tag", f"ghcr.io/acme/x@{D1}", "rc.4"]
+    assert rc_tag_args("ghcr.io/acme/x", D1, "rc.4") == ["tag", f"ghcr.io/acme/x@{D1}", "rc.4"]
+    assert rc_tags(4, "1.2.0") == ["rc.4", "v1.2.0-rc.4"]
+    assert rc_tags(4, None) == ["rc.4"]
+
+
+def test_candidate_freezes_the_version_from_the_origin(tmp_path: Path) -> None:
+    _overlay(tmp_path, "homolog", D2)
+    _overlay(tmp_path, "prod", D1)
+    origin = Origin("apps-api", "ghcr.io/acme/x", D2, "c" * 40, None, True, version="1.4.0")
+    (tmp_path / origin_path("apps-api", "homolog")).write_text(dump_yaml(origin.to_doc()))
+    prs = FakePRs()
+    open_candidate(prs, Worktree(tmp_path), CTX, HOMOLOG, PROD)  # type: ignore[arg-type]
+    manifest = Candidate.from_doc(load_yaml(prs.files[candidate_path(1)], "c"))
+    assert manifest.versions == {"apps-api": "1.4.0"}
+    assert manifest.to_doc()["alvos"]["apps-api"]["versao"] == "1.4.0"

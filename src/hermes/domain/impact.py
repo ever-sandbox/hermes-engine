@@ -19,7 +19,13 @@ from fnmatch import fnmatch
 
 from hermes.domain.targets import Target, owner_of
 
-__all__ = ["DEFAULT_GLOBAL_INPUTS", "DEFAULT_INERT", "Selection", "select_targets"]
+__all__ = [
+    "ALWAYS_INERT",
+    "DEFAULT_GLOBAL_INPUTS",
+    "DEFAULT_INERT",
+    "Selection",
+    "select_targets",
+]
 
 DEFAULT_GLOBAL_INPUTS: tuple[str, ...] = (
     "hermes.yml",
@@ -32,6 +38,10 @@ DEFAULT_GLOBAL_INPUTS: tuple[str, ...] = (
     "nuget.config",
     "package-lock.json",
 )
+# Nunca reconstroem target, nem um target na raiz do repo (que "possui" todos os arquivos):
+# overlays de promoção em infra/ não podem disparar build, senão cada promoção gera outra.
+ALWAYS_INERT: tuple[str, ...] = ("infra/*", "observability/*", "docs/*")
+
 DEFAULT_INERT: tuple[str, ...] = (
     "docs/*",
     "*.md",
@@ -80,6 +90,8 @@ def _direct(
     everyone = [t.id for t in targets]
     for path in sorted(changed):
         owner = owner_of(path, targets)
+        if _matches(path, ALWAYS_INERT):
+            continue
         if _matches(path, global_inputs):
             hits, why = everyone, f"entrada global alterada: {path}"
         elif owner is not None:

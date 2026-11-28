@@ -77,3 +77,11 @@ def test_cycle_is_error() -> None:
 
 def test_plan_hash_is_deterministic() -> None:
     assert plan_hash({"b": 1, "a": [2]}) == plan_hash({"a": [2], "b": 1})
+
+
+def test_root_target_does_not_own_promotion_overlays() -> None:
+    """Regressão (laço no sandbox-single): overlay em infra/ não reconstrói target na raiz."""
+    root = discover_targets(["Service.csproj", "Program.cs"])
+    overlay = "infra/kubernetes/kustomize/root/overlays/dev/kustomization.yaml"
+    assert select_targets([overlay], root, {}).selected == set()
+    assert select_targets(["Program.cs"], root, {}).selected == {"root"}

@@ -162,10 +162,11 @@ def promote(
     if is_rollback_commit(data.head_subject):
         return ["merge de rollback: cadeia de promoção suspensa até o próximo build"]
     envs = env_specs(config)
-    if data.report is not None and data.report.artifacts:
+    current = promoted_environment(data.changed, envs)
+    # Merge de promoção nunca é "build novo", mesmo que algo tenha sido construído.
+    if current is None and data.report is not None and data.report.artifacts:
         digests = {a.target: (a.image, a.digest) for a in data.report.artifacts}
         return _open(prs, tree, _Move(first_environment(envs), digests, "build novo"), data)
-    current = promoted_environment(data.changed, envs)
     if current is None:
         return ["nada a promover neste commit"]
     if hooks is not None and hooks.was_rolled_back(current):

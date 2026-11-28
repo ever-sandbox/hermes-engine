@@ -34,7 +34,7 @@ from hermes.domain.config_check import (
 from hermes.domain.findings import Finding, FindingClass, Severity, exit_code_for
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.recipes import SBOM_FILE
-from hermes.domain.status import CheckStatus
+from hermes.domain.status import CacheStatus, CheckStatus
 from hermes.domain.targets import Target, discover_targets
 from hermes.services.config_validation import overlay_image_findings
 from hermes.services.execute import EXECUTED_GATES, ExecOptions, execute_plan
@@ -106,6 +106,20 @@ def _versions(repo: GitRepo, tree: Worktree, plan: Plan, head: str) -> tuple[Ver
     return target_versions(repo, head, chosen, [t.id for t in every])
 
 
+def _with_cache(plan: Plan, artifacts: Sequence[Artifact], reused: frozenset[str]) -> Plan:
+    """Marca no plano se a imagem de cada alvo veio do cache ou foi construída agora."""
+    built = {a.target for a in artifacts}
+    targets = tuple(
+        t.model_copy(
+            update={"cache": CacheStatus.REUSED if t.id in reused else CacheStatus.EXECUTED}
+        )
+        if t.id in built
+        else t
+        for t in plan.targets
+    )
+    return plan.model_copy(update={"targets": targets})
+
+
 def _missing_bases(tree: Worktree, plan: Plan, files: Sequence[str]) -> list[Finding]:
     """CFG012 dos targets do plano que publicam imagem sem base do Kustomize."""
     present = set(files)
@@ -146,12 +160,14 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
     findings += _missing_bases(tree, outcome.plan, files)
     versions = _versions(repo, tree, outcome.plan, facts.head_sha)
     opts = _with_overlays(tree, ctx, changed, overlays)
+    plan = outcome.plan
     if opts is not None:
-        opts = replace(opts, versions={v.target: v.version for v in versions})
-    if opts is not None:
-        result = execute_plan(tree.root, _waves(tree, outcome.plan), enforcement, opts)
+        hashes = {t.id: t.content_hash for t in plan.targets if t.content_hash}
+        opts = replace(opts, versions={v.target: v.version for v in versions}, hashes=hashes)
+        result = execute_plan(tree.root, _waves(tree, plan), enforcement, opts)
         executed, artifacts = result.gates, result.artifacts
         findings += result.findings
+        plan = _with_cache(plan, artifacts, result.reused)
     pending = _pending(enforcement, EXECUTED_GATES if ctx.exec_options else frozenset())
     if pending:
         findings.append(_pending_finding(pending))
@@ -180,7 +196,7 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
         ),
         verdict=CheckStatus.PASSED if code == 0 else CheckStatus.FAILED,
         exit_code=code,
-        plan=outcome.plan,
+        plan=plan,
         gates=(compliance, *executed, *pending),
         findings=tuple(_to_model(f) for f in unique),
         artifacts=artifacts,

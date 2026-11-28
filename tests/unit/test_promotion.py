@@ -115,6 +115,21 @@ def test_new_build_opens_dev_pr_with_auto_merge(tmp_path: Path) -> None:
     assert lines[0].startswith("PR #9")
 
 
+def test_build_with_same_digest_as_dev_promotes_nothing(tmp_path: Path) -> None:
+    from hermes.contracts.report import Artifact  # noqa: PLC0415
+
+    path = overlay_path("apps-api", "dev")
+    (tmp_path / path).parent.mkdir(parents=True)
+    (tmp_path / path).write_text(f"images:\n- name: ghcr.io/acme/x\n  digest: {D1}\n")
+    run: Any = type("Run", (), {"sha": "c" * 40, "url": "https://ci/run/1"})()
+    artifact = Artifact(target="apps-api", image="ghcr.io/acme/x", digest=D1)
+    report: Any = type("R", (), {"artifacts": (artifact,), "run": run})()
+    prs = FakePRs()
+    lines = promote(prs, Worktree(tmp_path), PromoteInput(CONFIG, TRUSTED, report, [], "main"))  # type: ignore[arg-type]
+    assert lines == ["imagens iguais às de dev (cache de conteúdo): nada a promover"]
+    assert prs.calls == []
+
+
 def test_origin_follows_the_digest_to_the_next_environment(tmp_path: Path) -> None:
     path = overlay_path("apps-api", "dev")
     (tmp_path / path).parent.mkdir(parents=True)

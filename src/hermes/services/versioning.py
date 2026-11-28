@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from hermes.adapters.git import GitError, GitRepo
 from hermes.contracts.report import VersionInfo
+from hermes.domain.content_hash import ROOT_EXCLUDED
 from hermes.domain.targets import Target
 from hermes.domain.versioning import (
     commit_level,
@@ -16,13 +17,7 @@ from hermes.domain.versioning import (
 
 __all__ = ["target_paths", "target_versions"]
 
-_ROOT_EXCLUDES = (
-    ".",
-    ":(exclude)infra/",
-    ":(exclude).github/",
-    ":(exclude).hermes/",
-    ":(exclude)hermes.yml",
-)
+_ROOT_EXCLUDES = (".", *(f":(exclude){p}" for p in ROOT_EXCLUDED))
 
 
 def target_paths(target: Target) -> tuple[str, ...]:

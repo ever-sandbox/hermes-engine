@@ -294,3 +294,26 @@ def test_release_tags_commit_image_and_publishes_notes(repo: Path) -> None:
     conflict = FakeReleases({"apps-api/v0.1.0": "f" * 40})
     out = publish_release(conflict, GitRepo(repo), lambda _: [], items, ["apps-api"])  # type: ignore[arg-type]
     assert out[0].startswith("! apps-api/v0.1.0 já foi liberada em outro commit")
+
+
+def test_content_hash_changes_with_code_and_dependencies_only(repo: Path) -> None:
+    from hermes.adapters.git import GitRepo  # noqa: PLC0415
+    from hermes.services.content import target_hashes  # noqa: PLC0415
+    from hermes.services.snapshot import take_snapshot  # noqa: PLC0415
+
+    gitrepo = GitRepo(repo)
+
+    def hashes() -> dict[str, str]:
+        snap = take_snapshot(gitrepo, "HEAD")
+        return target_hashes(gitrepo, snap.sha, snap.targets, snap.graph)
+
+    before = hashes()
+    write(repo, "hermes.yml", (repo / "hermes.yml").read_text() + "# comentário\n")
+    commit(repo, "chore: config")
+    assert hashes() == before
+    write(repo, "libs/core/Util.cs")
+    commit(repo, "feat: util")
+    after = hashes()
+    assert after["libs-core"] != before["libs-core"]
+    assert after["apps-api"] != before["apps-api"]
+    assert after["apps-web"] == before["apps-web"]

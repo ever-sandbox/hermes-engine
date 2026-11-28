@@ -16,6 +16,7 @@ from hermes.domain.governance import compare_head, evaluate_waivers
 from hermes.domain.impact import select_targets
 from hermes.domain.levels import ResolvedSecurity, resolve_security
 from hermes.domain.plan import build_waves, plan_hash
+from hermes.services.content import target_hashes
 from hermes.services.snapshot import Snapshot, security_of, take_snapshot, union_graph
 
 __all__ = ["PlanOutcome", "PlanPolicy", "make_plan"]
@@ -61,7 +62,9 @@ def _governing_config(
     return head.config, [adoption]
 
 
-def _target_plans(head: Snapshot, reasons: dict[str, tuple[str, ...]]) -> tuple[TargetPlan, ...]:
+def _target_plans(
+    head: Snapshot, reasons: dict[str, tuple[str, ...]], hashes: dict[str, str]
+) -> tuple[TargetPlan, ...]:
     return tuple(
         TargetPlan(
             id=t.id,
@@ -69,6 +72,7 @@ def _target_plans(head: Snapshot, reasons: dict[str, tuple[str, ...]]) -> tuple[
             stack=t.stack.value,
             selected=t.id in reasons,
             reasons=reasons.get(t.id, ("nenhum arquivo do alvo ou dependência alterado",)),
+            content_hash=hashes.get(t.id),
         )
         for t in head.targets
     )
@@ -120,5 +124,6 @@ def make_plan(
     )
     waves = build_waves(frozenset(reasons), graph)
     payload = {"waves": waves, "level": security.level, "mode": security.mode}
-    plan = Plan(hash=plan_hash(payload), targets=_target_plans(head, reasons), waves=waves)
+    hashes = target_hashes(repo, head.sha, head.targets, head.graph)
+    plan = Plan(hash=plan_hash(payload), targets=_target_plans(head, reasons, hashes), waves=waves)
     return PlanOutcome(plan=plan, security=security, findings=tuple(findings))

@@ -1,0 +1,101 @@
+# Arquitetura do Hermes
+
+## Princípio
+
+**O orquestrador é fino; a lógica mora no engine.** O GitHub Actions só dispara e mostra.
+Tudo o que decide (o que rodar, se passa, para onde promover) é código Python testável. Esse
+código roda igual no laptop e no CI.
+
+```
+ evento (PR, merge, dispatch)
+        │
+        ▼
+ GitHub Actions ── caller fino (um arquivo por repo)
+        │            └─ uses: <org>/hermes-engine/.github/workflows/ci.yml@hermes/vX.Y.Z
+        ▼
+ hermes CLI / funções Dagger      ← todo o comportamento
+        │
+        ├─ contracts/   lê hermes.yml (da branch BASE), hermes-org.yml, waivers
+        ├─ domain/      plano, níveis/gates, política "só endurece", versão
+        └─ adapters/    git, GitHub, registry, Dagger (contêineres por stack)
+        │
+        ▼
+ hermes-report.json ──► resumo do job · comentário do PR · portal · CLI
+```
+
+## Camadas
+
+| Camada | Pode importar | Responsabilidade |
+|---|---|---|
+| `entrypoints/` | adapters, contracts, domain | CLI e funções Dagger, de 3 a 5 linhas cada |
+| `adapters/` | contracts, domain | IO: arquivos, YAML estrito, git, GitHub, registry, Dagger |
+| `contracts/` | domain | Modelos pydantic de fronteira; fonte dos JSON Schemas |
+| `domain/` | nada do Hermes, só stdlib | Regras puras, testáveis em milissegundos |
+
+A direção das importações é verificada pelo `import-linter` em todo PR.
+
+## Contratos
+
+| Arquivo | Onde vive | Schema |
+|---|---|---|
+| `hermes.yml` v2 | raiz de cada repo | `schemas/hermes.schema.json` |
+| `hermes-org.yml` | repo `.github` da org | `schemas/hermes-org.schema.json` |
+| `.hermes/waivers.yml` | cada repo | `schemas/hermes-waivers.schema.json` |
+| `hermes-report.json` | artefato de cada execução | `schemas/hermes-report.schema.json` |
+
+O YAML é lido no modo estrito: sem âncoras e aliases, sem chaves duplicadas, sem chaves
+desconhecidas e com limite de tamanho.
+
+## Configuração em camadas: "só endurece"
+
+```
+hermes-org.yml (piso)  ──►  hermes.yml do repo (pode subir)  ──►  efetivo
+```
+
+O repositório pode pedir mais rigor que a org, nunca menos. Pedir menos não rebaixa nada: o
+piso continua valendo e um achado de política **não dispensável** (`POL001`) é emitido.
+
+## Níveis de segurança
+
+Cada nível é um superconjunto do anterior.
+
+| Gate | wood | bronze | silver | gold |
+|---|---|---|---|---|
+| compliance | block | block | block | block |
+| secrets | block | block | block | block |
+| sast | – | block | block | block |
+| test | – | block | block | block |
+| vulnerability | – | – | block | block |
+| signature | – | – | block | block |
+| sca | – | observe | block | block |
+| sbom | – | observe | observe | block |
+| dast | – | – | observe | block |
+
+`seguranca.modo` (`observe`, `warn` ou `block`) permite adotar aos poucos. Fora do modo
+`block`, os gates bloqueantes viram informativos, **exceto `compliance` e `secrets`**, que
+bloqueiam sempre.
+
+## Gates que ninguém consegue contornar
+
+1. **Um único required check: `Hermes CI`.** O veredito vem do plano esperado. Check ausente,
+   pulado sem motivo ou com zero testes reprova. O agregador roda sempre, porque um job
+   pulado conta como aprovado no GitHub.
+2. **Governança lida da branch base.** Em PRs, `hermes.yml`, waivers e política vêm da base.
+   Um PR não consegue afrouxar o próprio gate.
+3. **Waivers** têm dono, justificativa e validade (até `max_dias` da org) e precisam entrar
+   num PR próprio. `secrets` e `critical-vuln` nunca podem ser dispensados.
+4. **Rulesets** aplicados por `hermes setup org`: PR obrigatório, code owners, histórico
+   linear, squash, merge queue, sem bypass.
+5. **Promoção** só para o ambiente seguinte, sempre por digest e por PR. Produção exige
+   candidata e aprovação de outra pessoa.
+
+## Ciclo de entrega
+
+```
+PR ─► Hermes CI (plano, gates, testes, build) ─► merge queue ─► main
+main ─► build único ─► imagem por digest ─► PR promover dev
+dev ─► smoke ─► PR homolog ─► smoke ─► candidata vX.Y.Z-rc.N ─► PR prod (aprovação)
+prod ─► liberar (tag vX.Y.Z, release) │ falha ─► PR de rollback (digest anterior)
+```
+
+As tags nunca são reescritas, e o mesmo digest atravessa todos os ambientes.

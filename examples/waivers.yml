@@ -1,0 +1,9 @@
+# Exemplo de .hermes/waivers.yml. Precisa entrar num PR próprio antes de valer.
+version: 1
+waivers:
+  - regra: sast
+    alvo: apps/legado-api
+    dono: acme*pagamentos
+    justificativa: Código legado em reescrita; achados triados no ticket PAG-123.
+    criado: 2026-11-28
+    expira: 2027-02-15

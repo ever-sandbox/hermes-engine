@@ -1,0 +1,329 @@
+{
+  "$defs": {
+    "Channel": {
+      "description": "Eventos que o repositório aceita processar.",
+      "enum": [
+        "pull_request",
+        "merge_main",
+        "hotfix_pr",
+        "rollback_pr"
+      ],
+      "title": "Channel",
+      "type": "string"
+    },
+    "Cycle": {
+      "additionalProperties": false,
+      "description": "O ciclo de entrega: canais e cadeia linear de ambientes.",
+      "properties": {
+        "ambientes": {
+          "items": {
+            "$ref": "#/$defs/Environment"
+          },
+          "minItems": 1,
+          "title": "Ambientes",
+          "type": "array"
+        },
+        "canais": {
+          "default": [
+            "pull_request",
+            "merge_main"
+          ],
+          "items": {
+            "$ref": "#/$defs/Channel"
+          },
+          "title": "Canais",
+          "type": "array"
+        },
+        "entrega": {
+          "$ref": "#/$defs/Delivery",
+          "default": {
+            "pausar": []
+          }
+        },
+        "hotfix": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HotfixPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "ambientes"
+      ],
+      "title": "Cycle",
+      "type": "object"
+    },
+    "Delivery": {
+      "additionalProperties": false,
+      "description": "Controles operacionais da entrega.",
+      "properties": {
+        "pausar": {
+          "default": [],
+          "description": "Ambientes congelados.",
+          "items": {
+            "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api).",
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+            "type": "string"
+          },
+          "title": "Pausar",
+          "type": "array"
+        }
+      },
+      "title": "Delivery",
+      "type": "object"
+    },
+    "Engine": {
+      "additionalProperties": false,
+      "description": "Versão fixa do engine usada por este repositório.",
+      "properties": {
+        "ref": {
+          "description": "Versão fixa do engine (hermes/vX.Y.Z). Refs móveis não são aceitas.",
+          "pattern": "^hermes/v[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$",
+          "title": "Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref"
+      ],
+      "title": "Engine",
+      "type": "object"
+    },
+    "Environment": {
+      "additionalProperties": false,
+      "description": "Um ambiente da cadeia de promoção.",
+      "properties": {
+        "aprovadores": {
+          "default": [],
+          "description": "Vazio herda os aprovadores padrão da org.",
+          "items": {
+            "description": "Usuário do GitHub ou time no formato <org>*<time>.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*(\\*[A-Za-z0-9][A-Za-z0-9._-]*)?$",
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Aprovadores",
+          "type": "array"
+        },
+        "automatico": {
+          "default": false,
+          "description": "Promove sem aprovação humana.",
+          "title": "Automatico",
+          "type": "boolean"
+        },
+        "nome": {
+          "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api).",
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+          "title": "Nome",
+          "type": "string"
+        },
+        "producao": {
+          "default": false,
+          "description": "Exige candidata (rc) e aprovação.",
+          "title": "Producao",
+          "type": "boolean"
+        },
+        "promove_de": {
+          "anyOf": [
+            {
+              "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api).",
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ambiente anterior na cadeia.",
+          "title": "Promove De"
+        },
+        "smoke": {
+          "default": false,
+          "description": "Roda smoke depois do deploy.",
+          "title": "Smoke",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "nome"
+      ],
+      "title": "Environment",
+      "type": "object"
+    },
+    "GateMode": {
+      "description": "Como um gate bloqueante se comporta durante a adoção: observa, avisa ou bloqueia.",
+      "enum": [
+        "observe",
+        "warn",
+        "block"
+      ],
+      "title": "GateMode",
+      "type": "string"
+    },
+    "HotfixPolicy": {
+      "additionalProperties": false,
+      "description": "Quem pode declarar e aprovar hotfix, e o prazo do pós-mortem.",
+      "properties": {
+        "aprovadores": {
+          "items": {
+            "description": "Usuário do GitHub ou time no formato <org>*<time>.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*(\\*[A-Za-z0-9][A-Za-z0-9._-]*)?$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Aprovadores",
+          "type": "array"
+        },
+        "declarantes": {
+          "items": {
+            "description": "Usuário do GitHub ou time no formato <org>*<time>.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*(\\*[A-Za-z0-9][A-Za-z0-9._-]*)?$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Declarantes",
+          "type": "array"
+        },
+        "exigir_incidente": {
+          "default": true,
+          "title": "Exigir Incidente",
+          "type": "boolean"
+        },
+        "posmortem_horas": {
+          "default": 48,
+          "maximum": 240,
+          "minimum": 1,
+          "title": "Posmortem Horas",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "declarantes",
+        "aprovadores"
+      ],
+      "title": "HotfixPolicy",
+      "type": "object"
+    },
+    "Security": {
+      "additionalProperties": false,
+      "description": "Nível de segurança e modo de adoção. Nunca pode ficar abaixo do mínimo da org.",
+      "properties": {
+        "modo": {
+          "$ref": "#/$defs/GateMode",
+          "default": "block"
+        },
+        "nivel": {
+          "$ref": "#/$defs/SecurityLevel"
+        }
+      },
+      "required": [
+        "nivel"
+      ],
+      "title": "Security",
+      "type": "object"
+    },
+    "SecurityLevel": {
+      "description": "Nível de exigência de segurança de um repositório, do mais leve ao mais rígido.",
+      "enum": [
+        "wood",
+        "bronze",
+        "silver",
+        "gold"
+      ],
+      "title": "SecurityLevel",
+      "type": "string"
+    },
+    "TargetOverride": {
+      "additionalProperties": false,
+      "description": "Ajuste explícito de um alvo descoberto automaticamente.",
+      "properties": {
+        "path": {
+          "description": "Caminho relativo à raiz do repositório, sem '..' e sem '/' inicial.",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$",
+          "title": "Path",
+          "type": "string"
+        },
+        "testes": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Testes"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "TargetOverride",
+      "type": "object"
+    },
+    "Targets": {
+      "additionalProperties": false,
+      "description": "Alvos: descobertos por stack; aqui só entram ajustes.",
+      "properties": {
+        "overrides": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TargetOverride"
+          },
+          "title": "Overrides",
+          "type": "array"
+        }
+      },
+      "title": "Targets",
+      "type": "object"
+    }
+  },
+  "$id": "https://hermes.schemas/hermes.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Raiz do ``hermes.yml`` v2.",
+  "properties": {
+    "alvos": {
+      "$ref": "#/$defs/Targets",
+      "default": {
+        "overrides": []
+      }
+    },
+    "ciclo": {
+      "$ref": "#/$defs/Cycle"
+    },
+    "engine": {
+      "$ref": "#/$defs/Engine"
+    },
+    "produto": {
+      "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api).",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+      "title": "Produto",
+      "type": "string"
+    },
+    "seguranca": {
+      "$ref": "#/$defs/Security"
+    },
+    "version": {
+      "const": 2,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "produto",
+    "ciclo",
+    "seguranca",
+    "engine"
+  ],
+  "title": "hermes.yml v2",
+  "type": "object"
+}

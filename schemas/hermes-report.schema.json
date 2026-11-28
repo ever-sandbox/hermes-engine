@@ -1,0 +1,466 @@
+{
+  "$defs": {
+    "Artifact": {
+      "additionalProperties": false,
+      "description": "Imagem publicada; referenciada sempre por digest.",
+      "properties": {
+        "digest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "title": "Digest",
+          "type": "string"
+        },
+        "image": {
+          "title": "Image",
+          "type": "string"
+        },
+        "tags": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target",
+        "image",
+        "digest"
+      ],
+      "title": "Artifact",
+      "type": "object"
+    },
+    "CacheStatus": {
+      "description": "Se o resultado veio de cache ou foi executado agora; independente de ``CheckStatus``.",
+      "enum": [
+        "reused",
+        "executed",
+        "unknown"
+      ],
+      "title": "CacheStatus",
+      "type": "string"
+    },
+    "CheckStatus": {
+      "description": "Resultado de um check. Ausente, pulado sem motivo ou com zero testes nunca é sucesso.",
+      "enum": [
+        "passed",
+        "failed",
+        "error",
+        "skipped:not-applicable",
+        "skipped:not-selected",
+        "skipped:inert",
+        "blocked",
+        "waived"
+      ],
+      "title": "CheckStatus",
+      "type": "string"
+    },
+    "Enforcement": {
+      "description": "O que o nível faz com um gate: não roda, roda só para informar, ou bloqueia o merge.",
+      "enum": [
+        "off",
+        "observe",
+        "block"
+      ],
+      "title": "Enforcement",
+      "type": "string"
+    },
+    "EngineInfo": {
+      "additionalProperties": false,
+      "description": "Versão do engine que produziu o relatório.",
+      "properties": {
+        "ref": {
+          "title": "Ref",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "ref"
+      ],
+      "title": "EngineInfo",
+      "type": "object"
+    },
+    "Event": {
+      "description": "Evento que originou a execução (vem do CI, nunca de flag ou config).",
+      "enum": [
+        "pull_request",
+        "merge_group",
+        "push",
+        "schedule",
+        "dispatch",
+        "local"
+      ],
+      "title": "Event",
+      "type": "string"
+    },
+    "ExitCode": {
+      "description": "Códigos de saída documentados, iguais em todo comando do Hermes.",
+      "enum": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "title": "ExitCode",
+      "type": "integer"
+    },
+    "FindingClass": {
+      "description": "Natureza do achado; define qual código de saída ele produz quando bloqueia.",
+      "enum": [
+        "validation",
+        "config",
+        "policy",
+        "infrastructure"
+      ],
+      "title": "FindingClass",
+      "type": "string"
+    },
+    "FindingModel": {
+      "additionalProperties": false,
+      "description": "Achado serializado.",
+      "properties": {
+        "finding_class": {
+          "$ref": "#/$defs/FindingClass"
+        },
+        "fix": {
+          "title": "Fix",
+          "type": "string"
+        },
+        "location": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Location"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "rule_id": {
+          "pattern": "^[A-Z]+[0-9]{3}$",
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "waivable": {
+          "default": true,
+          "title": "Waivable",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "rule_id",
+        "severity",
+        "finding_class",
+        "message",
+        "fix"
+      ],
+      "title": "FindingModel",
+      "type": "object"
+    },
+    "Gate": {
+      "description": "Gates com nome agnóstico de ferramenta: o check é o contrato, a ferramenta é detalhe.",
+      "enum": [
+        "compliance",
+        "secrets",
+        "sast",
+        "test",
+        "vulnerability",
+        "signature",
+        "sca",
+        "sbom",
+        "dast"
+      ],
+      "title": "Gate",
+      "type": "string"
+    },
+    "GateResult": {
+      "additionalProperties": false,
+      "description": "Resultado de um gate, opcionalmente por alvo.",
+      "properties": {
+        "enforcement": {
+          "$ref": "#/$defs/Enforcement"
+        },
+        "findings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/FindingModel"
+          },
+          "title": "Findings",
+          "type": "array"
+        },
+        "gate": {
+          "$ref": "#/$defs/Gate"
+        },
+        "status": {
+          "$ref": "#/$defs/CheckStatus"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        }
+      },
+      "required": [
+        "gate",
+        "enforcement",
+        "status"
+      ],
+      "title": "GateResult",
+      "type": "object"
+    },
+    "Plan": {
+      "additionalProperties": false,
+      "description": "Plano determinístico: alvos e ondas (waves) em ordem de dependência.",
+      "properties": {
+        "hash": {
+          "minLength": 1,
+          "title": "Hash",
+          "type": "string"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/$defs/TargetPlan"
+          },
+          "title": "Targets",
+          "type": "array"
+        },
+        "waves": {
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Waves",
+          "type": "array"
+        }
+      },
+      "required": [
+        "hash",
+        "targets",
+        "waves"
+      ],
+      "title": "Plan",
+      "type": "object"
+    },
+    "RunInfo": {
+      "additionalProperties": false,
+      "description": "Contexto da execução.",
+      "properties": {
+        "base_sha": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{40}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base Sha"
+        },
+        "event": {
+          "$ref": "#/$defs/Event"
+        },
+        "finished_at": {
+          "format": "date-time",
+          "title": "Finished At",
+          "type": "string"
+        },
+        "repo": {
+          "description": "Repositório no formato <owner>/<nome>.",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$",
+          "title": "Repo",
+          "type": "string"
+        },
+        "sha": {
+          "pattern": "^[a-f0-9]{40}$",
+          "title": "Sha",
+          "type": "string"
+        },
+        "started_at": {
+          "format": "date-time",
+          "title": "Started At",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        }
+      },
+      "required": [
+        "repo",
+        "sha",
+        "event",
+        "started_at",
+        "finished_at"
+      ],
+      "title": "RunInfo",
+      "type": "object"
+    },
+    "Severity": {
+      "description": "Peso do achado. Só ``block`` altera o código de saída.",
+      "enum": [
+        "info",
+        "warn",
+        "block"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "TargetPlan": {
+      "additionalProperties": false,
+      "description": "Um alvo do plano e o motivo de ter entrado (ou não).",
+      "properties": {
+        "cache": {
+          "$ref": "#/$defs/CacheStatus",
+          "default": "unknown"
+        },
+        "content_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Hash"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "path": {
+          "description": "Caminho relativo à raiz do repositório, sem '..' e sem '/' inicial.",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$",
+          "title": "Path",
+          "type": "string"
+        },
+        "reasons": {
+          "description": "Explicação legível de --why.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "selected": {
+          "title": "Selected",
+          "type": "boolean"
+        },
+        "stack": {
+          "minLength": 1,
+          "title": "Stack",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "path",
+        "stack",
+        "selected",
+        "reasons"
+      ],
+      "title": "TargetPlan",
+      "type": "object"
+    }
+  },
+  "$id": "https://hermes.schemas/hermes-report.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Raiz do ``hermes-report.json``.",
+  "properties": {
+    "artifacts": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Artifact"
+      },
+      "title": "Artifacts",
+      "type": "array"
+    },
+    "engine": {
+      "$ref": "#/$defs/EngineInfo"
+    },
+    "exit_code": {
+      "$ref": "#/$defs/ExitCode"
+    },
+    "findings": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/FindingModel"
+      },
+      "title": "Findings",
+      "type": "array"
+    },
+    "gates": {
+      "items": {
+        "$ref": "#/$defs/GateResult"
+      },
+      "title": "Gates",
+      "type": "array"
+    },
+    "plan": {
+      "$ref": "#/$defs/Plan"
+    },
+    "run": {
+      "$ref": "#/$defs/RunInfo"
+    },
+    "schema": {
+      "const": "hermes-report/v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "verdict": {
+      "$ref": "#/$defs/CheckStatus"
+    }
+  },
+  "required": [
+    "schema",
+    "engine",
+    "run",
+    "verdict",
+    "exit_code",
+    "plan",
+    "gates"
+  ],
+  "title": "hermes-report v1",
+  "type": "object"
+}

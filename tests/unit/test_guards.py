@@ -1,0 +1,61 @@
+from pathlib import Path
+
+from tools.guards import check_literals, check_sizes, check_workflows, forbidden_terms
+from tools.verdict import verdict
+
+CONFIG = {
+    "max-file-lines": 5,
+    "warn-file-lines": 3,
+    "size-paths": ["src"],
+    "literal-paths": ["."],
+    "literal-exclude": [".git"],
+    "workflow-paths": ["wf"],
+}
+
+
+def test_size_limits(tmp_path: Path) -> None:
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "big.py").write_text("x=1\n" * 6)
+    (tmp_path / "src" / "mid.py").write_text("x=1\n" * 4)
+    result = {v.location: v.blocking for v in check_sizes(tmp_path, CONFIG)}
+    assert result == {"src/big.py": True, "src/mid.py": False}
+
+
+def test_terms_come_from_env_and_local_file(tmp_path: Path) -> None:
+    (tmp_path / ".hermes-forbidden").write_text("Interna\n")
+    assert forbidden_terms(tmp_path, {"HERMES_FORBIDDEN_LITERALS": "acme-corp, X"}) == [
+        "acme-corp",
+        "interna",
+        "x",
+    ]
+
+
+def test_literals_found_case_insensitive_and_local_file_ignored(tmp_path: Path) -> None:
+    (tmp_path / ".hermes-forbidden").write_text("segredo-org\n")
+    (tmp_path / "a.md").write_text("fala da SEGREDO-ORG aqui")
+    (tmp_path / "b.md").write_text("limpo")
+    found = check_literals(tmp_path, CONFIG, ["segredo-org"])
+    assert [v.location for v in found] == ["a.md"]
+
+
+def test_workflow_run_must_be_single_call(tmp_path: Path) -> None:
+    (tmp_path / "wf").mkdir()
+    (tmp_path / "wf" / "ci.yml").write_text(
+        "jobs:\n"
+        "  a:\n"
+        "    steps:\n"
+        "      - run: uv run pytest\n"
+        "      - run: make a && make b\n"
+        "      - run: |\n"
+        "          echo 1\n"
+        "          echo 2\n"
+        "      - run: if [ x ]; then y; fi\n"
+    )
+    found = [v.location.split(":")[1] for v in check_workflows(tmp_path, CONFIG)]
+    assert found == ["a.steps[1]", "a.steps[2]", "a.steps[3]"]
+
+
+def test_verdict_requires_every_job_success() -> None:
+    assert verdict({"a": {"result": "success"}}) == []
+    assert verdict({"a": {"result": "success"}, "b": {"result": "skipped"}}) == ["b: skipped"]
+    assert verdict({}) != []

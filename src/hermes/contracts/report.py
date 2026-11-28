@@ -1,0 +1,127 @@
+"""Contrato ``hermes-report.json``: a evidência única de uma execução.
+
+O mesmo arquivo alimenta o resumo do job, o comentário do PR, o portal e o CLI, para que
+essas superfícies nunca divirjam.
+"""
+
+from datetime import datetime
+from enum import StrEnum
+from typing import Literal
+
+from pydantic import ConfigDict, Field
+
+from hermes.contracts.common import RelativePath, RepoSlug, StrictModel
+from hermes.domain.findings import RULE_ID_PATTERN, ExitCode, FindingClass, Severity
+from hermes.domain.levels import Enforcement, Gate
+from hermes.domain.status import CacheStatus, CheckStatus
+
+__all__ = [
+    "Artifact",
+    "EngineInfo",
+    "Event",
+    "FindingModel",
+    "GateResult",
+    "HermesReport",
+    "Plan",
+    "RunInfo",
+    "TargetPlan",
+]
+
+DIGEST_PATTERN = r"^sha256:[a-f0-9]{64}$"
+
+
+class Event(StrEnum):
+    """Evento que originou a execução (vem do CI, nunca de flag ou config)."""
+
+    PULL_REQUEST = "pull_request"
+    MERGE_GROUP = "merge_group"
+    PUSH = "push"
+    SCHEDULE = "schedule"
+    DISPATCH = "dispatch"
+    LOCAL = "local"
+
+
+class EngineInfo(StrictModel):
+    """Versão do engine que produziu o relatório."""
+
+    version: str
+    ref: str
+
+
+class RunInfo(StrictModel):
+    """Contexto da execução."""
+
+    repo: RepoSlug
+    sha: str = Field(pattern=r"^[a-f0-9]{40}$")
+    base_sha: str | None = Field(default=None, pattern=r"^[a-f0-9]{40}$")
+    event: Event
+    url: str | None = None
+    started_at: datetime
+    finished_at: datetime
+
+
+class TargetPlan(StrictModel):
+    """Um alvo do plano e o motivo de ter entrado (ou não)."""
+
+    id: str = Field(min_length=1)
+    path: RelativePath
+    stack: str = Field(min_length=1)
+    selected: bool
+    reasons: tuple[str, ...] = Field(description="Explicação legível de --why.")
+    content_hash: str | None = None
+    cache: CacheStatus = CacheStatus.UNKNOWN
+
+
+class Plan(StrictModel):
+    """Plano determinístico: alvos e ondas (waves) em ordem de dependência."""
+
+    hash: str = Field(min_length=1)
+    targets: tuple[TargetPlan, ...]
+    waves: tuple[tuple[str, ...], ...]
+
+
+class FindingModel(StrictModel):
+    """Achado serializado."""
+
+    rule_id: str = Field(pattern=RULE_ID_PATTERN)
+    severity: Severity
+    finding_class: FindingClass
+    message: str
+    fix: str
+    location: str | None = None
+    waivable: bool = True
+
+
+class GateResult(StrictModel):
+    """Resultado de um gate, opcionalmente por alvo."""
+
+    gate: Gate
+    target: str | None = None
+    enforcement: Enforcement
+    status: CheckStatus
+    findings: tuple[FindingModel, ...] = ()
+
+
+class Artifact(StrictModel):
+    """Imagem publicada; referenciada sempre por digest."""
+
+    target: str
+    image: str
+    digest: str = Field(pattern=DIGEST_PATTERN)
+    tags: tuple[str, ...] = ()
+
+
+class HermesReport(StrictModel):
+    """Raiz do ``hermes-report.json``."""
+
+    model_config = ConfigDict(title="hermes-report v1", populate_by_name=True)
+
+    schema_version: Literal["hermes-report/v1"] = Field(alias="schema")
+    engine: EngineInfo
+    run: RunInfo
+    verdict: CheckStatus
+    exit_code: ExitCode
+    plan: Plan
+    gates: tuple[GateResult, ...]
+    findings: tuple[FindingModel, ...] = ()
+    artifacts: tuple[Artifact, ...] = ()

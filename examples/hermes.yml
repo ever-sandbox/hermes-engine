@@ -1,0 +1,34 @@
+# Exemplo de hermes.yml v2 (nomes fictícios). Schema: schemas/hermes.schema.json
+version: 2
+produto: pagamentos-api
+
+ciclo:
+  canais: [pull_request, merge_main, hotfix_pr, rollback_pr]
+  ambientes:
+    - nome: dev
+      automatico: true
+    - nome: homolog
+      promove_de: dev
+      smoke: true
+    - nome: prod
+      promove_de: homolog
+      producao: true
+      aprovadores: [acme*leads]
+  hotfix:
+    declarantes: [acme*leads]
+    aprovadores: [acme*plataforma]
+    posmortem_horas: 48
+  entrega:
+    pausar: []
+
+seguranca:
+  nivel: bronze
+  modo: observe
+
+alvos:
+  overrides:
+    - path: apps/legado-api
+      testes: false
+
+engine:
+  ref: hermes/v0.1.0

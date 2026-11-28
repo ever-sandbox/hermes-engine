@@ -1,0 +1,14 @@
+# Exemplo de hermes-org.yml (fica no repo .github da org). Nomes fictícios.
+version: 1
+engine:
+  repo: acme/hermes-engine
+  ref: hermes/v0.1.0
+registry: ghcr.io/acme
+runner: ubuntu-latest
+aprovadores_padrao: [acme*plataforma]
+seguranca:
+  nivel_minimo: wood
+  modo_minimo: observe
+waivers:
+  max_dias: 90
+  nunca_dispensaveis: [secrets, critical-vuln]

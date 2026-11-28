@@ -1,0 +1,101 @@
+[project]
+name = "hermes-engine"
+version = "0.1.0"
+description = "Hermes: motor de CI/CD com contratos, gates e ciclo de entrega."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.9,<3",
+    "ruamel.yaml>=0.18,<0.19",
+]
+
+[project.scripts]
+hermes-schemas = "hermes.entrypoints.schemas:main"
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.1",
+    "mypy>=1.13",
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hermes"]
+
+# ---------------------------------------------------------------- lint / format
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tools", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "C90", "SIM", "RUF", "PL", "N", "S", "TID"]
+ignore = ["PLR2004"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-statements = 40
+max-branches = 10
+max-args = 6
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"subprocess".msg = "Só hermes.adapters executa processos externos."
+"importlib.import_module".msg = "Import dinâmico burla o import-linter."
+
+# ---------------------------------------------------------------- types
+[tool.mypy]
+strict = true
+python_version = "3.12"
+mypy_path = ["src", "."]
+packages = ["hermes", "tools"]
+plugins = ["pydantic.mypy"]
+
+# ---------------------------------------------------------------- tests
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+addopts = "-ra --strict-markers"
+
+# ---------------------------------------------------------------- arquitetura
+[tool.importlinter]
+root_packages = ["hermes"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Camadas: entrypoints -> adapters -> contracts -> domain"
+type = "layers"
+layers = [
+    "hermes.entrypoints",
+    "hermes.adapters",
+    "hermes.contracts",
+    "hermes.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "Domínio é puro (sem IO, sem pydantic, sem YAML, sem Dagger)"
+type = "forbidden"
+source_modules = ["hermes.domain"]
+forbidden_modules = ["pydantic", "ruamel", "dagger", "subprocess", "os", "shutil", "socket", "pathlib"]
+allow_indirect_imports = true
+
+# ---------------------------------------------------------------- guards próprios
+[tool.hermes-guards]
+max-file-lines = 500
+warn-file-lines = 300
+size-paths = ["src", "tools", "tests"]
+literal-paths = ["."]
+literal-exclude = [".git", ".venv", "__pycache__", ".ruff_cache", ".mypy_cache", ".pytest_cache", "dist"]
+# Os termos proibidos (nomes de org, empresa, clusters, produtos internos) NUNCA ficam
+# neste repo público: vêm da variável HERMES_FORBIDDEN_LITERALS (secret no CI) ou do
+# arquivo local não versionado .hermes-forbidden (um termo por linha).
+workflow-paths = [".github/workflows"]

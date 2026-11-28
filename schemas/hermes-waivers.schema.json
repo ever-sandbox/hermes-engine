@@ -1,0 +1,86 @@
+{
+  "$defs": {
+    "Waiver": {
+      "additionalProperties": false,
+      "description": "Uma exceção a uma regra, restrita a um alvo ou ao repositório inteiro.",
+      "properties": {
+        "alvo": {
+          "anyOf": [
+            {
+              "description": "Caminho relativo à raiz do repositório, sem '..' e sem '/' inicial.",
+              "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Vazio vale para o repo todo.",
+          "title": "Alvo"
+        },
+        "criado": {
+          "format": "date",
+          "title": "Criado",
+          "type": "string"
+        },
+        "dono": {
+          "description": "Usuário do GitHub ou time no formato <org>*<time>.",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*(\\*[A-Za-z0-9][A-Za-z0-9._-]*)?$",
+          "title": "Dono",
+          "type": "string"
+        },
+        "expira": {
+          "format": "date",
+          "title": "Expira",
+          "type": "string"
+        },
+        "justificativa": {
+          "maxLength": 500,
+          "minLength": 20,
+          "title": "Justificativa",
+          "type": "string"
+        },
+        "regra": {
+          "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api).",
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+          "title": "Regra",
+          "type": "string"
+        }
+      },
+      "required": [
+        "regra",
+        "dono",
+        "justificativa",
+        "criado",
+        "expira"
+      ],
+      "title": "Waiver",
+      "type": "object"
+    }
+  },
+  "$id": "https://hermes.schemas/hermes-waivers.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Raiz do ``.hermes/waivers.yml``.",
+  "properties": {
+    "version": {
+      "const": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "waivers": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Waiver"
+      },
+      "title": "Waivers",
+      "type": "array"
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "title": "waivers.yml v1",
+  "type": "object"
+}

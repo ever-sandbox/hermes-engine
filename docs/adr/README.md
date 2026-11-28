@@ -1,0 +1,12 @@
+# ADRs
+
+Formato curto: **Contexto**, **Decisão**, **Consequências**. Numeração sequencial; um ADR
+aceito não é editado: é substituído por outro.
+
+| # | Título | Estado |
+|---|---|---|
+| [0001](0001-orquestrador-fino.md) | Orquestrador fino, lógica no engine | aceito |
+| [0002](0002-contratos-unicos.md) | Contratos únicos gerados dos modelos | aceito |
+| [0003](0003-governanca-da-base.md) | Governança lida da branch base | aceito |
+| [0004](0004-so-endurece.md) | Política "só endurece" entre org e repo | aceito |
+| [0005](0005-sem-org-fixa.md) | Nenhum nome de org no código | aceito |

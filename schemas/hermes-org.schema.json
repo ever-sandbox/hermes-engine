@@ -1,0 +1,154 @@
+{
+  "$defs": {
+    "EngineSource": {
+      "additionalProperties": false,
+      "description": "De onde o engine é baixado e qual versão é o padrão da org.",
+      "properties": {
+        "ref": {
+          "description": "Versão fixa do engine (hermes/vX.Y.Z). Refs móveis não são aceitas.",
+          "pattern": "^hermes/v[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$",
+          "title": "Ref",
+          "type": "string"
+        },
+        "repo": {
+          "description": "Repositório no formato <owner>/<nome>.",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$",
+          "title": "Repo",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo",
+        "ref"
+      ],
+      "title": "EngineSource",
+      "type": "object"
+    },
+    "GateMode": {
+      "description": "Como um gate bloqueante se comporta durante a adoção: observa, avisa ou bloqueia.",
+      "enum": [
+        "observe",
+        "warn",
+        "block"
+      ],
+      "title": "GateMode",
+      "type": "string"
+    },
+    "SecurityFloor": {
+      "additionalProperties": false,
+      "description": "Pisos de segurança: os repositórios podem subir, nunca descer.",
+      "properties": {
+        "modo_minimo": {
+          "$ref": "#/$defs/GateMode",
+          "default": "observe"
+        },
+        "nivel_minimo": {
+          "$ref": "#/$defs/SecurityLevel",
+          "default": "wood"
+        }
+      },
+      "title": "SecurityFloor",
+      "type": "object"
+    },
+    "SecurityLevel": {
+      "description": "Nível de exigência de segurança de um repositório, do mais leve ao mais rígido.",
+      "enum": [
+        "wood",
+        "bronze",
+        "silver",
+        "gold"
+      ],
+      "title": "SecurityLevel",
+      "type": "string"
+    },
+    "WaiverPolicy": {
+      "additionalProperties": false,
+      "description": "Limites para exceções (waivers).",
+      "properties": {
+        "max_dias": {
+          "default": 90,
+          "maximum": 365,
+          "minimum": 1,
+          "title": "Max Dias",
+          "type": "integer"
+        },
+        "nunca_dispensaveis": {
+          "default": [
+            "secrets",
+            "critical-vuln"
+          ],
+          "items": {
+            "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api).",
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+            "type": "string"
+          },
+          "title": "Nunca Dispensaveis",
+          "type": "array"
+        }
+      },
+      "title": "WaiverPolicy",
+      "type": "object"
+    }
+  },
+  "$id": "https://hermes.schemas/hermes-org.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Raiz do ``hermes-org.yml``.",
+  "properties": {
+    "aprovadores_padrao": {
+      "items": {
+        "description": "Usuário do GitHub ou time no formato <org>*<time>.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*(\\*[A-Za-z0-9][A-Za-z0-9._-]*)?$",
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Aprovadores Padrao",
+      "type": "array"
+    },
+    "engine": {
+      "$ref": "#/$defs/EngineSource"
+    },
+    "registry": {
+      "description": "Prefixo de imagens, ex.: ghcr.io/<org>.",
+      "pattern": "^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+$",
+      "title": "Registry",
+      "type": "string"
+    },
+    "runner": {
+      "default": "ubuntu-latest",
+      "minLength": 1,
+      "title": "Runner",
+      "type": "string"
+    },
+    "seguranca": {
+      "$ref": "#/$defs/SecurityFloor",
+      "default": {
+        "modo_minimo": "observe",
+        "nivel_minimo": "wood"
+      }
+    },
+    "version": {
+      "const": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "waivers": {
+      "$ref": "#/$defs/WaiverPolicy",
+      "default": {
+        "max_dias": 90,
+        "nunca_dispensaveis": [
+          "secrets",
+          "critical-vuln"
+        ]
+      }
+    }
+  },
+  "required": [
+    "version",
+    "engine",
+    "registry",
+    "aprovadores_padrao"
+  ],
+  "title": "hermes-org.yml v1",
+  "type": "object"
+}

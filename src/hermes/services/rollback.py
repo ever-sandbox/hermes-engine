@@ -7,9 +7,15 @@ from hermes.adapters.git import GitRepo
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
 from hermes.domain.promotion import EnvSpec, overlay_path, parse_overlay_path, with_image_digest
-from hermes.domain.rollback import ROLLBACK_PREFIX, previous_digest
+from hermes.domain.rollback import ROLLBACK_PREFIX, is_rollback_digest, previous_digest
 
-__all__ = ["RollbackRequest", "open_rollback", "rollback_files", "targets_in"]
+__all__ = [
+    "RollbackRequest",
+    "open_rollback",
+    "rollback_files",
+    "targets_in",
+    "was_rolled_back",
+]
 
 
 @dataclass(frozen=True)
@@ -47,6 +53,21 @@ def rollback_files(repo: GitRepo, head: str, env: str, targets: Sequence[str]) -
     return files
 
 
+def was_rolled_back(repo: GitRepo, head: str, env: str) -> bool:
+    """Algum overlay do ambiente voltou para um digest que já tinha usado antes?"""
+    for target in targets_in(repo, head, env):
+        path = overlay_path(target, env)
+        current = _image_of(repo, head, path)
+        if current is None:
+            continue
+        older = [
+            (_image_of(repo, sha, path) or ("", ""))[1] for sha in repo.file_history(head, path)[1:]
+        ]
+        if is_rollback_digest(current[1], older):
+            return True
+    return False
+
+
 def targets_in(repo: GitRepo, head: str, env: str) -> list[str]:
     """Targets que têm overlay no ambiente."""
     found = {parse_overlay_path(p) for p in repo.list_files(head)}
@@ -60,14 +81,14 @@ def open_rollback(prs: PullRequests, repo: GitRepo, req: RollbackRequest) -> lis
     if not files:
         return [f"rollback de {env.name}: nenhum digest anterior encontrado no histórico"]
     branch = f"hermes/rollback-{env.name}-{head[:7]}"
-    prs.open_branch_with_files(branch, head, files, f"chore(hermes): rollback {env.name}")
+    title = f"{ROLLBACK_PREFIX} {env.name} ({head[:7]})"
+    prs.open_branch_with_files(branch, head, files, title)
     rows = "\n".join(f"- `{p}`" for p in sorted(files))
     body = (
         f"Rollback de **{env.name}** para o digest anterior.\n\nMotivo: {req.reason}\n\n"
         f"{rows}\n\nDepois do merge, a cadeia de promoção para até o próximo build.\n\n"
         "_Aberto pelo Hermes._"
     )
-    title = f"{ROLLBACK_PREFIX} {env.name} ({head[:7]})"
     number, node_id, url = prs.create(branch, req.base_branch, title, body)
     if env.automatic:
         prs.enable_auto_merge(node_id)

@@ -139,3 +139,22 @@ def test_rollback_files_restore_previous_digest(tmp_path: Path) -> None:
     files = rollback_files(GitRepo(tmp_path), head, "prod", ["loja-api"])
     assert old in files[path]
     assert new not in files[path]
+
+
+def test_was_rolled_back_from_overlay_history(tmp_path: Path) -> None:
+    from hermes.adapters.git import GitRepo  # noqa: PLC0415
+    from hermes.services.rollback import was_rolled_back  # noqa: PLC0415
+
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "config", "user.email", "dev@example.com")
+    git(tmp_path, "config", "user.name", "dev")
+    path = "infra/kubernetes/kustomize/loja-api/overlays/dev/kustomization.yaml"
+    d1, d2 = "sha256:" + "1" * 64, "sha256:" + "2" * 64
+    write(tmp_path, path, f"images:\n- name: img\n  digest: {d1}\n")
+    commit(tmp_path, "promover d1")
+    write(tmp_path, path, f"images:\n- name: img\n  digest: {d2}\n")
+    promoted = commit(tmp_path, "promover d2")
+    assert not was_rolled_back(GitRepo(tmp_path), promoted, "dev")
+    write(tmp_path, path, f"images:\n- name: img\n  digest: {d1}\n")
+    back = commit(tmp_path, "volta")
+    assert was_rolled_back(GitRepo(tmp_path), back, "dev")

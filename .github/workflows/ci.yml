@@ -21,12 +21,18 @@ jobs:
   plan:
     name: plano e gates
     runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes ci --engine-ref "${{ inputs.engine-ref }}"
+      - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes ci --execute --registry "${{ vars.HERMES_REGISTRY }}" --engine-ref "${{ inputs.engine-ref }}"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

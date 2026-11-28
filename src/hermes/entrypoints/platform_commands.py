@@ -14,10 +14,13 @@ from typing import Any
 from hermes.adapters.git import GitRepo
 from hermes.adapters.github import client_from_env
 from hermes.adapters.worktree import Worktree, write_output
+from hermes.adapters.yaml_loader import load_contract
+from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.ci_event import EventFacts, facts_from_event, needs_verdict
 from hermes.domain.findings import ExitCode
 from hermes.domain.org_setup import REQUIRED_CHECK
 from hermes.services.ci_run import CiContext, run_ci
+from hermes.services.execute import ExecOptions
 from hermes.services.org_setup import apply_steps, plan_setup
 from hermes.services.report_markdown import report_markdown
 from hermes.services.validation import load_org
@@ -41,11 +44,28 @@ def _run_url() -> str | None:
     return f"{server}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run_id}"
 
 
+def _exec_options(args: argparse.Namespace, facts: EventFacts) -> ExecOptions | None:
+    if not args.execute:
+        return None
+    product = load_contract(args.repo / "hermes.yml", HermesRepoConfig).produto
+    return ExecOptions(
+        product=product,
+        head_sha=facts.head_sha,
+        registry=args.registry,
+        publish=facts.trusted and bool(args.registry),
+        username=os.environ.get("GITHUB_ACTOR", "hermes"),
+        token=os.environ.get("GITHUB_TOKEN"),
+    )
+
+
 def _ci(args: argparse.Namespace) -> int:
     org_text = Path(args.org).read_text(encoding="utf-8") if args.org else None
     floor, policy = load_org(org_text, args.org or "hermes-org.yml")
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
-    ctx = CiContext(slug, _facts(args), args.engine_ref, _run_url(), floor, policy)
+    facts = _facts(args)
+    ctx = CiContext(
+        slug, facts, args.engine_ref, _run_url(), floor, policy, _exec_options(args, facts)
+    )
     report = run_ci(GitRepo(args.repo), Worktree(args.repo), ctx, date.today())
     write_output(args.report, report.model_dump_json(by_alias=True, indent=2) + "\n")
     markdown = report_markdown(report)
@@ -93,6 +113,8 @@ def register(sub: Any) -> None:
     ci.add_argument("--report", type=Path, default=Path("hermes-report.json"))
     ci.add_argument("--engine-ref", default="local")
     ci.add_argument("--org", help="caminho do hermes-org.yml")
+    ci.add_argument("--execute", action="store_true", help="roda testes e scans em contêiner")
+    ci.add_argument("--registry", help="prefixo de imagens; publica só em push no branch padrão")
     setup = sub.add_parser("setup").add_subparsers(dest="scope", required=True)
     org = setup.add_parser("org")
     org.set_defaults(handler=_setup)

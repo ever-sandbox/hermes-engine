@@ -1,8 +1,8 @@
 """Caso de uso ``hermes ci``: avaliação de um evento de CI e o ``hermes-report.json``.
 
-Nesta versão o engine executa o gate ``compliance`` (contratos, governança, waivers). Os
-demais gates do nível aparecem como ``skipped:not-applicable`` com o motivo explícito, até
-a execução em contêiner (Dagger) chegar.
+Sempre roda o gate ``compliance`` (contratos, governança, waivers). Com execução ligada,
+roda também ``test`` (por alvo, em ondas), ``secrets`` e ``sast`` em contêiner. Gates do
+nível que o engine ainda não executa aparecem como ``skipped:not-applicable`` com motivo.
 """
 
 from dataclasses import dataclass
@@ -13,22 +13,24 @@ from hermes.adapters.git import GitRepo
 from hermes.adapters.worktree import Worktree
 from hermes.contracts.org_config import SecurityFloor, WaiverPolicy
 from hermes.contracts.report import (
+    Artifact,
     EngineInfo,
     FindingModel,
     GateResult,
     HermesReport,
+    Plan,
     RunInfo,
 )
 from hermes.domain.ci_event import EventFacts
 from hermes.domain.findings import Finding, FindingClass, Severity, exit_code_for
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.status import CheckStatus
+from hermes.domain.targets import Target, discover_targets
+from hermes.services.execute import EXECUTED_GATES, ExecOptions, execute_plan
 from hermes.services.planning import make_plan
 from hermes.services.validation import validate_worktree
 
 __all__ = ["CiContext", "run_ci"]
-
-_NOT_YET = "gate ainda não executado pelo engine nesta versão (execução em contêiner pendente)"
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,7 @@ class CiContext:
     run_url: str | None
     floor: SecurityFloor
     waiver_policy: WaiverPolicy
+    exec_options: ExecOptions | None = None
 
 
 def _to_model(f: Finding) -> FindingModel:
@@ -55,41 +58,56 @@ def _to_model(f: Finding) -> FindingModel:
     )
 
 
-def _gates(enforcement: dict[Gate, Enforcement], findings: tuple[Finding, ...]) -> list[GateResult]:
-    blocking = [f for f in findings if f.severity is Severity.BLOCK]
+def _pending(enforcement: dict[Gate, Enforcement], done: frozenset[Gate]) -> list[GateResult]:
+    return [
+        GateResult(gate=g, enforcement=e, status=CheckStatus.SKIPPED_NOT_APPLICABLE)
+        for g, e in enforcement.items()
+        if g is not Gate.COMPLIANCE and g not in done and e is not Enforcement.OFF
+    ]
+
+
+def _pending_finding(pending: list[GateResult]) -> Finding:
+    names = ", ".join(g.gate for g in pending)
+    return Finding(
+        "ENG001",
+        Severity.INFO,
+        FindingClass.VALIDATION,
+        f"gates ainda não executados pelo engine nesta versão: {names}",
+        "Nada a fazer: chegam numa próxima versão do engine.",
+    )
+
+
+def _waves(tree: Worktree, plan: Plan) -> list[list[Target]]:
+    by_id = {t.id: t for t in discover_targets(tree.list_files())}
+    return [[by_id[i] for i in wave if i in by_id] for wave in plan.waves]
+
+
+def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> HermesReport:
+    """Valida, planeja, executa (se pedido) e monta o relatório."""
+    started, facts = datetime.now(UTC), ctx.facts
+    outcome = make_plan(repo, facts.base_sha, facts.head_sha, today, ctx.floor, ctx.waiver_policy)
+    findings = [*validate_worktree(tree, None, today), *outcome.findings]
+    enforcement = dict(outcome.security.effective_gates())
+    executed: tuple[GateResult, ...] = ()
+    artifacts: tuple[Artifact, ...] = ()
+    if ctx.exec_options is not None:
+        result = execute_plan(tree.root, _waves(tree, outcome.plan), enforcement, ctx.exec_options)
+        executed, artifacts = result.gates, result.artifacts
+        findings += result.findings
+    pending = _pending(enforcement, EXECUTED_GATES if ctx.exec_options else frozenset())
+    if pending:
+        findings.append(_pending_finding(pending))
+    unique = tuple(dict.fromkeys(findings))
+    blocking = any(
+        f.severity is Severity.BLOCK and f.finding_class is not FindingClass.VALIDATION
+        for f in unique
+    )
     compliance = GateResult(
         gate=Gate.COMPLIANCE,
         enforcement=Enforcement.BLOCK,
         status=CheckStatus.FAILED if blocking else CheckStatus.PASSED,
-        findings=tuple(_to_model(f) for f in findings),
     )
-    pending = GateResult(
-        gate=Gate.SECRETS, enforcement=Enforcement.BLOCK, status=CheckStatus.SKIPPED_NOT_APPLICABLE
-    )
-    others = [
-        GateResult(gate=g, enforcement=e, status=CheckStatus.SKIPPED_NOT_APPLICABLE)
-        for g, e in enforcement.items()
-        if g not in {Gate.COMPLIANCE, Gate.SECRETS} and e is not Enforcement.OFF
-    ]
-    return [compliance, pending, *others]
-
-
-def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> HermesReport:
-    """Valida, planeja e monta o relatório. O código de saída sai de ``report.exit_code``."""
-    started = datetime.now(UTC)
-    facts = ctx.facts
-    outcome = make_plan(repo, facts.base_sha, facts.head_sha, today, ctx.floor, ctx.waiver_policy)
-    findings = (*validate_worktree(tree, None, today), *outcome.findings)
-    pending = Finding(
-        "ENG001",
-        Severity.INFO,
-        FindingClass.VALIDATION,
-        _NOT_YET,
-        "Nada a fazer: chega numa próxima versão do engine.",
-    )
-    findings = tuple(dict.fromkeys((*findings, pending)))
-    code = exit_code_for(findings)
-    gates = _gates(dict(outcome.security.effective_gates()), findings)
+    code = exit_code_for(unique)
     return HermesReport(
         schema_version="hermes-report/v1",
         engine=EngineInfo(version=__version__, ref=ctx.engine_ref),
@@ -105,6 +123,7 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
         verdict=CheckStatus.PASSED if code == 0 else CheckStatus.FAILED,
         exit_code=code,
         plan=outcome.plan,
-        gates=tuple(gates),
-        findings=tuple(_to_model(f) for f in findings),
+        gates=(compliance, *executed, *pending),
+        findings=tuple(_to_model(f) for f in unique),
+        artifacts=artifacts,
     )

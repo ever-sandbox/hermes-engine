@@ -21,6 +21,8 @@ class EventFacts:
     head_sha: str
     base_sha: str | None
     pr_number: int | None = None
+    trusted: bool = False
+    """Só push no branch padrão é confiável (pode publicar imagem e abrir promoção)."""
 
 
 def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: str) -> EventFacts:
@@ -34,7 +36,9 @@ def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: st
     if event_name == "push":
         before = payload.get("before")
         base = before if before and before != _ZERO_SHA else None
-        return EventFacts(event_name, github_sha, base)
+        default = payload.get("repository", {}).get("default_branch")
+        trusted = bool(default) and payload.get("ref") == f"refs/heads/{default}"
+        return EventFacts(event_name, github_sha, base, trusted=trusted)
     mapped = "dispatch" if event_name == "workflow_dispatch" else event_name
     return EventFacts(mapped, github_sha, None)
 

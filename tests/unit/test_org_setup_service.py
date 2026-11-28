@@ -45,7 +45,12 @@ class FakeGitHub(GitHubClient):
 
 def _state(**extra: Any) -> dict[str, Any]:
     return {
-        "/repos/acme/app": {"name": "app"},
+        "/repos/acme/app": {
+            "name": "app",
+            "allow_auto_merge": True,
+            "allow_squash_merge": True,
+            "delete_branch_on_merge": True,
+        },
         "/repos/acme/app/branches": [{"name": "main"}],
         "file:acme/app:hermes.yml": HERMES_YML,
         "/repos/acme/vazio": {"name": "vazio"},

@@ -12,16 +12,20 @@ from pathlib import Path
 from typing import Any
 
 from hermes.adapters.git import GitRepo
-from hermes.adapters.github import client_from_env
+from hermes.adapters.github import GitHubClient, client_from_env
+from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree, write_output
 from hermes.adapters.yaml_loader import load_contract
 from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.contracts.report import HermesReport
 from hermes.domain.ci_event import EventFacts, facts_from_event, needs_verdict
-from hermes.domain.findings import ExitCode
+from hermes.domain.findings import ExitCode, Finding
 from hermes.domain.org_setup import REQUIRED_CHECK
+from hermes.services.approvals import production_findings
 from hermes.services.ci_run import CiContext, run_ci
 from hermes.services.execute import ExecOptions
 from hermes.services.org_setup import apply_steps, plan_setup
+from hermes.services.promote import PromoteInput, promote
 from hermes.services.report_markdown import report_markdown
 from hermes.services.validation import load_org
 
@@ -58,13 +62,34 @@ def _exec_options(args: argparse.Namespace, facts: EventFacts) -> ExecOptions | 
     )
 
 
+def _changed(args: argparse.Namespace, facts: EventFacts) -> list[str]:
+    if facts.base_sha is None:
+        return []
+    return list(GitRepo(args.repo).changed_files(facts.base_sha, facts.head_sha))
+
+
+def _approval_findings(args: argparse.Namespace, facts: EventFacts, slug: str) -> list[Finding]:
+    if facts.pr_number is None or not os.environ.get("GITHUB_TOKEN"):
+        return []
+    config = load_contract(args.repo / "hermes.yml", HermesRepoConfig)
+    prs = PullRequests(client_from_env(), slug)
+    return production_findings(prs, config, facts.pr_number, _changed(args, facts))
+
+
 def _ci(args: argparse.Namespace) -> int:
     org_text = Path(args.org).read_text(encoding="utf-8") if args.org else None
     floor, policy = load_org(org_text, args.org or "hermes-org.yml")
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     facts = _facts(args)
     ctx = CiContext(
-        slug, facts, args.engine_ref, _run_url(), floor, policy, _exec_options(args, facts)
+        slug,
+        facts,
+        args.engine_ref,
+        _run_url(),
+        floor,
+        policy,
+        _exec_options(args, facts),
+        tuple(_approval_findings(args, facts, slug)),
     )
     report = run_ci(GitRepo(args.repo), Worktree(args.repo), ctx, date.today())
     write_output(args.report, report.model_dump_json(by_alias=True, indent=2) + "\n")
@@ -90,6 +115,27 @@ def _status(args: argparse.Namespace) -> int:
     return ExitCode.CHECK_FAILED if failures else ExitCode.PASS
 
 
+def _promote(args: argparse.Namespace) -> int:
+    token = os.environ.get("HERMES_TOKEN")
+    if not token:
+        sys.stderr.write("✗ HERMES_TOKEN ausente: PR aberto com GITHUB_TOKEN não dispara o CI.\n")
+        return ExitCode.INFRASTRUCTURE_ERROR
+    facts = _facts(args)
+    report = (
+        HermesReport.model_validate_json(args.report.read_text(encoding="utf-8"))
+        if args.report.is_file()
+        else None
+    )
+    config = load_contract(args.repo / "hermes.yml", HermesRepoConfig)
+    slug = os.environ["GITHUB_REPOSITORY"]
+    prs = PullRequests(GitHubClient(token), slug)
+    base = os.environ.get("GITHUB_REF_NAME", "main")
+    data = PromoteInput(config, facts, report, _changed(args, facts), base)
+    lines = promote(prs, Worktree(args.repo), data)
+    sys.stdout.write("\n".join(lines) + "\n")
+    return ExitCode.PASS
+
+
 def _setup(args: argparse.Namespace) -> int:
     steps = plan_setup(client_from_env(), args.org_name, args.config.read_text(encoding="utf-8"))
     for step in steps:
@@ -103,7 +149,7 @@ def _setup(args: argparse.Namespace) -> int:
 
 def register(sub: Any) -> None:
     """Adiciona os comandos de plataforma ao parser do ``hermes``."""
-    for name, handler in (("ci", _ci), ("status", _status)):
+    for name, handler in (("ci", _ci), ("status", _status), ("promote", _promote)):
         cmd = sub.add_parser(name)
         cmd.set_defaults(handler=handler)
         cmd.add_argument("--repo", type=Path, default=Path())
@@ -115,6 +161,8 @@ def register(sub: Any) -> None:
     ci.add_argument("--org", help="caminho do hermes-org.yml")
     ci.add_argument("--execute", action="store_true", help="roda testes e scans em contêiner")
     ci.add_argument("--registry", help="prefixo de imagens; publica só em push no branch padrão")
+    promote_cmd = sub.choices["promote"]
+    promote_cmd.add_argument("--report", type=Path, default=Path("hermes-report.json"))
     setup = sub.add_parser("setup").add_subparsers(dest="scope", required=True)
     org = setup.add_parser("org")
     org.set_defaults(handler=_setup)

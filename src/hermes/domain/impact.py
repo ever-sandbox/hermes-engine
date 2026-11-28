@@ -30,7 +30,14 @@ DEFAULT_GLOBAL_INPUTS: tuple[str, ...] = (
     "nuget.config",
     "package-lock.json",
 )
-DEFAULT_INERT: tuple[str, ...] = ("docs/*", "*.md", "LICENSE", ".gitignore", ".editorconfig")
+DEFAULT_INERT: tuple[str, ...] = (
+    "docs/*",
+    "*.md",
+    "LICENSE",
+    ".gitignore",
+    ".editorconfig",
+    "infra/*",  # overlays/manifests: validados à parte, não reconstroem alvos
+)
 
 
 @dataclass(frozen=True)

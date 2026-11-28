@@ -11,3 +11,4 @@ aceito não é editado: é substituído por outro.
 | [0004](0004-so-endurece.md) | Política "só endurece" entre org e repo | aceito |
 | [0005](0005-sem-org-fixa.md) | Nenhum nome de org no código | aceito |
 | [0006](0006-status-hermes-ci.md) | "Hermes CI" como commit status publicado pelo engine | aceito |
+| [0007](0007-promocao-por-pr.md) | Promoção por PR de digest | aceito |

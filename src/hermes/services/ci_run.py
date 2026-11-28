@@ -44,6 +44,7 @@ class CiContext:
     floor: SecurityFloor
     waiver_policy: WaiverPolicy
     exec_options: ExecOptions | None = None
+    extra_findings: tuple[Finding, ...] = ()
 
 
 def _to_model(f: Finding) -> FindingModel:
@@ -86,7 +87,7 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
     """Valida, planeja, executa (se pedido) e monta o relatório."""
     started, facts = datetime.now(UTC), ctx.facts
     outcome = make_plan(repo, facts.base_sha, facts.head_sha, today, ctx.floor, ctx.waiver_policy)
-    findings = [*validate_worktree(tree, None, today), *outcome.findings]
+    findings = [*validate_worktree(tree, None, today), *outcome.findings, *ctx.extra_findings]
     enforcement = dict(outcome.security.effective_gates())
     executed: tuple[GateResult, ...] = ()
     artifacts: tuple[Artifact, ...] = ()

@@ -1,0 +1,81 @@
+"""Operações de PR no GitHub usadas pela promoção e pela aprovação de produção."""
+
+import base64
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from hermes.adapters.github import GitHubClient
+
+__all__ = ["PullRequests"]
+
+_AUTO_MERGE = """
+mutation($id: ID!) {
+  enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH}) {
+    pullRequest { number }
+  }
+}
+"""
+
+
+@dataclass(frozen=True)
+class PullRequests:
+    """PRs de um repositório (``owner/nome``)."""
+
+    gh: GitHubClient
+    repo: str
+
+    def open_branch_with_files(
+        self, branch: str, from_sha: str, files: Mapping[str, str], message: str
+    ) -> None:
+        """Cria a branch a partir de ``from_sha`` e grava os arquivos (um commit por arquivo)."""
+        self.gh.call(
+            "POST", f"/repos/{self.repo}/git/refs", {"ref": f"refs/heads/{branch}", "sha": from_sha}
+        )
+        for path, content in files.items():
+            current = self.gh.get(f"/repos/{self.repo}/contents/{path}?ref={branch}")
+            body: dict[str, str] = {
+                "message": message,
+                "branch": branch,
+                "content": base64.b64encode(content.encode()).decode(),
+            }
+            if isinstance(current, dict) and "sha" in current:
+                body["sha"] = str(current["sha"])
+            self.gh.call("PUT", f"/repos/{self.repo}/contents/{path}", body)
+
+    def create(self, branch: str, base: str, title: str, body: str) -> tuple[int, str, str]:
+        """Abre o PR; retorna (número, node_id, url)."""
+        pr = self.gh.call(
+            "POST",
+            f"/repos/{self.repo}/pulls",
+            {"head": branch, "base": base, "title": title, "body": body},
+        )
+        return int(pr["number"]), str(pr["node_id"]), str(pr["html_url"])
+
+    def close_open_with_prefix(self, prefix: str, keep: int, comment: str) -> list[int]:
+        """Fecha PRs abertos cuja branch começa com ``prefix`` (exceto ``keep``)."""
+        closed: list[int] = []
+        for pr in self.gh.get(f"/repos/{self.repo}/pulls?state=open&per_page=100") or []:
+            number = int(pr["number"])
+            if pr["head"]["ref"].startswith(prefix) and number != keep:
+                self.gh.call(
+                    "POST", f"/repos/{self.repo}/issues/{number}/comments", {"body": comment}
+                )
+                self.gh.call("PATCH", f"/repos/{self.repo}/pulls/{number}", {"state": "closed"})
+                closed.append(number)
+        return closed
+
+    def enable_auto_merge(self, node_id: str) -> None:
+        """Liga o auto-merge (squash): o PR entra quando o ``Hermes CI`` passar."""
+        self.gh.call("POST", "/graphql", {"query": _AUTO_MERGE, "variables": {"id": node_id}})
+
+    def author_and_reviews(self, number: int) -> tuple[str, list[tuple[str, str]]]:
+        """Autor do PR e revisões (usuário, estado) em ordem cronológica."""
+        pr = self.gh.get(f"/repos/{self.repo}/pulls/{number}") or {}
+        reviews = self.gh.get(f"/repos/{self.repo}/pulls/{number}/reviews?per_page=100") or []
+        author = str(pr.get("user", {}).get("login", ""))
+        return author, [(str(r["user"]["login"]), str(r["state"])) for r in reviews]
+
+    def is_team_member(self, org: str, team: str, user: str) -> bool:
+        """Se o usuário é membro ativo do time."""
+        found = self.gh.get(f"/orgs/{org}/teams/{team}/memberships/{user}")
+        return isinstance(found, dict) and found.get("state") == "active"

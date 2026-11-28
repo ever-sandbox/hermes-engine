@@ -4,6 +4,7 @@ Recusa o que torna um arquivo de config ambíguo ou perigoso: âncoras e aliases
 duplicadas, tags customizadas e arquivos grandes demais. Erros dizem arquivo e linha.
 """
 
+import io
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 from ruamel.yaml.events import AliasEvent
 
-__all__ = ["ContractError", "load_contract", "load_yaml", "parse_contract"]
+__all__ = ["ContractError", "dump_yaml", "load_contract", "load_yaml", "parse_contract"]
 
 MAX_BYTES = 256 * 1024
 
@@ -61,3 +62,13 @@ def parse_contract[M: BaseModel](text: str, source: str, model: type[M]) -> M:
 def load_contract[M: BaseModel](path: Path, model: type[M]) -> M:
     """Lê e valida um arquivo de contrato do disco."""
     return parse_contract(path.read_text(encoding="utf-8"), str(path), model)
+
+
+def dump_yaml(data: Any) -> str:
+    """YAML 1.2 em bloco, sem aliases, na ordem das chaves recebidas."""
+    yaml = YAML(typ="safe", pure=True)
+    yaml.default_flow_style = False
+    yaml.representer.ignore_aliases = lambda _data: True
+    stream = io.StringIO()
+    yaml.dump(data, stream)
+    return stream.getvalue()

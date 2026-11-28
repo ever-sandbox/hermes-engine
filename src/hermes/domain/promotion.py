@@ -1,0 +1,102 @@
+"""Promoção por PR de digest: overlays Kustomize, cadeia de ambientes e aprovação de prod.
+
+Um ambiente é só um ponteiro de digest no overlay do alvo. Promover = abrir PR que copia o
+digest do ambiente anterior. O mesmo digest atravessa todos os ambientes (build uma vez).
+"""
+
+import posixpath
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+__all__ = [
+    "OVERLAY_ROOT",
+    "EnvSpec",
+    "approval_ok",
+    "first_environment",
+    "next_environment",
+    "overlay_path",
+    "parse_overlay_path",
+    "promoted_environment",
+    "promotion_branch",
+    "with_image_digest",
+]
+
+OVERLAY_ROOT = "infra/kubernetes/kustomize"
+_OVERLAY = re.compile(rf"^{re.escape(OVERLAY_ROOT)}/([^/]+)/overlays/([^/]+)/")
+
+
+@dataclass(frozen=True)
+class EnvSpec:
+    """Ambiente da cadeia, na forma que o domínio usa."""
+
+    name: str
+    promotes_from: str | None
+    automatic: bool
+    production: bool
+    approvers: tuple[str, ...]
+
+
+def overlay_path(target_id: str, env: str) -> str:
+    """Caminho do kustomization do alvo no ambiente."""
+    return posixpath.join(OVERLAY_ROOT, target_id, "overlays", env, "kustomization.yaml")
+
+
+def parse_overlay_path(path: str) -> tuple[str, str] | None:
+    """(alvo, ambiente) de um caminho de overlay, ou ``None``."""
+    match = _OVERLAY.match(path)
+    return (match.group(1), match.group(2)) if match else None
+
+
+def first_environment(envs: Sequence[EnvSpec]) -> EnvSpec:
+    """Primeiro ambiente da cadeia (o único sem ``promove_de``)."""
+    return next(e for e in envs if e.promotes_from is None)
+
+
+def next_environment(envs: Sequence[EnvSpec], current: str) -> EnvSpec | None:
+    """Ambiente seguinte na cadeia, ou ``None`` se ``current`` é o último."""
+    return next((e for e in envs if e.promotes_from == current), None)
+
+
+def promoted_environment(changed: Iterable[str], envs: Sequence[EnvSpec]) -> str | None:
+    """Se o commit só mexeu em overlays de UM ambiente, é uma promoção para ele."""
+    names = {e.name for e in envs}
+    found: set[str] = set()
+    for path in changed:
+        parsed = parse_overlay_path(path)
+        if parsed is None or parsed[1] not in names:
+            return None
+        found.add(parsed[1])
+    return found.pop() if len(found) == 1 else None
+
+
+def promotion_branch(env: str, sha: str) -> str:
+    """Branch do PR de promoção (o prefixo identifica PRs anteriores do mesmo ambiente)."""
+    return f"hermes/promover-{env}-{sha[:7]}"
+
+
+def with_image_digest(doc: Mapping[str, Any] | None, image: str, digest: str) -> dict[str, Any]:
+    """Kustomization com a imagem apontando para o digest (sem ``newTag``)."""
+    result: dict[str, Any] = dict(doc or {})
+    result.setdefault("apiVersion", "kustomize.config.k8s.io/v1beta1")
+    result.setdefault("kind", "Kustomization")
+    result.setdefault("resources", ["../../base"])
+    images = [dict(i) for i in result.get("images", []) if i.get("name") != image]
+    images.append({"name": image, "digest": digest})
+    result["images"] = sorted(images, key=lambda i: str(i["name"]))
+    return result
+
+
+def approval_ok(
+    reviews: Iterable[tuple[str, str]], author: str, allowed: Iterable[str] | None
+) -> bool:
+    """Há APPROVED de alguém permitido que não é o autor? (último estado de cada revisor)."""
+    latest: dict[str, str] = {}
+    for user, state in reviews:
+        latest[user] = state
+    allowed_set = set(allowed) if allowed is not None else None
+    return any(
+        state == "APPROVED" and user != author and (allowed_set is None or user in allowed_set)
+        for user, state in latest.items()
+    )

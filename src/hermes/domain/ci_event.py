@@ -27,9 +27,9 @@ class EventFacts:
 
 def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: str) -> EventFacts:
     """Extrai head/base do payload. Sem base (agendado, dispatch, 1º push) = execução completa."""
-    if event_name == "pull_request":
+    if event_name in {"pull_request", "pull_request_review"}:
         pr = payload["pull_request"]
-        return EventFacts(event_name, pr["head"]["sha"], pr["base"]["sha"], int(pr["number"]))
+        return EventFacts("pull_request", pr["head"]["sha"], pr["base"]["sha"], int(pr["number"]))
     if event_name == "merge_group":
         group = payload["merge_group"]
         return EventFacts(event_name, group["head_sha"], group["base_sha"])

@@ -11,3 +11,8 @@
 | WAI001 | warn | não | waiver expirado |
 | WAI002 | block | não | validade do waiver acima de `waivers.max_dias` da org |
 | WAI003 | block | não | waiver para regra que nunca pode ser dispensada |
+| PRD001 | block | não | PR de promoção para produção sem APPROVED de aprovador permitido (o autor não conta) |
+| TST001 | block/warn | sim | build ou testes de um alvo falharam |
+| SEC001 | block | não | gitleaks encontrou segredo |
+| SAS001 | block/warn | sim | Semgrep encontrou achado |
+| ENG001 | info | — | gates do nível ainda não executados por esta versão do engine |

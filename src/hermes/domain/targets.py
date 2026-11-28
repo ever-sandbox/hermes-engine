@@ -1,7 +1,15 @@
-"""Stacks suportadas e descoberta de alvos a partir da lista de arquivos do repositório.
+"""Stacks suportadas e descoberta de targets a partir da lista de arquivos do repositório.
 
-Um alvo é o diretório que contém o marcador de uma stack. Com marcadores aninhados, vale o
-diretório mais próximo do arquivo. Este módulo é a única lista de stacks do Hermes.
+Segue o padrão de monorepo de produto:
+
+- target direto em ``apps/<categoria>/<target>/`` → ID ``<target>``;
+- subtarget de bounded context em ``apps/<categoria>/<bc>/<sub>/`` → ID ``<bc>-<sub>``;
+- biblioteca compartilhada em ``shared/libraries/<lib>/`` → ID ``<lib>``;
+- fora disso, o ID é o caminho com ``-`` (compatibilidade com repos ainda não padronizados).
+
+No .NET, a ``.sln`` na raiz do target define o target; os ``.csproj`` de ``src/`` e ``tests/``
+pertencem a ele. Sem ``.sln``, cada diretório com ``.csproj`` é um target. IDs são únicos no
+monorepo: colisão é erro explícito.
 """
 
 import posixpath
@@ -20,6 +28,7 @@ __all__ = [
     "discover_targets",
     "dotnet_references",
     "owner_of",
+    "target_id",
 ]
 
 
@@ -33,7 +42,7 @@ class Stack(StrEnum):
 
 STACK_MARKERS: Mapping[Stack, tuple[str, ...]] = MappingProxyType(
     {
-        Stack.DOTNET: ("*.csproj",),
+        Stack.DOTNET: ("*.sln", "*.csproj"),
         Stack.JAVA: ("pom.xml", "build.gradle", "build.gradle.kts"),
         Stack.ANGULAR: ("angular.json",),
     }
@@ -44,9 +53,21 @@ IGNORED_DIRS: frozenset[str] = frozenset(
 )
 
 
+def target_id(path: str) -> str:
+    """ID do target pelo padrão de monorepo (ver docstring do módulo)."""
+    if not path:
+        return "root"
+    parts = path.split("/")
+    if parts[0] == "apps" and len(parts) >= 3:
+        return "-".join(parts[2:])
+    if parts[:2] == ["shared", "libraries"] and len(parts) >= 3:
+        return "-".join(parts[2:])
+    return "-".join(parts)
+
+
 @dataclass(frozen=True, order=True)
 class Target:
-    """Um alvo construível: diretório, stack e o arquivo marcador que o definiu."""
+    """Um target: diretório, stack e o arquivo marcador que o definiu."""
 
     path: str
     stack: Stack
@@ -54,8 +75,8 @@ class Target:
 
     @property
     def id(self) -> str:
-        """Identificador estável derivado do caminho (``apps/api`` → ``apps-api``)."""
-        return self.path.replace("/", "-") if self.path else "root"
+        """Identificador global único (diretório, imagens, overlays, checks)."""
+        return target_id(self.path)
 
 
 def _is_ignored(path: str) -> bool:
@@ -69,9 +90,13 @@ def _stack_of(filename: str) -> Stack | None:
     return None
 
 
-def discover_targets(files: Iterable[str]) -> tuple[Target, ...]:
-    """Descobre alvos. Um diretório com marcadores de duas stacks gera erro explícito."""
-    found: dict[str, Target] = {}
+def _inside(path: str, directory: str) -> bool:
+    return not directory or path == directory or path.startswith(directory + "/")
+
+
+def _candidates(files: Iterable[str]) -> dict[str, tuple[Stack, str]]:
+    """Diretório → (stack, marcador). ``.sln`` vence ``.csproj`` no mesmo diretório."""
+    found: dict[str, tuple[Stack, str]] = {}
     for path in sorted(files):
         if _is_ignored(path):
             continue
@@ -80,19 +105,41 @@ def discover_targets(files: Iterable[str]) -> tuple[Target, ...]:
         if stack is None:
             continue
         current = found.get(directory)
-        if current is not None and current.stack is not stack:
-            msg = f"{directory or '.'}: marcadores de {current.stack} e {stack} no mesmo diretório."
+        if current is not None and current[0] is not stack:
+            msg = f"{directory or '.'}: marcadores de {current[0]} e {stack} no mesmo diretório."
             raise ValueError(msg)
-        found.setdefault(directory, Target(directory, stack, path))
-    return tuple(sorted(found.values()))
+        if current is None or filename.endswith(".sln"):
+            found[directory] = (stack, path)
+    return found
+
+
+def discover_targets(files: Iterable[str]) -> tuple[Target, ...]:
+    """Descobre targets; ``.csproj`` dentro de um target ``.sln`` pertence a ele."""
+    found = _candidates(files)
+    solutions = [d for d, (_, marker) in found.items() if marker.endswith(".sln")]
+    targets = [
+        Target(directory, stack, marker)
+        for directory, (stack, marker) in found.items()
+        if marker.endswith(".sln")
+        or not any(_inside(directory, s) for s in solutions if s != directory)
+    ]
+    ids: dict[str, str] = {}
+    for target in targets:
+        if target.id in ids:
+            msg = (
+                f"ID de target duplicado '{target.id}': {ids[target.id]} e {target.path}. "
+                "Renomeie um dos diretórios (IDs são únicos no monorepo)."
+            )
+            raise ValueError(msg)
+        ids[target.id] = target.path
+    return tuple(sorted(targets))
 
 
 def owner_of(path: str, targets: Iterable[Target]) -> Target | None:
-    """Alvo mais profundo que contém o arquivo (prefixo de diretório mais longo)."""
+    """Target mais profundo que contém o arquivo (prefixo de diretório mais longo)."""
     best: Target | None = None
     for target in targets:
-        inside = not target.path or path == target.path or path.startswith(target.path + "/")
-        if inside and (best is None or len(target.path) > len(best.path)):
+        if _inside(path, target.path) and (best is None or len(target.path) > len(best.path)):
             best = target
     return best
 

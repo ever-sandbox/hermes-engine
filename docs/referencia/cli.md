@@ -27,14 +27,26 @@ Como cada arquivo alterado é classificado:
 |---|---|
 | `hermes.yml`, `.hermes/*`, `.github/*`, `global.json`, `Directory.*.props`, `nuget.config` | todos os alvos |
 | dentro de um alvo | esse alvo (o mais profundo) e todos os seus dependentes |
-| `docs/*`, `*.md`, `LICENSE` | nenhum alvo |
+| raiz de bounded context (`apps/<categoria>/<bc>/`, fora dos subtargets) | todos os subtargets do contexto |
+| `docs/*`, `*.md`, `LICENSE`, `infra/*`, `observability/*` | nenhum alvo |
 | qualquer outro (não mapeado) | todos os alvos (conservador) |
 
 Os alvos são descobertos pelos marcadores de cada stack:
 
+IDs seguem o padrão de monorepo:
+
+| Onde | ID |
+|---|---|
+| `apps/<categoria>/<target>/` | `<target>` |
+| `apps/<categoria>/<bc>/<sub>/` | `<bc>-<sub>` |
+| `shared/libraries/<lib>/` | `<lib>` |
+| outro caminho | caminho com `-` (compatibilidade) |
+
+IDs repetidos são erro. O mesmo ID é usado em imagens, overlays (`infra/kubernetes/kustomize/<id>/`) e checks.
+
 | Stack | Marcadores |
 |---|---|
-| dotnet | `*.csproj` |
+| dotnet | `*.sln` na raiz do target (os `.csproj` de `src/` e `tests/` pertencem a ele); sem `.sln`, cada `*.csproj` |
 | java | `pom.xml`, `build.gradle(.kts)` |
 | angular | `angular.json` |
 

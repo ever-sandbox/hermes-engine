@@ -10,9 +10,17 @@ from dataclasses import dataclass
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
-from hermes.domain.promotion import overlay_path, parse_overlay_path, with_image_digest
+from hermes.domain.promotion import (
+    Origin,
+    origin_path,
+    overlay_path,
+    parse_overlay_path,
+    with_image_digest,
+)
 
-__all__ = ["HermesPr", "digests_in", "open_hermes_pr", "overlay_files"]
+__all__ = ["HermesPr", "digests_in", "open_hermes_pr", "origins_in", "overlay_files"]
+
+Origins = Mapping[str, Origin]
 
 
 def digests_in(tree: Worktree, env: str) -> dict[str, tuple[str, str]]:
@@ -29,15 +37,34 @@ def digests_in(tree: Worktree, env: str) -> dict[str, tuple[str, str]]:
     return found
 
 
-def overlay_files(
+def origins_in(
     tree: Worktree, env: str, digests: Mapping[str, tuple[str, str]]
+) -> dict[str, Origin]:
+    """Origens gravadas no ambiente que ainda batem com os digests (as demais ficam de fora)."""
+    found: dict[str, Origin] = {}
+    for target, (_, digest) in digests.items():
+        path = origin_path(target, env)
+        doc = load_yaml(tree.read(path) or "", path)
+        if doc and doc.get("digest") == digest:
+            found[target] = Origin.from_doc(doc)
+    return found
+
+
+def overlay_files(
+    tree: Worktree,
+    env: str,
+    digests: Mapping[str, tuple[str, str]],
+    origins: Origins | None = None,
 ) -> dict[str, str]:
-    """Overlays do ambiente reescritos com os digests (demais campos preservados)."""
+    """Overlays do ambiente com os digests (demais campos preservados) e o arquivo de origem."""
     files: dict[str, str] = {}
     for target, (image, digest) in sorted(digests.items()):
         path = overlay_path(target, env)
         current = load_yaml(tree.read(path) or "", path)
         files[path] = dump_yaml(with_image_digest(current, image, digest))
+        origin = (origins or {}).get(target)
+        if origin is not None and origin.digest == digest:
+            files[origin_path(target, env)] = dump_yaml(origin.to_doc())
     return files
 
 

@@ -132,13 +132,17 @@ def test_rollback_files_restore_previous_digest(tmp_path: Path) -> None:
     git(tmp_path, "config", "user.name", "dev")
     path = "infra/kubernetes/kustomize/loja-api/overlays/prod/kustomization.yaml"
     old, new = "sha256:" + "1" * 64, "sha256:" + "2" * 64
+    origin = path.replace("kustomization.yaml", "hermes-origem.yaml")
     write(tmp_path, path, f"images:\n- name: img\n  digest: {old}\n")
+    write(tmp_path, origin, f"alvo: loja-api\nimagem: img\ndigest: {old}\ncommit: aaa\n")
     commit(tmp_path, "v1")
     write(tmp_path, path, f"images:\n- name: img\n  digest: {new}\n")
+    write(tmp_path, origin, f"alvo: loja-api\nimagem: img\ndigest: {new}\ncommit: bbb\n")
     head = commit(tmp_path, "v2")
     files = rollback_files(GitRepo(tmp_path), head, "prod", ["loja-api"])
     assert old in files[path]
     assert new not in files[path]
+    assert "commit: aaa" in files[origin]
 
 
 def test_was_rolled_back_from_overlay_history(tmp_path: Path) -> None:

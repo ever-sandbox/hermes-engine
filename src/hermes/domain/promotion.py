@@ -11,11 +11,14 @@ from dataclasses import dataclass
 from typing import Any
 
 __all__ = [
+    "ORIGIN_FILE",
     "OVERLAY_ROOT",
     "EnvSpec",
+    "Origin",
     "approval_ok",
     "first_environment",
     "next_environment",
+    "origin_path",
     "overlay_path",
     "parse_overlay_path",
     "promoted_environment",
@@ -44,6 +47,49 @@ class EnvSpec:
     def acceptance_approvers(self) -> tuple[str, ...]:
         """Quem aceita a candidata (UAT): ``aceite`` ou, se vazio, os aprovadores."""
         return self.acceptors or self.approvers
+
+
+ORIGIN_FILE = "hermes-origem.yaml"
+
+
+@dataclass(frozen=True)
+class Origin:
+    """De onde veio o digest de um overlay: commit e execução do build, e se foi assinado."""
+
+    target: str
+    image: str
+    digest: str
+    commit: str
+    run_url: str | None = None
+    signed: bool = False
+
+    def to_doc(self) -> dict[str, Any]:
+        """Documento do ``hermes-origem.yaml``."""
+        return {
+            "alvo": self.target,
+            "imagem": self.image,
+            "digest": self.digest,
+            "commit": self.commit,
+            "execucao": self.run_url,
+            "assinada": self.signed,
+        }
+
+    @classmethod
+    def from_doc(cls, doc: Mapping[str, Any]) -> "Origin":
+        """Lê o ``hermes-origem.yaml``."""
+        return cls(
+            target=str(doc["alvo"]),
+            image=str(doc["imagem"]),
+            digest=str(doc["digest"]),
+            commit=str(doc["commit"]),
+            run_url=str(doc["execucao"]) if doc.get("execucao") else None,
+            signed=bool(doc.get("assinada", False)),
+        )
+
+
+def origin_path(target_id: str, env: str) -> str:
+    """Arquivo de origem ao lado do kustomization do alvo no ambiente."""
+    return posixpath.join(OVERLAY_ROOT, target_id, "overlays", env, ORIGIN_FILE)
 
 
 def overlay_path(target_id: str, env: str) -> str:

@@ -8,7 +8,7 @@ Ambiente automático ganha auto-merge; congelado (``entrega.pausar``) é pulado.
 """
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree
@@ -17,6 +17,7 @@ from hermes.contracts.report import HermesReport
 from hermes.domain.ci_event import EventFacts
 from hermes.domain.promotion import (
     EnvSpec,
+    Origin,
     first_environment,
     next_environment,
     promoted_environment,
@@ -30,7 +31,13 @@ from hermes.services.candidate import (
     open_candidate,
     promote_candidate,
 )
-from hermes.services.overlays import HermesPr, digests_in, open_hermes_pr, overlay_files
+from hermes.services.overlays import (
+    HermesPr,
+    digests_in,
+    open_hermes_pr,
+    origins_in,
+    overlay_files,
+)
 from hermes.services.smoke import SmokeResult
 
 __all__ = ["PromoteHooks", "PromoteInput", "SmokeUnavailableError", "env_specs", "promote"]
@@ -72,6 +79,7 @@ class _Move:
     env: EnvSpec
     digests: dict[str, tuple[str, str]]  # alvo -> (imagem, digest)
     origin: str
+    origins: dict[str, Origin] = field(default_factory=dict)
 
 
 def env_specs(config: HermesRepoConfig) -> list[EnvSpec]:
@@ -106,7 +114,7 @@ def _open(prs: PullRequests, tree: Worktree, move: _Move, data: PromoteInput) ->
         branch=promotion_branch(move.env.name, sha),
         from_sha=sha,
         base=data.base_branch,
-        files=overlay_files(tree, move.env.name, move.digests),
+        files=overlay_files(tree, move.env.name, move.digests, move.origins),
         title=f"hermes: promover {move.env.name} ({sha[:7]})",
         body=_body(move, sha),
         supersede=f"hermes/promover-{move.env.name}-",
@@ -142,7 +150,8 @@ def _after_promotion(
         if nxt.name in data.config.ciclo.entrega.pausar:
             return [*lines, f"ambiente {nxt.name} congelado (entrega.pausar): sem candidata"]
         return lines + open_candidate(prs, tree, data.release, current, nxt)
-    move = _Move(nxt, digests, f"promoção de {current.name}")
+    origins = origins_in(tree, current.name, digests)
+    move = _Move(nxt, digests, f"promoção de {current.name}", origins)
     return lines + _open(prs, tree, move, data)
 
 
@@ -173,8 +182,14 @@ def _from_overlays(
     current = promoted_environment(overlays, envs)
     # Merge de promoção nunca é "build novo", mesmo que algo tenha sido construído.
     if current is None and data.report is not None and data.report.artifacts:
-        digests = {a.target: (a.image, a.digest) for a in data.report.artifacts}
-        return _open(prs, tree, _Move(first_environment(envs), digests, "build novo"), data)
+        report = data.report
+        digests = {a.target: (a.image, a.digest) for a in report.artifacts}
+        origins = {
+            a.target: Origin(a.target, a.image, a.digest, report.run.sha, report.run.url, a.signed)
+            for a in report.artifacts
+        }
+        move = _Move(first_environment(envs), digests, "build novo", origins)
+        return _open(prs, tree, move, data)
     if current is None:
         return ["nada a promover neste commit"]
     if hooks is not None and hooks.was_rolled_back(current):

@@ -6,7 +6,13 @@ from dataclasses import dataclass
 from hermes.adapters.git import GitRepo
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
-from hermes.domain.promotion import EnvSpec, overlay_path, parse_overlay_path, with_image_digest
+from hermes.domain.promotion import (
+    EnvSpec,
+    origin_path,
+    overlay_path,
+    parse_overlay_path,
+    with_image_digest,
+)
 from hermes.domain.rollback import ROLLBACK_PREFIX, is_rollback_digest, previous_digest
 
 __all__ = [
@@ -36,21 +42,35 @@ def _image_of(repo: GitRepo, rev: str, path: str) -> tuple[str, str] | None:
 
 
 def rollback_files(repo: GitRepo, head: str, env: str, targets: Sequence[str]) -> dict[str, str]:
-    """Overlays do ambiente com o digest anterior. Target sem histórico anterior fica de fora."""
+    """Overlays do ambiente com o digest anterior (e a origem daquela época, se houver).
+    Target sem histórico anterior fica de fora."""
     files: dict[str, str] = {}
     for target in targets:
         path = overlay_path(target, env)
         current = _image_of(repo, head, path)
         if current is None:
             continue
-        history = [
-            (_image_of(repo, sha, path) or ("", ""))[1] for sha in repo.file_history(head, path)
-        ]
+        shas = repo.file_history(head, path)
+        history = [(_image_of(repo, sha, path) or ("", ""))[1] for sha in shas]
         previous = previous_digest(history, current[1])
-        if previous:
-            doc = load_yaml(repo.read_file(head, path) or "", path)
-            files[path] = dump_yaml(with_image_digest(doc, current[0], previous))
+        if not previous:
+            continue
+        doc = load_yaml(repo.read_file(head, path) or "", path)
+        files[path] = dump_yaml(with_image_digest(doc, current[0], previous))
+        files.update(_origin_at(repo, shas, history, previous, origin_path(target, env)))
     return files
+
+
+def _origin_at(
+    repo: GitRepo, shas: Sequence[str], history: Sequence[str], digest: str, path: str
+) -> dict[str, str]:
+    """Arquivo de origem do commit em que o overlay apontava para ``digest``."""
+    for sha, seen in zip(shas, history, strict=True):
+        text = repo.read_file(sha, path) if seen == digest else None
+        doc = load_yaml(text or "", path) if text else None
+        if doc and doc.get("digest") == digest:
+            return {path: text or ""}
+    return {}
 
 
 def was_rolled_back(repo: GitRepo, head: str, env: str) -> bool:

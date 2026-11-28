@@ -1,0 +1,142 @@
+"""Comandos de entrega: ``hermes promote`` e ``hermes rollback``.
+
+Rodam depois do ``hermes ci`` no mesmo job. O ``promote`` grava no ``hermes-report.json`` o
+smoke e as ações tomadas, para o portal mostrar o que aconteceu naquele commit.
+"""
+
+import argparse
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+from hermes.adapters.git import GitRepo
+from hermes.adapters.github import GitHubClient
+from hermes.adapters.github_prs import PullRequests
+from hermes.adapters.worktree import Worktree, write_output
+from hermes.adapters.yaml_loader import load_contract
+from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.contracts.report import HermesReport, SmokeEntry
+from hermes.domain.findings import ExitCode
+from hermes.entrypoints.event_context import changed_files, dev_mode, event_facts, org_text
+from hermes.services.promote import (
+    PromoteHooks,
+    PromoteInput,
+    SmokeUnavailableError,
+    env_specs,
+    promote,
+)
+from hermes.services.rollback import RollbackRequest, open_rollback, was_rolled_back
+from hermes.services.smoke import SmokeResult, run_smoke
+
+__all__ = ["register"]
+
+
+def _automation(args: argparse.Namespace) -> tuple[PullRequests, HermesRepoConfig, str] | None:
+    token = os.environ.get("HERMES_TOKEN")
+    if not token:
+        sys.stderr.write("✗ HERMES_TOKEN ausente: PR aberto com GITHUB_TOKEN não dispara o CI.\n")
+        return None
+    config = load_contract(args.repo / "hermes.yml", HermesRepoConfig)
+    prs = PullRequests(GitHubClient(token), os.environ["GITHUB_REPOSITORY"])
+    return prs, config, os.environ.get("GITHUB_REF_NAME", "main")
+
+
+def _registry_auth() -> tuple[str, str] | None:
+    token = os.environ.get("GITHUB_TOKEN")
+    return (os.environ.get("GITHUB_ACTOR", "hermes"), token) if token else None
+
+
+def _load_report(path: Path) -> HermesReport | None:
+    if not path.is_file():
+        return None
+    return HermesReport.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def _save_report(
+    path: Path, report: HermesReport | None, smoke: list[SmokeEntry], lines: list[str]
+) -> None:
+    """Acrescenta smoke e ações ao relatório do commit (que o workflow publica depois)."""
+    if report is None:
+        return
+    updated = report.model_copy(update={"smoke": tuple(smoke), "delivery": tuple(lines)})
+    write_output(path, updated.model_dump_json(by_alias=True, indent=2) + "\n")
+
+
+def _hooks(
+    args: argparse.Namespace, auto: tuple[PullRequests, HermesRepoConfig, str], head: str
+) -> tuple[PromoteHooks, list[SmokeEntry]]:
+    prs, config, base = auto
+    repo = GitRepo(args.repo)
+    collected: list[SmokeEntry] = []
+
+    def smoke(env: str, digests: dict[str, tuple[str, str]]) -> list[SmokeResult]:
+        results = run_smoke(args.repo, env, digests, config.alvos.smoke, _registry_auth())
+        collected.extend(
+            SmokeEntry(target=r.target, environment=env, ok=r.ok, detail=r.detail) for r in results
+        )
+        return results
+
+    hooks = PromoteHooks(
+        smoke=smoke,
+        rollback=lambda env, targets, reason: open_rollback(
+            prs, repo, RollbackRequest(env, targets, reason, head, base)
+        ),
+        was_rolled_back=lambda env: was_rolled_back(repo, head, env),
+    )
+    return hooks, collected
+
+
+def _promote(args: argparse.Namespace) -> int:
+    auto = _automation(args)
+    if auto is None:
+        return ExitCode.INFRASTRUCTURE_ERROR
+    prs, config, base = auto
+    facts, repo = event_facts(args), GitRepo(args.repo)
+    report = _load_report(args.report)
+    hooks, smoke = _hooks(args, auto, facts.head_sha)
+    slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
+    dev, _ = dev_mode(*org_text(args, slug))
+    changed = changed_files(args, facts)
+    data = PromoteInput(config, facts, report, changed, base, repo.subject(facts.head_sha), dev)
+    try:
+        lines = promote(prs, Worktree(args.repo), data, hooks)
+    except SmokeUnavailableError as exc:
+        sys.stderr.write(f"✗ infraestrutura: smoke não pôde rodar; nada promovido.\n{exc}\n")
+        _save_report(args.report, report, smoke, ["smoke indisponível: nada promovido"])
+        return ExitCode.INFRASTRUCTURE_ERROR
+    _save_report(args.report, report, smoke, lines)
+    sys.stdout.write("\n".join(lines) + "\n")
+    return ExitCode.PASS
+
+
+def _rollback(args: argparse.Namespace) -> int:
+    auto = _automation(args)
+    if auto is None:
+        return ExitCode.INFRASTRUCTURE_ERROR
+    prs, config, base = auto
+    env = next((e for e in env_specs(config) if e.name == args.ambiente), None)
+    if env is None:
+        sys.stderr.write(f"✗ ambiente '{args.ambiente}' não existe no hermes.yml\n")
+        return ExitCode.CONFIG_ERROR
+    repo = GitRepo(args.repo)
+    head = repo.resolve("HEAD")
+    req = RollbackRequest(env, args.target or [], args.motivo, head, base)
+    sys.stdout.write("\n".join(open_rollback(prs, repo, req)) + "\n")
+    return ExitCode.PASS
+
+
+def register(sub: Any) -> None:
+    """Adiciona ``promote`` e ``rollback`` ao parser do ``hermes``."""
+    promote_cmd = sub.add_parser("promote")
+    promote_cmd.set_defaults(handler=_promote)
+    promote_cmd.add_argument("--repo", type=Path, default=Path())
+    promote_cmd.add_argument("--base", help="só local: base de comparação")
+    promote_cmd.add_argument("--head", default="HEAD", help="só local")
+    promote_cmd.add_argument("--report", type=Path, default=Path("hermes-report.json"))
+    rollback_cmd = sub.add_parser("rollback")
+    rollback_cmd.set_defaults(handler=_rollback)
+    rollback_cmd.add_argument("--repo", type=Path, default=Path())
+    rollback_cmd.add_argument("--ambiente", required=True)
+    rollback_cmd.add_argument("--target", action="append", help="repita para vários")
+    rollback_cmd.add_argument("--motivo", default="rollback solicitado manualmente")

@@ -12,7 +12,7 @@ from pydantic import ConfigDict, Field
 
 from hermes.contracts.common import RepoSlug, StrictModel, TargetPath
 from hermes.domain.findings import RULE_ID_PATTERN, ExitCode, FindingClass, Severity
-from hermes.domain.levels import Enforcement, Gate
+from hermes.domain.levels import Enforcement, Gate, GateMode, SecurityLevel
 from hermes.domain.status import CacheStatus, CheckStatus
 
 __all__ = [
@@ -24,6 +24,9 @@ __all__ = [
     "HermesReport",
     "Plan",
     "RunInfo",
+    "SbomInfo",
+    "SecurityInfo",
+    "SmokeEntry",
     "TargetPlan",
 ]
 
@@ -113,6 +116,29 @@ class Artifact(StrictModel):
     """Assinada pelo workflow do engine (cosign keyless) nesta execução."""
 
 
+class SecurityInfo(StrictModel):
+    """Nível e modo efetivos aplicados nesta execução (depois do piso da org)."""
+
+    level: SecurityLevel
+    mode: GateMode
+
+
+class SbomInfo(StrictModel):
+    """Onde o SBOM desta execução foi publicado (artefato do Actions)."""
+
+    artifact: str
+    path: str
+
+
+class SmokeEntry(StrictModel):
+    """Smoke de um target num ambiente, rodado depois de a promoção entrar."""
+
+    target: str
+    environment: str
+    ok: bool
+    detail: str
+
+
 class HermesReport(StrictModel):
     """Raiz do ``hermes-report.json``."""
 
@@ -127,3 +153,9 @@ class HermesReport(StrictModel):
     gates: tuple[GateResult, ...]
     findings: tuple[FindingModel, ...] = ()
     artifacts: tuple[Artifact, ...] = ()
+    security: SecurityInfo | None = None
+    sbom: SbomInfo | None = None
+    smoke: tuple[SmokeEntry, ...] = ()
+    """Preenchido pelo ``hermes promote`` no push que mergeou uma promoção."""
+    delivery: tuple[str, ...] = ()
+    """Ações do ``hermes promote`` neste commit (PRs, candidata, rollback)."""

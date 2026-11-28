@@ -20,10 +20,13 @@ from hermes.contracts.report import (
     HermesReport,
     Plan,
     RunInfo,
+    SbomInfo,
+    SecurityInfo,
 )
 from hermes.domain.ci_event import EventFacts
 from hermes.domain.findings import Finding, FindingClass, Severity, exit_code_for
 from hermes.domain.levels import Enforcement, Gate
+from hermes.domain.recipes import SBOM_FILE
 from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Target, discover_targets
 from hermes.services.execute import EXECUTED_GATES, ExecOptions, execute_plan
@@ -31,7 +34,9 @@ from hermes.services.planning import PlanPolicy, make_plan
 from hermes.services.signature import promoted_refs
 from hermes.services.validation import validate_worktree
 
-__all__ = ["CiContext", "run_ci"]
+__all__ = ["SBOM_ARTIFACT", "CiContext", "run_ci"]
+
+SBOM_ARTIFACT = "hermes-sbom"  # nome do artefato no workflow ci.yml
 
 
 @dataclass(frozen=True)
@@ -139,4 +144,11 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
         gates=(compliance, *executed, *pending),
         findings=tuple(_to_model(f) for f in unique),
         artifacts=artifacts,
+        security=SecurityInfo(level=outcome.security.level, mode=outcome.security.mode),
+        sbom=_sbom(executed),
     )
+
+
+def _sbom(executed: tuple[GateResult, ...]) -> SbomInfo | None:
+    produced = any(g.gate is Gate.SBOM and g.status is CheckStatus.PASSED for g in executed)
+    return SbomInfo(artifact=SBOM_ARTIFACT, path=SBOM_FILE) if produced else None

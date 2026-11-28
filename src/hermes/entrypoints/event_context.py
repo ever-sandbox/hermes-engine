@@ -1,0 +1,65 @@
+"""Contexto do evento de CI compartilhado pelos comandos de plataforma e de entrega."""
+
+import argparse
+import json
+import os
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from hermes.adapters.git import GitRepo
+from hermes.adapters.github import client_from_env
+from hermes.adapters.yaml_loader import parse_contract
+from hermes.contracts.org_config import HermesOrgConfig
+from hermes.domain.ci_event import EventFacts, facts_from_event
+from hermes.domain.dev_mode import dev_mode_status
+from hermes.domain.findings import Finding
+
+__all__ = ["changed_files", "dev_mode", "event_facts", "org_text", "run_url"]
+
+
+def event_facts(args: argparse.Namespace) -> EventFacts:
+    """Fatos do evento do Actions (ou locais, fora do CI)."""
+    name = os.environ.get("GITHUB_EVENT_NAME")
+    if not name:
+        return EventFacts("local", GitRepo(args.repo).resolve(args.head), args.base)
+    payload: dict[str, Any] = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    return facts_from_event(name, payload, os.environ["GITHUB_SHA"])
+
+
+def run_url() -> str | None:
+    """URL do run atual do Actions."""
+    run_id = os.environ.get("GITHUB_RUN_ID")
+    if not run_id:
+        return None
+    server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+    return f"{server}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run_id}"
+
+
+def changed_files(args: argparse.Namespace, facts: EventFacts) -> list[str]:
+    """Arquivos alterados entre a base e o head do evento."""
+    if facts.base_sha is None:
+        return []
+    return list(GitRepo(args.repo).changed_files(facts.base_sha, facts.head_sha))
+
+
+def org_text(args: argparse.Namespace, slug: str) -> tuple[str | None, str]:
+    """hermes-org.yml local (--org) ou do repo ``.github`` da org (fonte da verdade no CI)."""
+    if getattr(args, "org", None):
+        return Path(args.org).read_text(encoding="utf-8"), args.org
+    if not os.environ.get("GITHUB_TOKEN") or "/" not in slug:
+        return None, "hermes-org.yml"
+    owner = slug.split("/", 1)[0]
+    found = client_from_env().read_file(f"{owner}/.github", "hermes-org.yml")
+    return (found[0] if found else None), f"{owner}/.github:hermes-org.yml"
+
+
+def dev_mode(org_text: str | None, source: str) -> tuple[bool, tuple[Finding, ...]]:
+    """Modo desenvolvimento ligado e válido? Com os avisos DEV00x."""
+    if org_text is None:
+        return False, ()
+    org = parse_contract(org_text, source, HermesOrgConfig)
+    dev = org.governanca.modo_dev
+    if dev is None or not dev.autoaprovacao:
+        return False, ()
+    return dev_mode_status(dev.expira, date.today())

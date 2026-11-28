@@ -18,6 +18,7 @@ from hermes.domain.recipes import GATE_RECIPES, image_name, recipe_for_target
 from hermes.domain.signature import SignerIdentity
 from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Target
+from hermes.services.config_validation import validate_overlays
 from hermes.services.signature import SignatureJob, run_signature
 
 __all__ = ["EXECUTED_GATES", "ExecOptions", "ExecOutcome", "execute_plan"]
@@ -55,6 +56,8 @@ class ExecOptions:
     oidc: tuple[str, str] | None = None
     """(URL, token) do OIDC do Actions para assinar; só existe com ``id-token: write``."""
     verify: tuple[tuple[str, str], ...] = ()
+    overlays: tuple[str, ...] = ()
+    """Diretórios de overlay a validar com kustomize + kubeconform (config-validacao)."""
     """(alvo, imagem@digest) dos overlays alterados, cuja assinatura é verificada."""
 
     def signature_job(
@@ -144,16 +147,19 @@ async def _run(
 ) -> ExecOutcome:
     async with session(root) as runner:
         judged = await _repo_gates(runner, enforcement)
+        config = await validate_overlays(runner, opts.overlays)
         test_enforcement = enforcement.get(Gate.TEST, Enforcement.OFF)
         if test_enforcement is not Enforcement.OFF:
             judged += await _waves(runner, waves, test_enforcement)
-        failed = any(f is not None and f.severity is Severity.BLOCK for _, f in judged)
+        failed = bool(config) or any(
+            f is not None and f.severity is Severity.BLOCK for _, f in judged
+        )
         flat = [t for wave in waves for t in wave]
         artifacts = [] if failed else await _images(runner, root, flat, opts)
         job = opts.signature_job(enforcement.get(Gate.SIGNATURE, Enforcement.OFF), artifacts)
         artifacts, signed = await run_signature(runner, job)
         judged += signed
-    findings = tuple(f for _, f in judged if f is not None)
+    findings = (*config, *(f for _, f in judged if f is not None))
     return ExecOutcome(tuple(g for g, _ in judged), findings, tuple(artifacts))
 
 

@@ -17,6 +17,7 @@ from pathlib import Path
 import dagger
 from dagger import dag
 
+from hermes.domain.config_check import KUBECONFORM_IMAGE, KUSTOMIZE_IMAGE
 from hermes.domain.recipes import SOURCE_MOUNT, Recipe
 from hermes.domain.signature import COSIGN_IMAGE
 
@@ -147,6 +148,34 @@ class ContainerRunner:
             return RunResult(False, exc.exit_code, log, time.monotonic() - started)
         except dagger.DaggerError as exc:
             return RunResult(False, -1, _tail(str(exc)), time.monotonic() - started, infra=True)
+        return RunResult(True, 0, _tail(out), time.monotonic() - started)
+
+    async def validate_overlay(self, directory: str) -> RunResult:
+        """``kustomize build`` do overlay e ``kubeconform -strict`` do resultado."""
+        started = time.monotonic()
+        try:
+            yaml_text = await (
+                dag.container()
+                .from_(KUSTOMIZE_IMAGE)
+                .with_mounted_directory(SOURCE_MOUNT, self._source())
+                .with_workdir(SOURCE_MOUNT)
+                .with_exec(["build", directory], use_entrypoint=True)
+                .stdout()
+            )
+            rendered = dag.directory().with_new_file("rendered.yaml", yaml_text)
+            out = await (
+                dag.container()
+                .from_(KUBECONFORM_IMAGE)
+                .with_mounted_directory("/in", rendered)
+                .with_exec(
+                    ["-strict", "-summary", "-ignore-missing-schemas", "/in/rendered.yaml"],
+                    use_entrypoint=True,
+                )
+                .stdout()
+            )
+        except dagger.ExecError as exc:
+            log = _tail(f"{exc.stdout}\n{exc.stderr}")
+            return RunResult(False, exc.exit_code, log, time.monotonic() - started)
         return RunResult(True, 0, _tail(out), time.monotonic() - started)
 
     async def publish_image(self, dockerfile: str, address: str, username: str, token: str) -> str:

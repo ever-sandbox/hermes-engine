@@ -17,3 +17,7 @@ governanca:
   aprovacoes_minimas: 1                           # sandbox com uma pessoa: 0
   code_owners: true
   fila_de_merge: false
+  # Só para validar a plataforma com uma pessoa. Temporário (máx. 90 dias) e visível (DEV001).
+  # modo_dev:
+  #   expira: 2026-12-31
+  #   motivo: validação inicial do sandbox com uma única pessoa

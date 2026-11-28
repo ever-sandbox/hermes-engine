@@ -16,3 +16,6 @@
 | SEC001 | block | não | gitleaks encontrou segredo |
 | SAS001 | block/warn | sim | Semgrep encontrou achado |
 | ENG001 | info | — | gates do nível ainda não executados por esta versão do engine |
+| DEV001 | warn | — | modo desenvolvimento ativo: o autor pode aprovar a própria promoção via etiqueta `hermes:aprovado` |
+| DEV002 | warn | — | modo desenvolvimento expirado: ignorado |
+| DEV003 | warn | — | modo desenvolvimento com validade acima de 90 dias: ignorado |

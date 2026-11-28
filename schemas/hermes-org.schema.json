@@ -1,5 +1,34 @@
 {
   "$defs": {
+    "DevMode": {
+      "additionalProperties": false,
+      "description": "Modo desenvolvimento: temporário, só para validar a plataforma com uma pessoa.\n\nPermite que o próprio autor aprove promoções de produção pela etiqueta\n``hermes:aprovado``. Expira sozinho; toda execução mostra o aviso DEV001.",
+      "properties": {
+        "autoaprovacao": {
+          "default": true,
+          "title": "Autoaprovacao",
+          "type": "boolean"
+        },
+        "expira": {
+          "description": "Obrigatório. Depois desta data o modo é ignorado.",
+          "format": "date",
+          "title": "Expira",
+          "type": "string"
+        },
+        "motivo": {
+          "maxLength": 200,
+          "minLength": 10,
+          "title": "Motivo",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expira",
+        "motivo"
+      ],
+      "title": "DevMode",
+      "type": "object"
+    },
     "EngineSource": {
       "additionalProperties": false,
       "description": "De onde o engine é baixado e qual versão é o padrão da org.",
@@ -54,6 +83,17 @@
           "default": false,
           "title": "Fila De Merge",
           "type": "boolean"
+        },
+        "modo_dev": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DevMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "repositorios": {
           "default": [],
@@ -148,6 +188,7 @@
         "aprovacoes_minimas": 1,
         "code_owners": true,
         "fila_de_merge": false,
+        "modo_dev": null,
         "repositorios": []
       }
     },

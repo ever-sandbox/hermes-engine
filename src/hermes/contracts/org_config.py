@@ -4,6 +4,7 @@ Tudo que é específico de uma org (registry, runner, engine, aprovadores, pisos
 mora aqui. O código do Hermes nunca carrega nome de org fixo.
 """
 
+from datetime import date
 from typing import Literal
 
 from pydantic import ConfigDict, Field
@@ -11,7 +12,14 @@ from pydantic import ConfigDict, Field
 from hermes.contracts.common import Approver, EngineRef, RepoSlug, Slug, StrictModel
 from hermes.domain.levels import GateMode, SecurityLevel
 
-__all__ = ["EngineSource", "Governance", "HermesOrgConfig", "SecurityFloor", "WaiverPolicy"]
+__all__ = [
+    "DevMode",
+    "EngineSource",
+    "Governance",
+    "HermesOrgConfig",
+    "SecurityFloor",
+    "WaiverPolicy",
+]
 
 
 class EngineSource(StrictModel):
@@ -35,6 +43,18 @@ class WaiverPolicy(StrictModel):
     nunca_dispensaveis: tuple[Slug, ...] = ("secrets", "critical-vuln")
 
 
+class DevMode(StrictModel):
+    """Modo desenvolvimento: temporário, só para validar a plataforma com uma pessoa.
+
+    Permite que o próprio autor aprove promoções de produção pela etiqueta
+    ``hermes:aprovado``. Expira sozinho; toda execução mostra o aviso DEV001.
+    """
+
+    autoaprovacao: bool = True
+    expira: date = Field(description="Obrigatório. Depois desta data o modo é ignorado.")
+    motivo: str = Field(min_length=10, max_length=200)
+
+
 class Governance(StrictModel):
     """Proteção aplicada por ``hermes setup org`` aos repositórios listados."""
 
@@ -44,6 +64,7 @@ class Governance(StrictModel):
     aprovacoes_minimas: int = Field(default=1, ge=0, le=6)
     code_owners: bool = True
     fila_de_merge: bool = False
+    modo_dev: DevMode | None = None
 
 
 class HermesOrgConfig(StrictModel):

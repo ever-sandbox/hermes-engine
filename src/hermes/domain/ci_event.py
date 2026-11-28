@@ -1,0 +1,50 @@
+"""Fatos do evento de CI e veredito do check agregado.
+
+O contexto (PR, merge queue, push, agendado) vem só do evento do GitHub, nunca de flag ou
+config. Assim um PR não consegue se passar por execução confiável.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+__all__ = ["EventFacts", "facts_from_event", "needs_verdict"]
+
+_ZERO_SHA = "0" * 40
+
+
+@dataclass(frozen=True)
+class EventFacts:
+    """O que o Hermes precisa saber do evento: tipo, commit avaliado e base de comparação."""
+
+    event: str
+    head_sha: str
+    base_sha: str | None
+    pr_number: int | None = None
+
+
+def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: str) -> EventFacts:
+    """Extrai head/base do payload. Sem base (agendado, dispatch, 1º push) = execução completa."""
+    if event_name == "pull_request":
+        pr = payload["pull_request"]
+        return EventFacts(event_name, pr["head"]["sha"], pr["base"]["sha"], int(pr["number"]))
+    if event_name == "merge_group":
+        group = payload["merge_group"]
+        return EventFacts(event_name, group["head_sha"], group["base_sha"])
+    if event_name == "push":
+        before = payload.get("before")
+        base = before if before and before != _ZERO_SHA else None
+        return EventFacts(event_name, github_sha, base)
+    mapped = "dispatch" if event_name == "workflow_dispatch" else event_name
+    return EventFacts(mapped, github_sha, None)
+
+
+def needs_verdict(needs: Mapping[str, Any]) -> list[str]:
+    """Jobs que não terminaram com ``success``. Vazio = aprovado; pulado conta como falha."""
+    if not needs:
+        return ["nenhum job exigido: configuração inválida"]
+    return sorted(
+        f"{name}: {job.get('result')}"
+        for name, job in needs.items()
+        if job.get("result") != "success"
+    )

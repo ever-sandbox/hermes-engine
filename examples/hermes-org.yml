@@ -12,3 +12,8 @@ seguranca:
 waivers:
   max_dias: 90
   nunca_dispensaveis: [secrets, critical-vuln]
+governanca:
+  repositorios: [hermes-engine, pagamentos-api]   # repos vazios são pulados
+  aprovacoes_minimas: 1                           # sandbox com uma pessoa: 0
+  code_owners: true
+  fila_de_merge: false

@@ -9,13 +9,12 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
   statuses: write
-  packages: write
-  id-token: write
 
 jobs:
   hermes:
     uses: @@ENGINE_REPO@@/.github/workflows/ci.yml@@@ENGINE_REF@@
+    with:
+      engine-ref: @@ENGINE_REF@@
     secrets:
       hermes-token: ${{ secrets.HERMES_PAT }}

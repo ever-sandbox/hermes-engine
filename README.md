@@ -15,7 +15,7 @@ testável e reproduzível localmente.
 ## Uso rápido
 
 ```bash
-uv tool install git+https://github.com/<org>/hermes-engine@hermes/v0.2.0
+uv tool install git+https://github.com/<org>/hermes-engine@hermes/v0.3.0
 hermes init --engine-repo <org>/hermes-engine   # prepara o repo (não sobrescreve nada)
 hermes doctor                                   # o que falta?
 hermes plan --base origin/main --why            # o que roda neste PR e por quê
@@ -23,4 +23,5 @@ hermes plan --base origin/main --why            # o que roda neste PR e por quê
 
 Referência: [CLI](docs/referencia/cli.md) · [regras](docs/referencia/regras.md).
 
-Estado: **fase 2** (CLI sem Docker). Execução com Dagger e CD vêm nas próximas fases.
+Estado: **fase 3** (CLI, `setup org` e workflow reutilizável `ci.yml` com o gate de
+compliance). Execução de build/teste/scans com Dagger e CD vêm nas próximas fases.

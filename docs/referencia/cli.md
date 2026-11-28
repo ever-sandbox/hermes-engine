@@ -9,6 +9,9 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes plan --base REV [--head REV] [--why] [--json]` | Diz quais alvos rodam, em que ordem e por quê | não |
 | `hermes init [--produto X] [--engine-repo O/R] [--engine-ref hermes/vX.Y.Z] [--nivel N] [--modo M] [--dry-run]` | Cria `hermes.yml`, `waivers.yml` e o caller. Nunca sobrescreve | não |
 | `hermes doctor` | Checklist: git, contratos, caller alinhado ao engine, alvos | não |
+| `hermes ci [--report F] [--engine-ref R]` | No CI: lê o evento (`GITHUB_*`), valida, planeja, grava `hermes-report.json` e o resumo do job. Local: `--base/--head` | não |
+| `hermes status` | Publica o commit status `Hermes CI` a partir de `NEEDS_JSON` (job pulado = falha) | não |
+| `hermes setup org ORG --config hermes-org.yml [--apply]` | Aplica arquivo da org, variables, rulesets e Environments. Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
 | `hermes-schemas export\|check\|validate` | Gera, confere e valida os contratos | não |
 
 ## `hermes plan`
@@ -39,3 +42,14 @@ As dependências .NET vêm de `<ProjectReference>`.
 ## Códigos de saída
 
 0 passou · 1 check falhou · 2 config inválida · 3 bloqueado por política · 4 infraestrutura.
+
+## `hermes setup org`
+
+```bash
+export GH_TOKEN=$(gh auth token)
+hermes setup org <org> --config hermes-org.yml            # plano (dry-run)
+hermes setup org <org> --config hermes-org.yml --apply    # aplica o mesmo plano
+```
+
+O comando é idempotente. Repos vazios ou inexistentes são pulados. Valores de secrets nunca
+passam pelo Hermes: o comando só confere se `HERMES_PAT` existe e mostra como criá-lo.

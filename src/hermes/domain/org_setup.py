@@ -1,0 +1,112 @@
+"""Estado desejado da org (rulesets, variables) e comparação com o estado atual.
+
+Puro: recebe dicionários já lidos da API e devolve o que precisa mudar. Quem aplica é o
+serviço. Assim o plano do ``--dry-run`` e o que é aplicado são exatamente a mesma coisa.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+__all__ = [
+    "REQUIRED_CHECK",
+    "RULESET_NAME",
+    "GovernanceSpec",
+    "contains",
+    "desired_ruleset",
+    "desired_variables",
+]
+
+REQUIRED_CHECK = "Hermes CI"
+RULESET_NAME = "hermes-main"
+
+
+@dataclass(frozen=True)
+class GovernanceSpec:
+    """O que a org exige no branch padrão dos repositórios governados."""
+
+    approvals: int
+    code_owners: bool
+    merge_queue: bool
+
+
+def _pull_request_rule(spec: GovernanceSpec) -> dict[str, Any]:
+    return {
+        "type": "pull_request",
+        "parameters": {
+            "required_approving_review_count": spec.approvals,
+            "dismiss_stale_reviews_on_push": True,
+            "require_code_owner_review": spec.code_owners and spec.approvals > 0,
+            "require_last_push_approval": spec.approvals > 0,
+            "required_review_thread_resolution": False,
+        },
+    }
+
+
+def _merge_queue_rule() -> dict[str, Any]:
+    return {
+        "type": "merge_queue",
+        "parameters": {
+            "check_response_timeout_minutes": 60,
+            "grouping_strategy": "ALLGREEN",
+            "max_entries_to_build": 5,
+            "max_entries_to_merge": 5,
+            "merge_method": "SQUASH",
+            "min_entries_to_merge": 1,
+            "min_entries_to_merge_wait_minutes": 1,
+        },
+    }
+
+
+def desired_ruleset(spec: GovernanceSpec) -> dict[str, Any]:
+    """Ruleset do branch padrão: PR obrigatório, ``Hermes CI`` exigido, sem bypass."""
+    rules: list[dict[str, Any]] = [
+        {"type": "deletion"},
+        {"type": "non_fast_forward"},
+        {"type": "required_linear_history"},
+        _pull_request_rule(spec),
+        {
+            "type": "required_status_checks",
+            "parameters": {
+                "strict_required_status_checks_policy": False,
+                "required_status_checks": [{"context": REQUIRED_CHECK}],
+            },
+        },
+    ]
+    if spec.merge_queue:
+        rules.append(_merge_queue_rule())
+    return {
+        "name": RULESET_NAME,
+        "target": "branch",
+        "enforcement": "active",
+        "bypass_actors": [],
+        "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+        "rules": rules,
+    }
+
+
+def desired_variables(
+    engine_repo: str, engine_ref: str, registry: str, runner: str
+) -> Mapping[str, str]:
+    """Variables da org que os workflows do Hermes leem (nada de valor fixo no código)."""
+    return {
+        "HERMES_ENGINE_REPO": engine_repo,
+        "HERMES_ENGINE_REF": engine_ref,
+        "HERMES_REGISTRY": registry,
+        "HERMES_RUNNER": runner,
+    }
+
+
+def _list_contains(actual: list[Any], wanted: list[Any]) -> bool:
+    return len(actual) == len(wanted) and all(any(contains(a, w) for a in actual) for w in wanted)
+
+
+def contains(actual: Any, wanted: Any) -> bool:
+    """``actual`` satisfaz ``wanted``: chaves extras em ``actual`` (defaults da API) são ok."""
+    if isinstance(wanted, dict):
+        return isinstance(actual, dict) and all(
+            k in actual and contains(actual[k], v) for k, v in wanted.items()
+        )
+    if isinstance(wanted, list):
+        return isinstance(actual, list) and _list_contains(actual, wanted)
+    return bool(actual == wanted)

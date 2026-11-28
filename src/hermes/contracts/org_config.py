@@ -11,7 +11,7 @@ from pydantic import ConfigDict, Field
 from hermes.contracts.common import Approver, EngineRef, RepoSlug, Slug, StrictModel
 from hermes.domain.levels import GateMode, SecurityLevel
 
-__all__ = ["EngineSource", "HermesOrgConfig", "SecurityFloor", "WaiverPolicy"]
+__all__ = ["EngineSource", "Governance", "HermesOrgConfig", "SecurityFloor", "WaiverPolicy"]
 
 
 class EngineSource(StrictModel):
@@ -35,6 +35,17 @@ class WaiverPolicy(StrictModel):
     nunca_dispensaveis: tuple[Slug, ...] = ("secrets", "critical-vuln")
 
 
+class Governance(StrictModel):
+    """Proteção aplicada por ``hermes setup org`` aos repositórios listados."""
+
+    repositorios: tuple[str, ...] = Field(
+        default=(), description="Repos governados (só o nome). Repos vazios são pulados."
+    )
+    aprovacoes_minimas: int = Field(default=1, ge=0, le=6)
+    code_owners: bool = True
+    fila_de_merge: bool = False
+
+
 class HermesOrgConfig(StrictModel):
     """Raiz do ``hermes-org.yml``."""
 
@@ -50,3 +61,4 @@ class HermesOrgConfig(StrictModel):
     aprovadores_padrao: tuple[Approver, ...] = Field(min_length=1)
     seguranca: SecurityFloor = SecurityFloor()
     waivers: WaiverPolicy = WaiverPolicy()
+    governanca: Governance = Governance()

@@ -34,6 +34,40 @@
       "title": "GateMode",
       "type": "string"
     },
+    "Governance": {
+      "additionalProperties": false,
+      "description": "Proteção aplicada por ``hermes setup org`` aos repositórios listados.",
+      "properties": {
+        "aprovacoes_minimas": {
+          "default": 1,
+          "maximum": 6,
+          "minimum": 0,
+          "title": "Aprovacoes Minimas",
+          "type": "integer"
+        },
+        "code_owners": {
+          "default": true,
+          "title": "Code Owners",
+          "type": "boolean"
+        },
+        "fila_de_merge": {
+          "default": false,
+          "title": "Fila De Merge",
+          "type": "boolean"
+        },
+        "repositorios": {
+          "default": [],
+          "description": "Repos governados (só o nome). Repos vazios são pulados.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Repositorios",
+          "type": "array"
+        }
+      },
+      "title": "Governance",
+      "type": "object"
+    },
     "SecurityFloor": {
       "additionalProperties": false,
       "description": "Pisos de segurança: os repositórios podem subir, nunca descer.",
@@ -107,6 +141,15 @@
     },
     "engine": {
       "$ref": "#/$defs/EngineSource"
+    },
+    "governanca": {
+      "$ref": "#/$defs/Governance",
+      "default": {
+        "aprovacoes_minimas": 1,
+        "code_owners": true,
+        "fila_de_merge": false,
+        "repositorios": []
+      }
     },
     "registry": {
       "description": "Prefixo de imagens, ex.: ghcr.io/<org>.",

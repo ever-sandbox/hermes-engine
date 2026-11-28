@@ -60,9 +60,14 @@ def _target_plans(head: Snapshot, reasons: dict[str, tuple[str, ...]]) -> tuple[
     )
 
 
+def _full_run(head: Snapshot) -> dict[str, tuple[str, ...]]:
+    why = ("execução completa: evento sem base de comparação",)
+    return {t.id: why for t in head.targets}
+
+
 def make_plan(
     repo: GitRepo,
-    base_rev: str,
+    base_rev: str | None,
     head_rev: str,
     today: date,
     floor: SecurityFloor | None = None,
@@ -71,7 +76,8 @@ def make_plan(
     """Monta o plano determinístico e reúne os achados de governança."""
     floor, waiver_policy = floor or SecurityFloor(), waiver_policy or WaiverPolicy()
     repo.ensure_full_history()
-    base, head = take_snapshot(repo, base_rev), take_snapshot(repo, head_rev)
+    head = take_snapshot(repo, head_rev)
+    base = head if base_rev is None else take_snapshot(repo, base_rev)
     config, findings = _governing_config(base, head)
     security = resolve_security(
         floor.nivel_minimo, floor.modo_minimo, config.seguranca.nivel, config.seguranca.modo
@@ -81,7 +87,7 @@ def make_plan(
         base.waivers, today, waiver_policy.max_dias, waiver_policy.nunca_dispensaveis
     )
     findings.extend(waiver_findings)
-    changed = repo.changed_files(base.sha, head.sha)
+    changed = () if base_rev is None else repo.changed_files(base.sha, head.sha)
     if head.config is not None and base.config is not None:
         findings.extend(
             compare_head(
@@ -93,10 +99,12 @@ def make_plan(
             )
         )
     graph = union_graph(base, head)
-    selection = select_targets(changed, head.targets, graph)
-    waves = build_waves(selection.selected, graph)
-    payload = {"waves": waves, "level": security.level, "mode": security.mode}
-    plan = Plan(
-        hash=plan_hash(payload), targets=_target_plans(head, dict(selection.reasons)), waves=waves
+    reasons = (
+        _full_run(head)
+        if base_rev is None
+        else dict(select_targets(changed, head.targets, graph).reasons)
     )
+    waves = build_waves(frozenset(reasons), graph)
+    payload = {"waves": waves, "level": security.level, "mode": security.mode}
+    plan = Plan(hash=plan_hash(payload), targets=_target_plans(head, reasons), waves=waves)
     return PlanOutcome(plan=plan, security=security, findings=tuple(findings))

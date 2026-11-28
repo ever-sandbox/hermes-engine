@@ -1,0 +1,138 @@
+"""Execução do plano em contêiner: gates de repo, alvos por onda e imagens.
+
+Alvos de uma mesma onda rodam em paralelo; a onda seguinte só começa quando a anterior
+termina. Falha num gate ``block`` reprova; num gate ``observe`` vira aviso.
+"""
+
+import asyncio
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from hermes.adapters.containers import ContainerRunner, RunResult, session
+from hermes.contracts.report import Artifact, GateResult
+from hermes.domain.findings import Finding, FindingClass, Severity
+from hermes.domain.levels import Enforcement, Gate
+from hermes.domain.recipes import GATE_RECIPES, image_name, recipe_for_target
+from hermes.domain.status import CheckStatus
+from hermes.domain.targets import Target
+
+__all__ = ["EXECUTED_GATES", "ExecOptions", "ExecOutcome", "execute_plan"]
+
+EXECUTED_GATES = frozenset({Gate.TEST, *GATE_RECIPES})
+_RULE = {Gate.TEST: "TST001", Gate.SECRETS: "SEC001", Gate.SAST: "SAS001"}
+_FIX = {
+    Gate.TEST: "Reproduza localmente com o comando do log e corrija build/testes do alvo.",
+    Gate.SECRETS: "Remova o segredo, revogue-o na origem e reescreva o histórico se preciso.",
+    Gate.SAST: "Corrija o achado do Semgrep ou registre um waiver (PR próprio) com validade.",
+}
+
+
+@dataclass(frozen=True)
+class ExecOptions:
+    """Parâmetros de execução. Publicar imagem só em evento confiável (push na main)."""
+
+    product: str
+    head_sha: str
+    registry: str | None = None
+    publish: bool = False
+    username: str = "hermes"
+    token: str | None = None
+
+
+@dataclass(frozen=True)
+class ExecOutcome:
+    """Resultados dos gates executados, achados e imagens publicadas."""
+
+    gates: tuple[GateResult, ...]
+    findings: tuple[Finding, ...]
+    artifacts: tuple[Artifact, ...]
+
+
+def _judge(
+    gate: Gate, enforcement: Enforcement, result: RunResult, target: str | None
+) -> tuple[GateResult, Finding | None]:
+    status = CheckStatus.PASSED if result.ok else CheckStatus.FAILED
+    gate_result = GateResult(gate=gate, target=target, enforcement=enforcement, status=status)
+    if result.ok:
+        return gate_result, None
+    severity = Severity.BLOCK if enforcement is Enforcement.BLOCK else Severity.WARN
+    where = f"alvo {target}" if target else "repositório"
+    last_lines = "\n".join(result.log.strip().splitlines()[-15:])
+    message = f"{gate} falhou no {where} (exit {result.exit_code}):\n{last_lines}"
+    finding = Finding(_RULE[gate], severity, FindingClass.VALIDATION, message, _FIX[gate], target)
+    return gate_result, finding
+
+
+async def _repo_gates(
+    runner: ContainerRunner, enforcement: Mapping[Gate, Enforcement]
+) -> list[tuple[GateResult, Finding | None]]:
+    gates = [g for g in GATE_RECIPES if enforcement.get(g, Enforcement.OFF) is not Enforcement.OFF]
+    results = await asyncio.gather(*(runner.run(GATE_RECIPES[g]) for g in gates))
+    return [_judge(g, enforcement[g], r, None) for g, r in zip(gates, results, strict=True)]
+
+
+async def _waves(
+    runner: ContainerRunner,
+    waves: Sequence[Sequence[Target]],
+    enforcement: Enforcement,
+) -> list[tuple[GateResult, Finding | None]]:
+    judged: list[tuple[GateResult, Finding | None]] = []
+    for wave in waves:
+        results = await asyncio.gather(*(runner.run(recipe_for_target(t)) for t in wave))
+        judged += [
+            _judge(Gate.TEST, enforcement, r, t.id) for t, r in zip(wave, results, strict=True)
+        ]
+    return judged
+
+
+async def _images(
+    runner: ContainerRunner, root: Path, targets: Sequence[Target], opts: ExecOptions
+) -> list[Artifact]:
+    if not (opts.publish and opts.registry and opts.token):
+        return []
+    artifacts: list[Artifact] = []
+    for target in targets:
+        dockerfile = f"{target.path}/Dockerfile" if target.path else "Dockerfile"
+        if not (root / dockerfile).is_file():
+            continue
+        address = f"{image_name(opts.registry, opts.product, target)}:sha-{opts.head_sha[:12]}"
+        ref = await runner.publish_image(dockerfile, address, opts.username, opts.token)
+        name, digest = ref.split("@", 1)
+        artifacts.append(
+            Artifact(
+                target=target.id,
+                image=name.rsplit(":", 1)[0],
+                digest=digest,
+                tags=(f"sha-{opts.head_sha[:12]}",),
+            )
+        )
+    return artifacts
+
+
+async def _run(
+    root: Path,
+    waves: Sequence[Sequence[Target]],
+    enforcement: Mapping[Gate, Enforcement],
+    opts: ExecOptions,
+) -> ExecOutcome:
+    async with session(root) as runner:
+        judged = await _repo_gates(runner, enforcement)
+        test_enforcement = enforcement.get(Gate.TEST, Enforcement.OFF)
+        if test_enforcement is not Enforcement.OFF:
+            judged += await _waves(runner, waves, test_enforcement)
+        failed = any(f is not None and f.severity is Severity.BLOCK for _, f in judged)
+        flat = [t for wave in waves for t in wave]
+        artifacts = [] if failed else await _images(runner, root, flat, opts)
+    findings = tuple(f for _, f in judged if f is not None)
+    return ExecOutcome(tuple(g for g, _ in judged), findings, tuple(artifacts))
+
+
+def execute_plan(
+    root: Path,
+    waves: Sequence[Sequence[Target]],
+    enforcement: Mapping[Gate, Enforcement],
+    opts: ExecOptions,
+) -> ExecOutcome:
+    """Executa gates e alvos selecionados em contêiner; publica imagens se pedido."""
+    return asyncio.run(_run(root, waves, enforcement, opts))

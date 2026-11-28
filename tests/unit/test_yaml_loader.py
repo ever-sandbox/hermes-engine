@@ -28,3 +28,10 @@ def test_validation_errors_point_to_field(tmp_path: Path) -> None:
         load_contract(path, HermesRepoConfig)
     assert "produtoo" in str(exc.value)
     assert str(path) in str(exc.value)
+
+
+def test_dump_never_wraps_digests() -> None:
+    from hermes.adapters.yaml_loader import dump_yaml  # noqa: PLC0415
+
+    digest = "sha256:" + "e" * 64
+    assert f"digest: {digest}\n" in dump_yaml({"images": [{"name": "x", "digest": digest}]})

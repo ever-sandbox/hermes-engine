@@ -11,6 +11,7 @@ from pathlib import Path
 
 from hermes.adapters.containers import ContainerRunner, CosignAccess, RunResult, session
 from hermes.contracts.report import Artifact, GateResult
+from hermes.domain.content_hash import cache_tag
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.logs import summarize_log
@@ -63,6 +64,8 @@ class ExecOptions:
     versions: Mapping[str, str] = field(default_factory=dict)
     """Alvo -> versão SemVer; a imagem publicada ganha a tag ``X.Y.Z-build.<n>.<sha7>``."""
     run_number: int | None = None
+    hashes: Mapping[str, str] = field(default_factory=dict)
+    """Alvo -> hash de conteúdo; imagem com ``hash-<40>`` já publicada é reaproveitada."""
 
     def signature_job(
         self, enforcement: Enforcement, artifacts: Sequence[Artifact]
@@ -81,6 +84,8 @@ class ExecOutcome:
     gates: tuple[GateResult, ...]
     findings: tuple[Finding, ...]
     artifacts: tuple[Artifact, ...]
+    reused: frozenset[str] = frozenset()
+    """Alvos cuja imagem veio do cache (mesmo hash de conteúdo já publicado)."""
 
 
 def _judge(
@@ -121,29 +126,62 @@ async def _waves(
 
 async def _images(
     runner: ContainerRunner, root: Path, targets: Sequence[Target], opts: ExecOptions
-) -> list[Artifact]:
+) -> tuple[list[Artifact], frozenset[str]]:
+    """Publica a imagem de cada alvo com Dockerfile; reaproveita a do mesmo hash de conteúdo."""
     if not (opts.publish and opts.registry and opts.token):
-        return []
+        return [], frozenset()
     artifacts: list[Artifact] = []
+    reused: set[str] = set()
     for target in targets:
-        dockerfile = target.dockerfile
-        if not (root / dockerfile).is_file():
+        if not (root / target.dockerfile).is_file():
             continue
-        address = f"{image_name(opts.registry, opts.product, target)}:sha-{opts.head_sha[:12]}"
-        ref = await runner.publish_image(dockerfile, address, opts.username, opts.token)
-        name, digest = ref.split("@", 1)
-        image = name.rsplit(":", 1)[0]
-        extra = await _build_tag(runner, opts, target.id, f"{image}@{digest}")
+        image = image_name(opts.registry, opts.product, target)
+        digest, cached = await _image_digest(runner, target, image, opts)
+        if cached:
+            reused.add(target.id)
+        ref = f"{image}@{digest}"
+        sha_tag = f"sha-{opts.head_sha[:12]}"
+        tags = await _tags(runner, opts, ref, [sha_tag]) + await _build_tag(
+            runner, opts, target.id, ref
+        )
         artifacts.append(
             Artifact(
                 target=target.id,
                 image=image,
                 digest=digest,
-                tags=(f"sha-{opts.head_sha[:12]}", *extra),
+                tags=tags,
                 version=opts.versions.get(target.id),
             )
         )
-    return artifacts
+    return artifacts, frozenset(reused)
+
+
+async def _image_digest(
+    runner: ContainerRunner, target: Target, image: str, opts: ExecOptions
+) -> tuple[str, bool]:
+    """Digest da imagem do hash de conteúdo, se já publicada; senão, build e push."""
+    auth = (opts.username, opts.token or "")
+    content = opts.hashes.get(target.id)
+    address = f"{image}:{cache_tag(content)}" if content else f"{image}:sha-{opts.head_sha[:12]}"
+    if content:
+        found = await runner.crane(["digest", address], address, auth)
+        digest = found.log.strip().splitlines()[-1] if found.ok and found.log.strip() else ""
+        if digest.startswith("sha256:"):
+            return digest, True
+    ref = await runner.publish_image(target.dockerfile, address, auth[0], auth[1])
+    return ref.split("@", 1)[1], False
+
+
+async def _tags(
+    runner: ContainerRunner, opts: ExecOptions, ref: str, tags: Sequence[str]
+) -> tuple[str, ...]:
+    """Etiquetas extras no mesmo digest; as que falham ficam de fora."""
+    auth = (opts.username, opts.token or "")
+    done: list[str] = []
+    for tag in tags:
+        if (await runner.crane(["tag", ref, tag], ref, auth)).ok:
+            done.append(tag)
+    return tuple(done)
 
 
 async def _build_tag(
@@ -174,12 +212,14 @@ async def _run(
             f is not None and f.severity is Severity.BLOCK for _, f in judged
         )
         flat = [t for wave in waves for t in wave]
-        artifacts = [] if failed else await _images(runner, root, flat, opts)
+        artifacts, reused = (
+            ([], frozenset[str]()) if failed else await _images(runner, root, flat, opts)
+        )
         job = opts.signature_job(enforcement.get(Gate.SIGNATURE, Enforcement.OFF), artifacts)
         artifacts, signed = await run_signature(runner, job)
         judged += signed
     findings = (*config, *(f for _, f in judged if f is not None))
-    return ExecOutcome(tuple(g for g, _ in judged), findings, tuple(artifacts))
+    return ExecOutcome(tuple(g for g, _ in judged), findings, tuple(artifacts), reused)
 
 
 def execute_plan(

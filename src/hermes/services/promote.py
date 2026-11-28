@@ -23,7 +23,7 @@ from hermes.domain.promotion import (
     promoted_environment,
     promotion_branch,
 )
-from hermes.domain.release import RELEASES_DIR, parse_acceptance_path
+from hermes.domain.release import RELEASES_DIR, differing_digests, parse_acceptance_path
 from hermes.domain.rollback import is_rollback_commit
 from hermes.services.candidate import (
     ReleaseContext,
@@ -199,7 +199,11 @@ def _from_overlays(
     # Merge de promoção nunca é "build novo", mesmo que algo tenha sido construído.
     if current is None and data.report is not None and data.report.artifacts:
         report = data.report
-        digests = {a.target: (a.image, a.digest) for a in report.artifacts}
+        first = first_environment(envs)
+        built = {a.target: (a.image, a.digest) for a in report.artifacts}
+        digests = differing_digests(built, digests_in(tree, first.name))
+        if not digests:
+            return [f"imagens iguais às de {first.name} (cache de conteúdo): nada a promover"]
         origins = {
             a.target: Origin(
                 a.target,
@@ -211,8 +215,9 @@ def _from_overlays(
                 version=a.version,
             )
             for a in report.artifacts
+            if a.target in digests
         }
-        move = _Move(first_environment(envs), digests, "build novo", origins)
+        move = _Move(first, digests, "build novo", origins)
         return _open(prs, tree, move, data)
     if current is None:
         return ["nada a promover neste commit"]

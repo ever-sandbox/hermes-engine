@@ -70,6 +70,15 @@ class GitRepo:
         out = self._run("log", f"-{limit}", "--format=%H", rev, "--", path)
         return tuple(line for line in out.splitlines() if line)
 
+    def tree_entries(self, rev: str, paths: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
+        """(caminho, blob) dos arquivos versionados em ``paths`` na revisão."""
+        out = self._run("ls-tree", "-r", rev, "--", *paths)
+        entries: list[tuple[str, str]] = []
+        for line in out.splitlines():
+            meta, _, path = line.partition("\t")
+            entries.append((path, meta.split()[2]))
+        return tuple(entries)
+
     def tags(self) -> tuple[str, ...]:
         """Tags do repositório (o checkout precisa de ``fetch-depth: 0``)."""
         return tuple(line for line in self._run("tag", "--list").splitlines() if line)

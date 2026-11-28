@@ -8,7 +8,7 @@
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree
@@ -79,6 +79,7 @@ def open_candidate(
         title=f"hermes: candidata {number} para {target.name} ({sha[:7]})",
         body=body,
         supersede=f"hermes/candidata-{target.name}-",
+        superseded_note=f"Candidata substituída pela candidata {number}",
     )
     return open_hermes_pr(prs, pr)
 
@@ -108,7 +109,8 @@ def promote_candidate(
     if not accepted:
         return [f"candidata {number} entrou sem aceite válido: produção não aberta (ACE001)"]
     acceptance = Acceptance(number, manifest_hash(text), pr_number, tuple(accepted))
-    origins = origins_in(tree, candidate.source, candidate.digests)
+    found = origins_in(tree, candidate.source, candidate.digests)
+    origins = {t: replace(o, candidate=number) for t, o in found.items()}
     files = overlay_files(tree, target.name, candidate.digests, origins)
     files[acceptance_path(number)] = dump_yaml(acceptance.to_doc())
     sha = ctx.head_sha
@@ -124,9 +126,9 @@ def promote_candidate(
         from_sha=sha,
         base=ctx.base_branch,
         files=files,
-        title=f"hermes: promover {target.name} ({sha[:7]})",
+        title=f"hermes: promover {target.name} com a candidata {number} ({sha[:7]})",
         body=body,
         supersede=f"hermes/promover-{target.name}-",
-        commit_message=f"chore(hermes): promover {target.name}",
+        commit_message=f"chore(hermes): promover {target.name} com a candidata {number}",
     )
     return open_hermes_pr(prs, pr)

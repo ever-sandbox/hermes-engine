@@ -82,7 +82,9 @@ class FakePRs:
         self.calls.append(f"pr {title}")
         return 9, "node", "https://example/pr/9"
 
-    def close_open_with_prefix(self, prefix: str, keep: int, comment: str) -> list[int]:
+    def close_open_with_prefix(
+        self, prefix: str, keep: int, comment: str, label: Any = None
+    ) -> list[int]:
         return [3]
 
     def enable_auto_merge(self, node_id: str) -> None:
@@ -143,10 +145,8 @@ def test_merged_dev_promotion_opens_homolog_with_same_digest(tmp_path: Path) -> 
 def test_untrusted_or_paused_does_nothing(tmp_path: Path) -> None:
     untrusted = EventFacts("pull_request", "a" * 40, "b" * 40, 1)
     prs = FakePRs()
-    assert (
-        "não confiável"
-        in promote(prs, Worktree(tmp_path), PromoteInput(CONFIG, untrusted, None, [], "main"))[0]
-    )  # type: ignore[arg-type]
+    lines = promote(prs, Worktree(tmp_path), PromoteInput(CONFIG, untrusted, None, [], "main"))  # type: ignore[arg-type]
+    assert "não confiável" in lines[0]
     assert prs.calls == []
 
 

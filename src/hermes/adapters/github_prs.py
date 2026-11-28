@@ -51,8 +51,10 @@ class PullRequests:
         )
         return int(pr["number"]), str(pr["node_id"]), str(pr["html_url"])
 
-    def close_open_with_prefix(self, prefix: str, keep: int, comment: str) -> list[int]:
-        """Fecha PRs abertos cuja branch começa com ``prefix`` (exceto ``keep``)."""
+    def close_open_with_prefix(
+        self, prefix: str, keep: int, comment: str, label: str | None = None
+    ) -> list[int]:
+        """Fecha PRs abertos cuja branch começa com ``prefix`` (exceto ``keep``), com a etiqueta."""
         closed: list[int] = []
         for pr in self.gh.get(f"/repos/{self.repo}/pulls?state=open&per_page=100") or []:
             number = int(pr["number"])
@@ -60,6 +62,10 @@ class PullRequests:
                 self.gh.call(
                     "POST", f"/repos/{self.repo}/issues/{number}/comments", {"body": comment}
                 )
+                if label:
+                    self.gh.call(
+                        "POST", f"/repos/{self.repo}/issues/{number}/labels", {"labels": [label]}
+                    )
                 self.gh.call("PATCH", f"/repos/{self.repo}/pulls/{number}", {"state": "closed"})
                 closed.append(number)
         return closed

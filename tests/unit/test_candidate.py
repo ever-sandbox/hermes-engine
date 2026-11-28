@@ -1,0 +1,74 @@
+from pathlib import Path
+from typing import Any
+
+from hermes.adapters.worktree import Worktree
+from hermes.adapters.yaml_loader import dump_yaml, load_yaml
+from hermes.domain.promotion import EnvSpec, Origin, origin_path, overlay_path
+from hermes.domain.release import Candidate, candidate_path
+from hermes.services.candidate import ReleaseContext, open_candidate, promote_candidate
+from hermes.services.overlays import SUPERSEDED_LABEL
+
+D1, D2 = "sha256:" + "1" * 64, "sha256:" + "2" * 64
+HOMOLOG = EnvSpec("homolog", "dev", False, False, ())
+PROD = EnvSpec("prod", "homolog", False, True, ("ana",))
+CTX = ReleaseContext("a" * 40, "main")
+
+
+class FakePRs:
+    def __init__(self) -> None:
+        self.files: dict[str, str] = {}
+        self.titles: list[str] = []
+        self.closed: list[tuple[str, str | None]] = []
+
+    def open_branch_with_files(self, branch: str, sha: str, files: Any, message: str) -> None:
+        self.files = dict(files)
+
+    def create(self, branch: str, base: str, title: str, body: str) -> tuple[int, str, str]:
+        self.titles.append(title)
+        return 12, "node", "https://example/pr/12"
+
+    def close_open_with_prefix(
+        self, prefix: str, keep: int, comment: str, label: str | None = None
+    ) -> list[int]:
+        self.closed.append((comment, label))
+        return [7]
+
+    def pr_for_commit(self, sha: str) -> int:
+        return 11
+
+    def author_and_reviews(self, number: int) -> tuple[str, list[tuple[str, str]]]:
+        return "bot", [("ana", "APPROVED")]
+
+    def is_team_member(self, org: str, team: str, user: str) -> bool:
+        return False
+
+
+def _overlay(root: Path, env: str, digest: str) -> None:
+    path = root / overlay_path("apps-api", env)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"images:\n- name: ghcr.io/acme/x\n  digest: {digest}\n")
+
+
+def test_new_candidate_marks_the_previous_one_as_superseded(tmp_path: Path) -> None:
+    _overlay(tmp_path, "homolog", D2)
+    _overlay(tmp_path, "prod", D1)
+    prs = FakePRs()
+    lines = open_candidate(prs, Worktree(tmp_path), CTX, HOMOLOG, PROD)  # type: ignore[arg-type]
+    assert prs.closed == [("Candidata substituída pela candidata 1 por #12.", SUPERSEDED_LABEL)]
+    assert lines[1] == "PR #7 fechado (substituído)"
+
+
+def test_production_origin_records_the_candidate(tmp_path: Path) -> None:
+    _overlay(tmp_path, "homolog", D2)
+    _overlay(tmp_path, "prod", D1)
+    origin = Origin("apps-api", "ghcr.io/acme/x", D2, "c" * 40, "https://ci/run/1", True)
+    (tmp_path / origin_path("apps-api", "homolog")).write_text(dump_yaml(origin.to_doc()))
+    manifest = Candidate(3, "homolog", "prod", "a" * 40, {"apps-api": ("ghcr.io/acme/x", D2)})
+    (tmp_path / candidate_path(3)).parent.mkdir(parents=True)
+    (tmp_path / candidate_path(3)).write_text(dump_yaml(manifest.to_doc()))
+    prs = FakePRs()
+    promote_candidate(prs, Worktree(tmp_path), CTX, [HOMOLOG, PROD], 3)  # type: ignore[arg-type]
+    assert prs.titles == ["hermes: promover prod com a candidata 3 (aaaaaaa)"]
+    written = Origin.from_doc(load_yaml(prs.files[origin_path("apps-api", "prod")], "origem"))
+    assert written.candidate == 3
+    assert "candidata" not in origin.to_doc()

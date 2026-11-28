@@ -62,6 +62,8 @@ class Origin:
     commit: str
     run_url: str | None = None
     signed: bool = False
+    candidate: int | None = None
+    """Candidata aceita que trouxe o digest para o ambiente (só em produção)."""
 
     def to_doc(self) -> dict[str, Any]:
         """Documento do ``hermes-origem.yaml``."""
@@ -72,6 +74,7 @@ class Origin:
             "commit": self.commit,
             "execucao": self.run_url,
             "assinada": self.signed,
+            **({"candidata": self.candidate} if self.candidate is not None else {}),
         }
 
     @classmethod
@@ -84,6 +87,7 @@ class Origin:
             commit=str(doc["commit"]),
             run_url=str(doc["execucao"]) if doc.get("execucao") else None,
             signed=bool(doc.get("assinada", False)),
+            candidate=int(doc["candidata"]) if doc.get("candidata") is not None else None,
         )
 
 

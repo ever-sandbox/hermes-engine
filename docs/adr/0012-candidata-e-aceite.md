@@ -10,13 +10,17 @@ congelava a candidata e exigia aceite antes da produção.
   `infra/releases/candidata-<N>.yaml`:
   - contém só os digests que diferem de prod;
   - a numeração é sequencial;
-  - uma candidata nova substitui a anterior ainda aberta.
+  - uma candidata nova substitui a anterior ainda aberta. O Hermes fecha a anterior com o
+    comentário "Candidata substituída pela candidata N por #PR." e a etiqueta
+    `hermes:substituido`. Candidata fechada sem essa etiqueta foi reprovada.
 - **Aceite (UAT).** ACE001 bloqueia o PR da candidata até haver APPROVED de quem pode aceitar:
   `aceite` do ambiente de produção ou, se vazio, `aprovadores`; o autor não conta. Fechar o
   PR é reprovar.
 - **Produção.** O merge da candidata abre o PR de prod com:
   - os overlays nos digests do manifesto;
-  - o registro `infra/releases/aceite-candidata-<N>.yaml` (hash do manifesto, PR e quem aceitou).
+  - o registro `infra/releases/aceite-candidata-<N>.yaml` (hash do manifesto, PR e quem aceitou);
+  - o `hermes-origem.yaml` de cada alvo com o campo `candidata: <N>`;
+  - o título "hermes: promover <prod> com a candidata <N> (<sha7>)".
 
   PRD001 continua exigindo a aprovação de produção.
 - **Anti-bypass:**

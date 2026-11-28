@@ -41,10 +41,15 @@ def _image_of(repo: GitRepo, rev: str, path: str) -> tuple[str, str] | None:
     return (str(images[0]["name"]), str(images[0]["digest"])) if images else None
 
 
-def rollback_files(repo: GitRepo, head: str, env: str, targets: Sequence[str]) -> dict[str, str]:
-    """Overlays do ambiente com o digest anterior (e a origem daquela época, se houver).
+Files = dict[str, str | None]
+"""Caminho -> conteúdo; ``None`` remove o arquivo."""
+
+
+def rollback_files(repo: GitRepo, head: str, env: str, targets: Sequence[str]) -> Files:
+    """Overlays do ambiente com o digest anterior e a origem daquela época. Sem origem
+    daquela época, a atual (que descreve o digest que sai) é removida.
     Target sem histórico anterior fica de fora."""
-    files: dict[str, str] = {}
+    files: Files = {}
     for target in targets:
         path = overlay_path(target, env)
         current = _image_of(repo, head, path)
@@ -57,20 +62,24 @@ def rollback_files(repo: GitRepo, head: str, env: str, targets: Sequence[str]) -
             continue
         doc = load_yaml(repo.read_file(head, path) or "", path)
         files[path] = dump_yaml(with_image_digest(doc, current[0], previous))
-        files.update(_origin_at(repo, shas, history, previous, origin_path(target, env)))
+        origin = origin_path(target, env)
+        restored = _origin_at(repo, shas, history, previous, origin)
+        files[origin] = restored
+        if restored is None and repo.read_file(head, origin) is None:
+            del files[origin]
     return files
 
 
 def _origin_at(
     repo: GitRepo, shas: Sequence[str], history: Sequence[str], digest: str, path: str
-) -> dict[str, str]:
+) -> str | None:
     """Arquivo de origem do commit em que o overlay apontava para ``digest``."""
     for sha, seen in zip(shas, history, strict=True):
         text = repo.read_file(sha, path) if seen == digest else None
         doc = load_yaml(text or "", path) if text else None
         if doc and doc.get("digest") == digest:
-            return {path: text or ""}
-    return {}
+            return text
+    return None
 
 
 def was_rolled_back(repo: GitRepo, head: str, env: str) -> bool:
@@ -103,7 +112,10 @@ def open_rollback(prs: PullRequests, repo: GitRepo, req: RollbackRequest) -> lis
     branch = f"hermes/rollback-{env.name}-{head[:7]}"
     title = f"{ROLLBACK_PREFIX} {env.name} ({head[:7]})"
     prs.open_branch_with_files(branch, head, files, title)
-    rows = "\n".join(f"- `{p}`" for p in sorted(files))
+    rows = "\n".join(
+        f"- `{p}`" + (" (removido: descrevia o digest que sai)" if files[p] is None else "")
+        for p in sorted(files)
+    )
     body = (
         f"Rollback de **{env.name}** para o digest anterior.\n\nMotivo: {req.reason}\n\n"
         f"{rows}\n\nDepois do merge, a cadeia de promoção para até o próximo build.\n\n"

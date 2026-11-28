@@ -145,6 +145,27 @@ def test_rollback_files_restore_previous_digest(tmp_path: Path) -> None:
     assert "commit: aaa" in files[origin]
 
 
+def test_rollback_removes_origin_of_the_leaving_digest(tmp_path: Path) -> None:
+    """Estado anterior sem origem (engine antigo): a origem atual sai junto com o digest."""
+    from hermes.adapters.git import GitRepo  # noqa: PLC0415
+    from hermes.services.rollback import rollback_files  # noqa: PLC0415
+
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "config", "user.email", "dev@example.com")
+    git(tmp_path, "config", "user.name", "dev")
+    path = "infra/kubernetes/kustomize/loja-api/overlays/prod/kustomization.yaml"
+    old, new = "sha256:" + "1" * 64, "sha256:" + "2" * 64
+    origin = path.replace("kustomization.yaml", "hermes-origem.yaml")
+    write(tmp_path, path, f"images:\n- name: img\n  digest: {old}\n")
+    commit(tmp_path, "v1")
+    write(tmp_path, path, f"images:\n- name: img\n  digest: {new}\n")
+    write(tmp_path, origin, f"alvo: loja-api\nimagem: img\ndigest: {new}\ncommit: bbb\n")
+    head = commit(tmp_path, "v2")
+    files = rollback_files(GitRepo(tmp_path), head, "prod", ["loja-api"])
+    assert old in (files[path] or "")
+    assert files[origin] is None
+
+
 def test_was_rolled_back_from_overlay_history(tmp_path: Path) -> None:
     from hermes.adapters.git import GitRepo  # noqa: PLC0415
     from hermes.services.rollback import was_rolled_back  # noqa: PLC0415

@@ -27,7 +27,11 @@ from hermes.domain.promotion import (
 from hermes.domain.rollback import is_rollback_commit
 from hermes.services.smoke import SmokeResult
 
-__all__ = ["PromoteHooks", "PromoteInput", "env_specs", "promote"]
+__all__ = ["PromoteHooks", "PromoteInput", "SmokeUnavailableError", "env_specs", "promote"]
+
+
+class SmokeUnavailableError(RuntimeError):
+    """Smoke não pôde rodar (infraestrutura): nem rollback nem próxima promoção."""
 
 
 @dataclass(frozen=True)
@@ -134,6 +138,8 @@ def _after_promotion(
     if current.smoke and hooks is not None:
         results = hooks.smoke(current.name, digests)
         lines += [f"smoke {r.target}@{current.name}: {r.detail}" for r in results]
+        if any(r.infra for r in results):
+            raise SmokeUnavailableError("\n".join(lines))
         failed = [r.target for r in results if not r.ok]
         if failed:
             reason = f"smoke falhou em {current.name}: {', '.join(failed)}"

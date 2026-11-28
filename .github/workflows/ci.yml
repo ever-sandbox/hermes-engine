@@ -38,6 +38,7 @@ jobs:
       - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes promote --report hermes-report.json
         env:
           HERMES_TOKEN: ${{ secrets.hermes-token }}
+          GITHUB_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

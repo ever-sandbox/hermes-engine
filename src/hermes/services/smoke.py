@@ -18,9 +18,12 @@ class SmokeResult:
     target: str
     ok: bool
     detail: str
+    infra: bool = False
 
 
 def _judge(target: str, check: SmokeCheck, result: RunResult) -> SmokeResult:
+    if result.infra:
+        return SmokeResult(target, False, f"smoke indisponível: {result.log[:200]}", infra=True)
     if not result.ok:
         return SmokeResult(target, False, f"health falhou (exit {result.exit_code})")
     if check.contem and check.contem not in result.log:
@@ -29,7 +32,11 @@ def _judge(target: str, check: SmokeCheck, result: RunResult) -> SmokeResult:
 
 
 async def _run(
-    root: Path, env: str, digests: Mapping[str, tuple[str, str]], checks: Mapping[str, SmokeCheck]
+    root: Path,
+    env: str,
+    digests: Mapping[str, tuple[str, str]],
+    checks: Mapping[str, SmokeCheck],
+    auth: tuple[str, str] | None,
 ) -> list[SmokeResult]:
     selected = sorted(t for t in digests if t in checks)
     async with session(root) as runner:
@@ -40,6 +47,7 @@ async def _run(
                     checks[t].porta,
                     checks[t].caminho,
                     checks[t].urls.get(env),
+                    auth,
                 )
                 for t in selected
             )
@@ -48,9 +56,16 @@ async def _run(
 
 
 def run_smoke(
-    root: Path, env: str, digests: Mapping[str, tuple[str, str]], checks: Mapping[str, SmokeCheck]
+    root: Path,
+    env: str,
+    digests: Mapping[str, tuple[str, str]],
+    checks: Mapping[str, SmokeCheck],
+    auth: tuple[str, str] | None = None,
 ) -> list[SmokeResult]:
-    """Smoke dos targets promovidos que têm configuração de smoke (os demais são pulados)."""
+    """Smoke dos targets promovidos que têm configuração de smoke (os demais são pulados).
+
+    ``auth`` = (usuário, token) do registry, para imagens privadas.
+    """
     if not any(t in checks for t in digests):
         return []
-    return asyncio.run(_run(root, env, digests, checks))
+    return asyncio.run(_run(root, env, digests, checks, auth))

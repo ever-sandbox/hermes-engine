@@ -27,7 +27,13 @@ from hermes.services.approvals import production_findings
 from hermes.services.ci_run import CiContext, run_ci
 from hermes.services.execute import ExecOptions
 from hermes.services.org_setup import apply_steps, plan_setup
-from hermes.services.promote import PromoteHooks, PromoteInput, env_specs, promote
+from hermes.services.promote import (
+    PromoteHooks,
+    PromoteInput,
+    SmokeUnavailableError,
+    env_specs,
+    promote,
+)
 from hermes.services.report_markdown import report_markdown
 from hermes.services.rollback import RollbackRequest, open_rollback
 from hermes.services.smoke import run_smoke
@@ -146,6 +152,11 @@ def _automation(args: argparse.Namespace) -> tuple[PullRequests, HermesRepoConfi
     return prs, config, os.environ.get("GITHUB_REF_NAME", "main")
 
 
+def _registry_auth() -> tuple[str, str] | None:
+    token = os.environ.get("GITHUB_TOKEN")
+    return (os.environ.get("GITHUB_ACTOR", "hermes"), token) if token else None
+
+
 def _promote(args: argparse.Namespace) -> int:
     auto = _automation(args)
     if auto is None:
@@ -158,7 +169,9 @@ def _promote(args: argparse.Namespace) -> int:
         else None
     )
     hooks = PromoteHooks(
-        smoke=lambda env, digests: run_smoke(args.repo, env, digests, config.alvos.smoke),
+        smoke=lambda env, digests: run_smoke(
+            args.repo, env, digests, config.alvos.smoke, _registry_auth()
+        ),
         rollback=lambda env, targets, reason: open_rollback(
             prs, repo, RollbackRequest(env, targets, reason, facts.head_sha, base)
         ),
@@ -166,7 +179,12 @@ def _promote(args: argparse.Namespace) -> int:
     data = PromoteInput(
         config, facts, report, _changed(args, facts), base, repo.subject(facts.head_sha)
     )
-    sys.stdout.write("\n".join(promote(prs, Worktree(args.repo), data, hooks)) + "\n")
+    try:
+        lines = promote(prs, Worktree(args.repo), data, hooks)
+    except SmokeUnavailableError as exc:
+        sys.stderr.write(f"✗ infraestrutura: smoke não pôde rodar; nada promovido.\n{exc}\n")
+        return ExitCode.INFRASTRUCTURE_ERROR
+    sys.stdout.write("\n".join(lines) + "\n")
     return ExitCode.PASS
 
 

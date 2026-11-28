@@ -1,0 +1,32 @@
+# TechDocs do hermes-engine (Backstage). Os documentos ficam onde sempre estiveram em docs/.
+site_name: hermes-engine
+site_description: Motor de CI/CD do Hermes (contratos, gates e ciclo de entrega).
+docs_dir: docs
+
+nav:
+  - Início: index.md
+  - Arquitetura: arquitetura.md
+  - Roadmap: roadmap.md
+  - Referência:
+      - CLI: referencia/cli.md
+      - Regras: referencia/regras.md
+  - ADRs:
+      - Índice: adr/README.md
+      - 0001 Orquestrador fino: adr/0001-orquestrador-fino.md
+      - 0002 Contratos únicos: adr/0002-contratos-unicos.md
+      - 0003 Governança da base: adr/0003-governanca-da-base.md
+      - 0004 Só endurece: adr/0004-so-endurece.md
+      - 0005 Sem org fixa: adr/0005-sem-org-fixa.md
+      - 0006 Status Hermes CI: adr/0006-status-hermes-ci.md
+      - 0007 Promoção por PR: adr/0007-promocao-por-pr.md
+      - 0008 Modo desenvolvimento: adr/0008-modo-desenvolvimento.md
+      - 0009 IDs do padrão de monorepo: adr/0009-ids-do-padrao-de-monorepo.md
+      - 0010 Smoke e rollback: adr/0010-smoke-e-rollback.md
+      - 0011 Assinatura de imagens: adr/0011-assinatura-de-imagens.md
+      - 0012 Candidata e aceite: adr/0012-candidata-e-aceite.md
+      - 0013 SemVer por target: adr/0013-semver-por-target.md
+      - 0014 Cache por conteúdo: adr/0014-cache-por-conteudo.md
+      - 0015 Imagem com o ID do target: adr/0015-imagem-com-id-do-target.md
+
+plugins:
+  - techdocs-core

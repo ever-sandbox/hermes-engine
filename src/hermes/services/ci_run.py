@@ -23,6 +23,7 @@ from hermes.contracts.report import (
     RunInfo,
     SbomInfo,
     SecurityInfo,
+    VersionInfo,
 )
 from hermes.domain.ci_event import EventFacts
 from hermes.domain.config_check import (
@@ -40,6 +41,7 @@ from hermes.services.execute import EXECUTED_GATES, ExecOptions, execute_plan
 from hermes.services.planning import PlanPolicy, make_plan
 from hermes.services.signature import promoted_refs
 from hermes.services.validation import validate_worktree
+from hermes.services.versioning import target_versions
 
 __all__ = ["SBOM_ARTIFACT", "CiContext", "run_ci"]
 
@@ -96,6 +98,14 @@ def _waves(tree: Worktree, plan: Plan) -> list[list[Target]]:
     return [[by_id[i] for i in wave if i in by_id] for wave in plan.waves]
 
 
+def _versions(repo: GitRepo, tree: Worktree, plan: Plan, head: str) -> tuple[VersionInfo, ...]:
+    """SemVer dos targets selecionados no plano."""
+    every = discover_targets(tree.list_files())
+    selected = {t.id for t in plan.targets if t.selected}
+    chosen = [t for t in every if t.id in selected]
+    return target_versions(repo, head, chosen, [t.id for t in every])
+
+
 def _missing_bases(tree: Worktree, plan: Plan, files: Sequence[str]) -> list[Finding]:
     """CFG012 dos targets do plano que publicam imagem sem base do Kustomize."""
     present = set(files)
@@ -134,7 +144,10 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
     overlays = overlays_to_validate(files if changed is None else changed, files)
     findings += overlay_image_findings(tree, overlays)
     findings += _missing_bases(tree, outcome.plan, files)
+    versions = _versions(repo, tree, outcome.plan, facts.head_sha)
     opts = _with_overlays(tree, ctx, changed, overlays)
+    if opts is not None:
+        opts = replace(opts, versions={v.target: v.version for v in versions})
     if opts is not None:
         result = execute_plan(tree.root, _waves(tree, outcome.plan), enforcement, opts)
         executed, artifacts = result.gates, result.artifacts
@@ -173,6 +186,7 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
         artifacts=artifacts,
         security=SecurityInfo(level=outcome.security.level, mode=outcome.security.mode),
         sbom=_sbom(executed),
+        versions=versions,
     )
 
 

@@ -70,6 +70,16 @@ class GitRepo:
         out = self._run("log", f"-{limit}", "--format=%H", rev, "--", path)
         return tuple(line for line in out.splitlines() if line)
 
+    def tags(self) -> tuple[str, ...]:
+        """Tags do repositório (o checkout precisa de ``fetch-depth: 0``)."""
+        return tuple(line for line in self._run("tag", "--list").splitlines() if line)
+
+    def messages(self, since: str | None, head: str, paths: tuple[str, ...]) -> tuple[str, ...]:
+        """Mensagens completas dos commits em ``since..head`` que tocam ``paths``."""
+        rev = f"{since}..{head}" if since else head
+        out = self._run("log", "--format=%B%x00", rev, "--", *paths)
+        return tuple(m.strip() for m in out.split("\x00") if m.strip())
+
     def subject(self, rev: str) -> str:
         """Primeira linha da mensagem do commit."""
         return self._run("log", "-1", "--format=%s", rev).strip()

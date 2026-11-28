@@ -114,6 +114,18 @@ class Artifact(StrictModel):
     tags: tuple[str, ...] = ()
     signed: bool = False
     """Assinada pelo workflow do engine (cosign keyless) nesta execução."""
+    version: str | None = None
+    """Versão SemVer do target neste build (ADR 0013)."""
+
+
+class VersionInfo(StrictModel):
+    """Versão SemVer calculada para um target do plano (no PR, é a versão prevista)."""
+
+    target: str
+    version: str
+    previous: str | None = None
+    """Última versão liberada (tag ``<alvo>/vX.Y.Z``); ``None`` se nunca houve."""
+    level: Literal["", "patch", "minor", "major"] = ""
 
 
 class SecurityInfo(StrictModel):
@@ -159,3 +171,5 @@ class HermesReport(StrictModel):
     """Preenchido pelo ``hermes promote`` no push que mergeou uma promoção."""
     delivery: tuple[str, ...] = ()
     """Ações do ``hermes promote`` neste commit (PRs, candidata, rollback)."""
+    versions: tuple[VersionInfo, ...] = ()
+    """SemVer dos targets do plano (ADR 0013)."""

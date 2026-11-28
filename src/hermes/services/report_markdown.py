@@ -34,6 +34,13 @@ def report_markdown(report: HermesReport) -> str:
         lines.append(f"- onda {index}: {', '.join(f'`{t}`' for t in wave)}")
     for target in selected:
         lines.append(f"- `{target.id}` ({target.stack}): {'; '.join(target.reasons)}")
+    if report.versions:
+        lines += ["", "### Versões", ""]
+        lines += [
+            f"- `{v.target}`: {v.previous or 'sem versão'} → **{v.version}**"
+            + (f" ({v.level})" if v.level else " (sem mudança versionável)")
+            for v in report.versions
+        ]
     if report.findings:
         lines += ["", "### Achados", ""]
         lines += [

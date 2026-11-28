@@ -29,6 +29,18 @@
         "target": {
           "title": "Target",
           "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version"
         }
       },
       "required": [
@@ -495,6 +507,49 @@
       ],
       "title": "TargetPlan",
       "type": "object"
+    },
+    "VersionInfo": {
+      "additionalProperties": false,
+      "description": "Versão SemVer calculada para um target do plano (no PR, é a versão prevista).",
+      "properties": {
+        "level": {
+          "default": "",
+          "enum": [
+            "",
+            "patch",
+            "minor",
+            "major"
+          ],
+          "title": "Level",
+          "type": "string"
+        },
+        "previous": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target",
+        "version"
+      ],
+      "title": "VersionInfo",
+      "type": "object"
     }
   },
   "$id": "https://hermes.schemas/hermes-report.schema.json",
@@ -582,6 +637,14 @@
     },
     "verdict": {
       "$ref": "#/$defs/CheckStatus"
+    },
+    "versions": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/VersionInfo"
+      },
+      "title": "Versions",
+      "type": "array"
     }
   },
   "required": [

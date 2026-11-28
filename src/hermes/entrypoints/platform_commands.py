@@ -62,6 +62,9 @@ def _exec_options(
         token=os.environ.get("GITHUB_TOKEN"),
         signer=SignerIdentity(engine_repo, slug) if engine_repo else None,
         oidc=_oidc(),
+        run_number=int(os.environ["GITHUB_RUN_NUMBER"])
+        if "GITHUB_RUN_NUMBER" in os.environ
+        else None,
     )
 
 

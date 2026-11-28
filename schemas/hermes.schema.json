@@ -239,6 +239,55 @@
       "title": "SecurityLevel",
       "type": "string"
     },
+    "SmokeCheck": {
+      "additionalProperties": false,
+      "description": "Smoke de um target: health HTTP depois de cada promoção para ambiente com ``smoke``.\n\nSem URL do ambiente, o Hermes sobe a imagem promovida (por digest) num contêiner e chama\n``http://<target>:<porta><caminho>``. Com URL, chama o ambiente real.",
+      "properties": {
+        "caminho": {
+          "default": "/health",
+          "pattern": "^/[A-Za-z0-9._~/?&=%-]*$",
+          "title": "Caminho",
+          "type": "string"
+        },
+        "contem": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Texto esperado na resposta.",
+          "title": "Contem"
+        },
+        "porta": {
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Porta",
+          "type": "integer"
+        },
+        "urls": {
+          "description": "URL base por ambiente.",
+          "patternProperties": {
+            "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$": {
+              "type": "string"
+            }
+          },
+          "propertyNames": {
+            "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api)."
+          },
+          "title": "Urls",
+          "type": "object"
+        }
+      },
+      "required": [
+        "porta"
+      ],
+      "title": "SmokeCheck",
+      "type": "object"
+    },
     "TargetOverride": {
       "additionalProperties": false,
       "description": "Ajuste explícito de um alvo descoberto automaticamente.",
@@ -270,7 +319,7 @@
     },
     "Targets": {
       "additionalProperties": false,
-      "description": "Alvos: descobertos por stack; aqui só entram ajustes.",
+      "description": "Alvos: descobertos por stack; aqui só entram ajustes e smoke.",
       "properties": {
         "overrides": {
           "default": [],
@@ -279,6 +328,19 @@
           },
           "title": "Overrides",
           "type": "array"
+        },
+        "smoke": {
+          "description": "Smoke por ID de target.",
+          "patternProperties": {
+            "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$": {
+              "$ref": "#/$defs/SmokeCheck"
+            }
+          },
+          "propertyNames": {
+            "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api)."
+          },
+          "title": "Smoke",
+          "type": "object"
         }
       },
       "title": "Targets",
@@ -293,7 +355,8 @@
     "alvos": {
       "$ref": "#/$defs/Targets",
       "default": {
-        "overrides": []
+        "overrides": [],
+        "smoke": {}
       }
     },
     "ciclo": {

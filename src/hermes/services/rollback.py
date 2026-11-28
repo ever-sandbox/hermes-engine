@@ -1,0 +1,74 @@
+"""Rollback por PR: devolve o overlay do ambiente ao digest anterior do seu histórico."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from hermes.adapters.git import GitRepo
+from hermes.adapters.github_prs import PullRequests
+from hermes.adapters.yaml_loader import dump_yaml, load_yaml
+from hermes.domain.promotion import EnvSpec, overlay_path, parse_overlay_path, with_image_digest
+from hermes.domain.rollback import ROLLBACK_PREFIX, previous_digest
+
+__all__ = ["RollbackRequest", "open_rollback", "rollback_files", "targets_in"]
+
+
+@dataclass(frozen=True)
+class RollbackRequest:
+    """O que voltar: ambiente, targets (vazio = todos do ambiente), motivo e commit base."""
+
+    env: EnvSpec
+    targets: Sequence[str]
+    reason: str
+    head: str
+    base_branch: str
+
+
+def _image_of(repo: GitRepo, rev: str, path: str) -> tuple[str, str] | None:
+    doc = load_yaml(repo.read_file(rev, path) or "", path) or {}
+    images = [i for i in doc.get("images", []) if i.get("digest")]
+    return (str(images[0]["name"]), str(images[0]["digest"])) if images else None
+
+
+def rollback_files(repo: GitRepo, head: str, env: str, targets: Sequence[str]) -> dict[str, str]:
+    """Overlays do ambiente com o digest anterior. Target sem histórico anterior fica de fora."""
+    files: dict[str, str] = {}
+    for target in targets:
+        path = overlay_path(target, env)
+        current = _image_of(repo, head, path)
+        if current is None:
+            continue
+        history = [
+            (_image_of(repo, sha, path) or ("", ""))[1] for sha in repo.file_history(head, path)
+        ]
+        previous = previous_digest(history, current[1])
+        if previous:
+            doc = load_yaml(repo.read_file(head, path) or "", path)
+            files[path] = dump_yaml(with_image_digest(doc, current[0], previous))
+    return files
+
+
+def targets_in(repo: GitRepo, head: str, env: str) -> list[str]:
+    """Targets que têm overlay no ambiente."""
+    found = {parse_overlay_path(p) for p in repo.list_files(head)}
+    return sorted(t for t, e in (x for x in found if x) if e == env)
+
+
+def open_rollback(prs: PullRequests, repo: GitRepo, req: RollbackRequest) -> list[str]:
+    """Abre o PR de rollback. Ambiente automático ganha auto-merge; prod exige aprovação."""
+    env, head = req.env, req.head
+    files = rollback_files(repo, head, env.name, req.targets or targets_in(repo, head, env.name))
+    if not files:
+        return [f"rollback de {env.name}: nenhum digest anterior encontrado no histórico"]
+    branch = f"hermes/rollback-{env.name}-{head[:7]}"
+    prs.open_branch_with_files(branch, head, files, f"chore(hermes): rollback {env.name}")
+    rows = "\n".join(f"- `{p}`" for p in sorted(files))
+    body = (
+        f"Rollback de **{env.name}** para o digest anterior.\n\nMotivo: {req.reason}\n\n"
+        f"{rows}\n\nDepois do merge, a cadeia de promoção para até o próximo build.\n\n"
+        "_Aberto pelo Hermes._"
+    )
+    title = f"{ROLLBACK_PREFIX} {env.name} ({head[:7]})"
+    number, node_id, url = prs.create(branch, req.base_branch, title, body)
+    if env.automatic:
+        prs.enable_auto_merge(node_id)
+    return [f"PR de rollback #{number} aberto: {url}"]

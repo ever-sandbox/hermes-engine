@@ -64,3 +64,12 @@ class GitRepo:
             return self._run("show", f"{rev}:{path}")
         except GitError:
             return None
+
+    def file_history(self, rev: str, path: str, limit: int = 20) -> tuple[str, ...]:
+        """Commits (mais recente primeiro) que alteraram o arquivo até ``rev``."""
+        out = self._run("log", f"-{limit}", "--format=%H", rev, "--", path)
+        return tuple(line for line in out.splitlines() if line)
+
+    def subject(self, rev: str) -> str:
+        """Primeira linha da mensagem do commit."""
+        return self._run("log", "-1", "--format=%s", rev).strip()

@@ -21,6 +21,7 @@ __all__ = [
     "HermesRepoConfig",
     "HotfixPolicy",
     "Security",
+    "SmokeCheck",
     "TargetOverride",
     "Targets",
 ]
@@ -122,10 +123,26 @@ class TargetOverride(StrictModel):
     testes: bool | None = None
 
 
+class SmokeCheck(StrictModel):
+    """Smoke de um target: health HTTP depois de cada promoção para ambiente com ``smoke``.
+
+    Sem URL do ambiente, o Hermes sobe a imagem promovida (por digest) num contêiner e chama
+    ``http://<target>:<porta><caminho>``. Com URL, chama o ambiente real.
+    """
+
+    porta: int = Field(ge=1, le=65535)
+    caminho: str = Field(default="/health", pattern=r"^/[A-Za-z0-9._~/?&=%-]*$")
+    contem: str | None = Field(default=None, description="Texto esperado na resposta.")
+    urls: dict[Slug, str] = Field(default_factory=dict, description="URL base por ambiente.")
+
+
 class Targets(StrictModel):
-    """Alvos: descobertos por stack; aqui só entram ajustes."""
+    """Alvos: descobertos por stack; aqui só entram ajustes e smoke."""
 
     overrides: tuple[TargetOverride, ...] = ()
+    smoke: dict[Slug, SmokeCheck] = Field(
+        default_factory=dict, description="Smoke por ID de target."
+    )
 
 
 class Engine(StrictModel):

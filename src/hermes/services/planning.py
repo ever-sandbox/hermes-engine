@@ -4,7 +4,7 @@ Config, waivers e política vêm da **base** (ADR 0003). O head só fornece o di
 contra a base para detectar afrouxamento.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 from hermes.adapters.git import GitRepo
@@ -18,7 +18,16 @@ from hermes.domain.levels import ResolvedSecurity, resolve_security
 from hermes.domain.plan import build_waves, plan_hash
 from hermes.services.snapshot import Snapshot, security_of, take_snapshot, union_graph
 
-__all__ = ["PlanOutcome", "make_plan"]
+__all__ = ["PlanOutcome", "PlanPolicy", "make_plan"]
+
+
+@dataclass(frozen=True)
+class PlanPolicy:
+    """Pisos da org e se o evento é confiável (push no branch padrão governa por si)."""
+
+    floor: SecurityFloor = field(default_factory=SecurityFloor)
+    waivers: WaiverPolicy = field(default_factory=WaiverPolicy)
+    trusted: bool = False
 
 
 @dataclass(frozen=True)
@@ -30,7 +39,12 @@ class PlanOutcome:
     findings: tuple[Finding, ...]
 
 
-def _governing_config(base: Snapshot, head: Snapshot) -> tuple[HermesRepoConfig, list[Finding]]:
+def _governing_config(
+    base: Snapshot, head: Snapshot, trusted: bool
+) -> tuple[HermesRepoConfig, list[Finding]]:
+    # Push confiável no branch padrão: o commit já foi revisado e mergeado; ele governa.
+    if trusted and head.config is not None:
+        return head.config, []
     if base.config is not None:
         return base.config, []
     if head.config is None:
@@ -70,15 +84,15 @@ def make_plan(
     base_rev: str | None,
     head_rev: str,
     today: date,
-    floor: SecurityFloor | None = None,
-    waiver_policy: WaiverPolicy | None = None,
+    policy: PlanPolicy | None = None,
 ) -> PlanOutcome:
     """Monta o plano determinístico e reúne os achados de governança."""
-    floor, waiver_policy = floor or SecurityFloor(), waiver_policy or WaiverPolicy()
+    policy = policy or PlanPolicy()
+    floor, waiver_policy, trusted = policy.floor, policy.waivers, policy.trusted
     repo.ensure_full_history()
     head = take_snapshot(repo, head_rev)
     base = head if base_rev is None else take_snapshot(repo, base_rev)
-    config, findings = _governing_config(base, head)
+    config, findings = _governing_config(base, head, trusted)
     security = resolve_security(
         floor.nivel_minimo, floor.modo_minimo, config.seguranca.nivel, config.seguranca.modo
     )

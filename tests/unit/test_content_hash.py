@@ -17,5 +17,8 @@ def test_hash_depends_only_on_paths_and_blobs() -> None:
 def test_root_target_ignores_hermes_configuration() -> None:
     assert in_root_target("Program.cs")
     assert not in_root_target("hermes.yml")
+    assert not in_root_target("docs/index.md")
+    assert not in_root_target("mkdocs.yml")
+    assert not in_root_target("catalog-info.yaml")
     assert not in_root_target(".github/workflows/hermes.yml")
     assert not in_root_target("infra/kubernetes/kustomize/root/overlays/dev/kustomization.yaml")

@@ -18,8 +18,17 @@ __all__ = [
 ]
 
 CACHE_TAG_PREFIX = "hash-"
-ROOT_EXCLUDED = ("infra/", ".github/", ".hermes/", "hermes.yml")
-"""O que não é do target na raiz: ambientes, workflows e configuração do Hermes."""
+ROOT_EXCLUDED = (
+    "infra/",
+    ".github/",
+    ".hermes/",
+    "hermes.yml",
+    "docs/",
+    "mkdocs.yml",
+    "catalog-info.yaml",
+)
+"""O que não é do target na raiz: ambientes, workflows, configuração do Hermes e documentação
+(TechDocs e catálogo do Backstage), que não entram na imagem."""
 
 
 def in_root_target(path: str) -> bool:

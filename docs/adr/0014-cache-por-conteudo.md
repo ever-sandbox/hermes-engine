@@ -8,7 +8,8 @@ versão, que não podia ser etiquetada porque `<alvo>/vX.Y.Z` já existia.
 **Decisão.**
 - **Hash de conteúdo.** O plano calcula o hash de conteúdo de cada target: o sha256 dos
   pares (caminho, blob do git) do target e das suas dependências internas. Para o target na
-  raiz, ficam de fora `infra/`, `.github/`, `.hermes/` e `hermes.yml`. O hash vai em
+  raiz, ficam de fora `infra/`, `.github/`, `.hermes/`, `hermes.yml` e a documentação
+  (`docs/`, `mkdocs.yml`, `catalog-info.yaml`), que não entram na imagem. O hash vai em
   `plan.targets[].content_hash`.
 - **Reaproveitamento.** No push da main, se o registry já tem `<imagem>:hash-<40>`, o Hermes usa
   esse digest sem build. Senão, constrói e publica com essa etiqueta. A imagem também recebe

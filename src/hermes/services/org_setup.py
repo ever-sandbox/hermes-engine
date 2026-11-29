@@ -132,10 +132,11 @@ _MERGE_SETTINGS = {
 def _merge_settings(gh: GitHubClient, repo: str, info: dict[str, Any]) -> Step:
     if all(info.get(k) == v for k, v in _MERGE_SETTINGS.items()):
         return Step("ok", f"{repo} merge", "só squash + auto-merge + apagar branch")
+    wrong = sorted(k for k, v in _MERGE_SETTINGS.items() if info.get(k) != v)
     return Step(
         "atualizar",
         f"{repo} merge",
-        "ligar auto-merge (promoções automáticas)",
+        f"ajustar {', '.join(wrong)} (só squash, auto-merge para promoções, apagar branch)",
         partial(gh.call, "PATCH", f"/repos/{repo}", _MERGE_SETTINGS),
     )
 

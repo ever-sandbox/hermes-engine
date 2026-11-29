@@ -28,6 +28,9 @@ nav:
       - 0014 Cache por conteúdo: adr/0014-cache-por-conteudo.md
       - 0015 Imagem com o ID do target: adr/0015-imagem-com-id-do-target.md
       - 0016 Squash, congelamento e docs: adr/0016-squash-congelamento-e-docs.md
+      - 0017 Identidade visual nos PRs: adr/0017-identidade-visual-nos-prs.md
+      - 0018 Fila de merge: adr/0018-fila-de-merge.md
+      - 0019 Promoção sob demanda: adr/0019-promocao-sob-demanda.md
 
 plugins:
   - techdocs-core

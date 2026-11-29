@@ -7,7 +7,7 @@ Estado do engine em relação ao catálogo de pipelines do padrão de monorepo.
 | 1 | pr-validacao | ✅ targets afetados, compliance, secrets, sast, testes por target | `hermes ci` (PR, merge queue) |
 | 2 | pr-preview | ⏳ | — |
 | 3 | build | ✅ imagem por target uma vez, por digest, só em push confiável | `hermes ci --execute` |
-| 4 | entrega-continua | ✅ promoção automática para o 1º ambiente + smoke + rollback automático | `hermes promote` |
+| 4 | entrega-continua | ✅ promoção automática para o 1º ambiente + smoke + rollback automático; promoção sob demanda (`hermes-promover`, ADR 0019) | `hermes promote` |
 | 5 | build-completo-noturno | 🟡 execução completa sem base já suportada; falta o agendamento no caller | evento `schedule` |
 | 6 | candidata | ✅ manifesto imutável dos digests que diferem de prod, numerado (ADR 0012), com a etiqueta `rc.N` no registry (`crane tag`, mesmo digest); falta CHANGELOG | `hermes promote` |
 | 7 | uat | ✅ aceite = APPROVED no PR da candidata por `aceite` (ACE001); prod só com candidata aceita (REL002) | `hermes ci` |

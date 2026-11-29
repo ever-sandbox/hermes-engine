@@ -34,7 +34,12 @@ from hermes.services.overlays import (
     origins_in,
     overlay_files,
 )
-from hermes.services.pr_texts import ImageRow, candidate_body, production_body
+from hermes.services.pr_texts import (
+    ManualRequest,
+    candidate_body,
+    candidate_rows,
+    production_body,
+)
 
 __all__ = ["ReleaseContext", "Tagger", "merged_candidate", "open_candidate", "promote_candidate"]
 
@@ -54,13 +59,16 @@ class ReleaseContext:
     paused: tuple[str, ...] = ()
     """Ambientes congelados (``ciclo.entrega.pausar``)."""
     brand: Brand = DEFAULT_BRAND
+    requested: ManualRequest | None = None
+    """Promoção sob demanda: quem pediu e o motivo (``None`` na cadeia automática)."""
+    targets: tuple[str, ...] = ()
+    """Só estes targets (vazio = todos os que diferem)."""
 
-
-def _rows(candidate: Candidate) -> list[ImageRow]:
-    return [
-        ImageRow(t, image, digest, candidate.versions.get(t))
-        for t, (image, digest) in candidate.digests.items()
-    ]
+    def only_requested(self, digests: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:
+        """Digests restritos aos targets pedidos (todos, se nenhum foi pedido)."""
+        if not self.targets:
+            return digests
+        return {t: d for t, d in digests.items() if t in self.targets}
 
 
 def open_candidate(
@@ -75,7 +83,9 @@ def open_candidate(
 
     Com ``tagger``, grava ``rc.<N>`` nas imagens depois de abrir o PR.
     """
-    changes = differing_digests(digests_in(tree, source.name), digests_in(tree, target.name))
+    changes = ctx.only_requested(
+        differing_digests(digests_in(tree, source.name), digests_in(tree, target.name))
+    )
     if not changes:
         return [f"{source.name} e {target.name} já têm os mesmos digests: nada a liberar"]
     sha, number = ctx.head_sha, next_candidate_number(tree.list_files())
@@ -85,8 +95,7 @@ def open_candidate(
     candidate = Candidate(number, source.name, target.name, sha, changes, versions)
     who = ", ".join(target.acceptance_approvers) or "qualquer revisor"
     acceptance = f"{who}; o autor não conta{dev_hint(ctx.dev_mode)}"
-    route = (source.name, target.name)
-    body = candidate_body(ctx.brand, number, route, sha, _rows(candidate), acceptance)
+    body = candidate_body(ctx.brand, candidate, acceptance, ctx.requested)
     pr = HermesPr(
         branch=candidate_branch(target.name, sha),
         from_sha=sha,
@@ -97,6 +106,7 @@ def open_candidate(
         supersede=f"hermes/candidata-{target.name}-",
         superseded_note=f"Candidata substituída pela candidata {number}",
         brand=ctx.brand,
+        reuse_branch=ctx.requested is not None,
     )
     lines = open_hermes_pr(prs, pr)
     return lines + (tagger(candidate) if tagger is not None else [])
@@ -135,7 +145,7 @@ def promote_candidate(
     files = overlay_files(tree, target.name, candidate.digests, origins)
     files[acceptance_path(number)] = dump_yaml(acceptance.to_doc())
     sha = ctx.head_sha
-    rows = _rows(candidate)
+    rows = candidate_rows(candidate)
     body = production_body(ctx.brand, number, target.name, accepted, pr_number, rows)
     pr = HermesPr(
         branch=promotion_branch(target.name, sha),

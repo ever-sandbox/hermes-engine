@@ -1,0 +1,55 @@
+"""PR de promoção comum (ambiente não produtivo): ``hermes: promover <env> (<sha7>)``.
+
+Usado pela cadeia automática (``services/promote``) e pela promoção sob demanda
+(``services/on_demand``), para que as duas abram exatamente o mesmo PR.
+"""
+
+from dataclasses import dataclass, field
+
+from hermes.adapters.github_prs import PullRequests
+from hermes.adapters.worktree import Worktree
+from hermes.domain.promotion import EnvSpec, Origin, promotion_branch
+from hermes.services.candidate import ReleaseContext
+from hermes.services.overlays import HermesPr, open_hermes_pr, overlay_files
+from hermes.services.pr_texts import ImageRow, promotion_body
+
+__all__ = ["Move", "open_promotion"]
+
+
+@dataclass(frozen=True)
+class Move:
+    """O que levar para ``env``: digests, de onde vieram e a origem de cada um."""
+
+    env: EnvSpec
+    digests: dict[str, tuple[str, str]]  # alvo -> (imagem, digest)
+    origin: str
+    origins: dict[str, Origin] = field(default_factory=dict)
+
+
+def _body(move: Move, ctx: ReleaseContext) -> str:
+    rows = [
+        ImageRow(t, image, digest, o.version if (o := move.origins.get(t)) else None)
+        for t, (image, digest) in move.digests.items()
+    ]
+    return promotion_body(ctx.brand, move.env, move.origin, ctx.head_sha, rows, ctx.requested)
+
+
+def open_promotion(prs: PullRequests, tree: Worktree, ctx: ReleaseContext, move: Move) -> list[str]:
+    """Abre o PR (auto-merge se o ambiente é automático); ambiente congelado é pulado."""
+    sha = ctx.head_sha
+    if move.env.name in ctx.paused:
+        return [f"ambiente {move.env.name} congelado (entrega.pausar): promoção não aberta"]
+    pr = HermesPr(
+        branch=promotion_branch(move.env.name, sha),
+        from_sha=sha,
+        base=ctx.base_branch,
+        files=overlay_files(tree, move.env.name, move.digests, move.origins),
+        title=f"hermes: promover {move.env.name} ({sha[:7]})",
+        body=_body(move, ctx),
+        supersede=f"hermes/promover-{move.env.name}-",
+        automatic=move.env.automatic,
+        commit_message=f"chore(hermes): promover {move.env.name}",
+        brand=ctx.brand,
+        reuse_branch=ctx.requested is not None,
+    )
+    return open_hermes_pr(prs, pr)

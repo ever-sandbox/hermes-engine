@@ -159,9 +159,9 @@ def _status(args: argparse.Namespace) -> int:
 def _comment(args: argparse.Namespace) -> int:
     """Publica (ou atualiza) o relatório como comentário do PR. Nunca reprova o check."""
     facts = event_facts(args)
-    token = os.environ.get("HERMES_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    token = os.environ.get("HERMES_TOKEN")
     if facts.pr_number is None or not token or not args.report.exists():
-        sys.stdout.write("sem PR, token ou relatório: comentário não publicado\n")
+        sys.stdout.write("sem PR, HERMES_TOKEN ou relatório: comentário não publicado\n")
         return ExitCode.PASS
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     org, org_source = org_text(args, slug)

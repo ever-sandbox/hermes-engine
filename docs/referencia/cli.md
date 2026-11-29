@@ -13,6 +13,7 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes promote [--report F]` | Em push confiável: abre o PR de promoção (primeiro ambiente com digests novos, o seguinte após merge de uma promoção, ou a candidata antes da produção). Roda o smoke. Grava `smoke` e `delivery` no relatório. Requer `HERMES_TOKEN` | não |
 | `hermes rollback --ambiente X [--target T] [--motivo M]` | Abre o PR que devolve o ambiente ao digest anterior (histórico do overlay). Requer `HERMES_TOKEN` | não |
 | `hermes status` | Publica o commit status `Hermes CI` a partir de `NEEDS_JSON` (job pulado = falha) | não |
+| `hermes comment [--report hermes-report.json]` | Cria ou atualiza o comentário do Hermes no PR com o relatório (só em `pull_request`; usa `HERMES_TOKEN`; nunca reprova) | não |
 | `hermes setup org ORG --config hermes-org.yml [--apply]` | Aplica arquivo da org, variables, rulesets e Environments. Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
 | `hermes-schemas export\|check\|validate` | Gera, confere e valida os contratos | não |
 

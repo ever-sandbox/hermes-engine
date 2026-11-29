@@ -113,6 +113,16 @@ class PullRequests:
                 closed.append(number)
         return closed
 
+    def upsert_comment(self, number: int, marker: str, body: str) -> None:
+        """Cria ou atualiza o comentário do PR que contém ``marker`` (um só por PR)."""
+        path = f"/repos/{self.repo}/issues/{number}/comments"
+        for comment in self.gh.get(f"{path}?per_page=100") or []:
+            if marker in str(comment.get("body", "")):
+                url = f"/repos/{self.repo}/issues/comments/{comment['id']}"
+                self.gh.call("PATCH", url, {"body": body})
+                return
+        self.gh.call("POST", path, {"body": body})
+
     def enable_auto_merge(self, node_id: str) -> None:
         """Liga o auto-merge (squash): o PR entra quando o ``Hermes CI`` passar."""
         self.gh.call("POST", "/graphql", {"query": _AUTO_MERGE, "variables": {"id": node_id}})

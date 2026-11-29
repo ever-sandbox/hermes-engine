@@ -18,9 +18,11 @@ from hermes.adapters.github_releases import Releases
 from hermes.adapters.worktree import Worktree, write_output
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import HermesReport, SmokeEntry
+from hermes.domain.branding import Brand
 from hermes.domain.findings import ExitCode
 from hermes.domain.targets import discover_targets
 from hermes.entrypoints.event_context import (
+    brand,
     changed_files,
     dev_mode,
     event_facts,
@@ -53,6 +55,11 @@ def _automation(args: argparse.Namespace) -> tuple[PullRequests, HermesRepoConfi
     return prs, config, os.environ.get("GITHUB_REF_NAME", "main")
 
 
+def _brand(args: argparse.Namespace) -> Brand:
+    slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
+    return brand(*org_text(args, slug), slug)
+
+
 def _registry_auth() -> tuple[str, str] | None:
     token = os.environ.get("GITHUB_TOKEN")
     return (os.environ.get("GITHUB_ACTOR", "hermes"), token) if token else None
@@ -78,7 +85,7 @@ def _hooks(
     args: argparse.Namespace, auto: tuple[PullRequests, HermesRepoConfig, str], head: str
 ) -> tuple[PromoteHooks, list[SmokeEntry]]:
     prs, config, base = auto
-    repo = GitRepo(args.repo)
+    repo, identity = GitRepo(args.repo), _brand(args)
     collected: list[SmokeEntry] = []
 
     def smoke(env: str, digests: dict[str, tuple[str, str]]) -> list[SmokeResult]:
@@ -91,7 +98,7 @@ def _hooks(
     hooks = PromoteHooks(
         smoke=smoke,
         rollback=lambda env, targets, reason: open_rollback(
-            prs, repo, RollbackRequest(env, targets, reason, head, base)
+            prs, repo, RollbackRequest(env, targets, reason, head, base, identity)
         ),
         was_rolled_back=lambda env: was_rolled_back(repo, head, env),
         tag_candidate=lambda candidate: tag_candidate(args.repo, candidate, _registry_auth()),
@@ -120,7 +127,8 @@ def _promote(args: argparse.Namespace) -> int:
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     dev, _ = dev_mode(*org_text(args, slug))
     changed = changed_files(args, facts)
-    data = PromoteInput(config, facts, report, changed, base, repo.subject(facts.head_sha), dev)
+    subject = repo.subject(facts.head_sha)
+    data = PromoteInput(config, facts, report, changed, base, subject, dev, _brand(args))
     try:
         lines = promote(prs, Worktree(args.repo), data, hooks)
     except SmokeUnavailableError as exc:
@@ -143,7 +151,7 @@ def _rollback(args: argparse.Namespace) -> int:
         return ExitCode.CONFIG_ERROR
     repo = GitRepo(args.repo)
     head = repo.resolve("HEAD")
-    req = RollbackRequest(env, args.target or [], args.motivo, head, base)
+    req = RollbackRequest(env, args.target or [], args.motivo, head, base, _brand(args))
     sys.stdout.write("\n".join(open_rollback(prs, repo, req)) + "\n")
     return ExitCode.PASS
 

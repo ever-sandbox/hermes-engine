@@ -7,17 +7,27 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from hermes import __version__
 from hermes.adapters.git import GitRepo
 from hermes.adapters.github import client_from_env
 from hermes.adapters.yaml_loader import load_contract, parse_contract
-from hermes.contracts.org_config import HermesOrgConfig
+from hermes.contracts.org_config import HermesOrgConfig, Identity
 from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.domain.branding import Brand
 from hermes.domain.ci_event import EventFacts, facts_from_event
 from hermes.domain.dev_mode import dev_mode_status
 from hermes.domain.findings import Finding
 from hermes.services.approvals import with_org_approvers
 
-__all__ = ["changed_files", "dev_mode", "event_facts", "org_text", "repo_config", "run_url"]
+__all__ = [
+    "brand",
+    "changed_files",
+    "dev_mode",
+    "event_facts",
+    "org_text",
+    "repo_config",
+    "run_url",
+]
 
 
 def event_facts(args: argparse.Namespace) -> EventFacts:
@@ -72,3 +82,23 @@ def dev_mode(org_text: str | None, source: str) -> tuple[bool, tuple[Finding, ..
     if dev is None or not dev.autoaprovacao:
         return False, ()
     return dev_mode_status(dev.expira, date.today())
+
+
+ICON_PATH = "assets/hermes-icon.png"
+
+
+def brand(org: str | None, source: str, slug: str) -> Brand:
+    """Identidade dos textos no GitHub: nome e ícone da org (``identidade``) ou padrões."""
+    identity, icon = Identity(), None
+    if org:
+        config = parse_contract(org, source, HermesOrgConfig)
+        identity = config.identidade
+        icon = f"https://raw.githubusercontent.com/{config.engine.repo}/hermes/v{__version__}/"
+        icon += ICON_PATH
+    return Brand(
+        org=identity.nome or slug.split("/", 1)[0],
+        icon=identity.icone or icon,
+        docs=identity.documentacao,
+        version=f"v{__version__}",
+        run_url=run_url(),
+    )

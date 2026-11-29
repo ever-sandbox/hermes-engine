@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from hermes.adapters.git import GitRepo
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
+from hermes.domain.branding import DEFAULT_BRAND, Brand
 from hermes.domain.promotion import (
     EnvSpec,
     origin_path,
@@ -19,6 +20,7 @@ from hermes.domain.rollback import (
     previous_digest,
     rollback_branch,
 )
+from hermes.services.pr_texts import rollback_body
 
 __all__ = [
     "RollbackRequest",
@@ -38,6 +40,7 @@ class RollbackRequest:
     reason: str
     head: str
     base_branch: str
+    brand: Brand = DEFAULT_BRAND
 
 
 def _image_of(repo: GitRepo, rev: str, path: str) -> tuple[str, str] | None:
@@ -119,15 +122,7 @@ def open_rollback(prs: PullRequests, repo: GitRepo, req: RollbackRequest) -> lis
     branch = rollback_branch(env.name, head)
     title = f"{ROLLBACK_PREFIX} {env.name} ({head[:7]})"
     prs.open_branch_with_files(branch, head, files, title)
-    rows = "\n".join(
-        f"- `{p}`" + (" (removido: descrevia o digest que sai)" if files[p] is None else "")
-        for p in sorted(files)
-    )
-    body = (
-        f"Rollback de **{env.name}** para o digest anterior.\n\nMotivo: {req.reason}\n\n"
-        f"{rows}\n\nDepois do merge, a cadeia de promoção para até o próximo build.\n\n"
-        "_Aberto pelo Hermes._"
-    )
+    body = rollback_body(req.brand, env, req.reason, files)
     number, node_id, url = prs.create(branch, req.base_branch, title, body)
     if env.automatic:
         prs.enable_auto_merge(node_id)

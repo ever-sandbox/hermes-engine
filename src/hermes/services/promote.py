@@ -24,7 +24,7 @@ from hermes.domain.promotion import (
     promotion_branch,
 )
 from hermes.domain.release import RELEASES_DIR, differing_digests, parse_acceptance_path
-from hermes.domain.rollback import is_rollback_commit, rollback_branch
+from hermes.domain.rollback import is_promotion_commit, is_rollback_commit, rollback_branch
 from hermes.services.candidate import (
     ReleaseContext,
     Tagger,
@@ -224,7 +224,8 @@ def _from_overlays(
         return _open(prs, tree, move, data)
     if current is None:
         return ["nada a promover neste commit"]
-    if hooks is not None and hooks.was_rolled_back(current):
+    promotion = is_promotion_commit(data.head_subject)
+    if hooks is not None and not promotion and hooks.was_rolled_back(current):
         return [f"{current} voltou a um digest anterior (rollback): cadeia suspensa"]
     env = next(e for e in envs if e.name == current)
     stale = prs.close_open_with_prefix(

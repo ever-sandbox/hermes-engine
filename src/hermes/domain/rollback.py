@@ -5,6 +5,7 @@ from collections.abc import Iterable
 
 __all__ = [
     "ROLLBACK_PREFIX",
+    "is_promotion_commit",
     "is_rollback_commit",
     "is_rollback_digest",
     "previous_digest",
@@ -34,6 +35,19 @@ def is_rollback_commit(subject: str) -> bool:
     commit usa a mensagem do commit, não o título.
     """
     return bool(_ROLLBACK_SUBJECT.match(subject))
+
+
+_PROMOTION_SUBJECT = re.compile(r"^(hermes|chore\(hermes\)): promover\b")
+
+
+def is_promotion_commit(subject: str) -> bool:
+    """Merge de PR de promoção do Hermes (título ou mensagem do commit da branch).
+
+    Com o cache de conteúdo, uma promoção pode levar legitimamente um digest que o ambiente já
+    usou (revert, ou só mudou o que fica fora do hash). Por isso o histórico de digests não
+    serve para detectar rollback quando o commit é de promoção.
+    """
+    return bool(_PROMOTION_SUBJECT.match(subject))
 
 
 def is_rollback_digest(current: str, history: Iterable[str | None]) -> bool:

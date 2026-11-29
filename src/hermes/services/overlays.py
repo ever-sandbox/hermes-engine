@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
+from hermes.domain.branding import DEFAULT_BRAND, Brand
 from hermes.domain.promotion import (
     Origin,
     origin_path,
@@ -18,6 +19,7 @@ from hermes.domain.promotion import (
     promotion_branch,
     with_image_digest,
 )
+from hermes.services.pr_texts import superseded_comment
 
 __all__ = [
     "SUPERSEDED_LABEL",
@@ -96,13 +98,14 @@ class HermesPr:
     """Vazio usa o título (squash de PR com um commit usa a mensagem do commit)."""
     superseded_note: str = "Substituído"
     """Início do comentário nos PRs fechados por este (completado com `` por #N.``)."""
+    brand: Brand = DEFAULT_BRAND
 
 
 def open_hermes_pr(prs: PullRequests, pr: HermesPr) -> list[str]:
     """Cria branch e PR, fecha os substituídos e liga o auto-merge se pedido."""
     prs.open_branch_with_files(pr.branch, pr.from_sha, pr.files, pr.commit_message or pr.title)
     number, node_id, url = prs.create(pr.branch, pr.base, pr.title, pr.body)
-    note = f"{pr.superseded_note} por #{number}."
+    note = superseded_comment(pr.brand, f"{pr.superseded_note} por #{number}.")
     closed = prs.close_open_with_prefix(pr.supersede, number, note, SUPERSEDED_LABEL)
     if pr.automatic:
         prs.enable_auto_merge(node_id)

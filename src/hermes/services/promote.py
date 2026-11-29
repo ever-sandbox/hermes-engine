@@ -14,6 +14,7 @@ from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import HermesReport
+from hermes.domain.branding import DEFAULT_BRAND, Brand
 from hermes.domain.ci_event import EventFacts
 from hermes.domain.promotion import (
     EnvSpec,
@@ -40,6 +41,7 @@ from hermes.services.overlays import (
     overlay_files,
     refresh_promotions,
 )
+from hermes.services.pr_texts import ImageRow, promotion_body
 from hermes.services.smoke import SmokeResult
 
 __all__ = ["PromoteHooks", "PromoteInput", "SmokeUnavailableError", "env_specs", "promote"]
@@ -60,12 +62,15 @@ class PromoteInput:
     base_branch: str
     head_subject: str = ""
     dev_mode: bool = False
+    brand: Brand = DEFAULT_BRAND
 
     @property
     def release(self) -> ReleaseContext:
         """Contexto para candidata e aceite."""
         paused = tuple(self.config.ciclo.entrega.pausar)
-        return ReleaseContext(self.facts.head_sha, self.base_branch, self.dev_mode, paused)
+        return ReleaseContext(
+            self.facts.head_sha, self.base_branch, self.dev_mode, paused, self.brand
+        )
 
 
 @dataclass(frozen=True)
@@ -96,20 +101,12 @@ def env_specs(config: HermesRepoConfig) -> list[EnvSpec]:
     ]
 
 
-def _body(move: _Move, sha: str) -> str:
-    rows = "\n".join(f"| `{t}` | `{d[:19]}…` |" for t, (_, d) in sorted(move.digests.items()))
-    if move.env.production:
-        gate = (
-            "Produção: o `Hermes CI` só passa com aprovação de um aprovador que não seja o autor."
-        )
-    elif move.env.automatic:
-        gate = "Auto-merge ligado: entra quando o `Hermes CI` passar."
-    else:
-        gate = "Faça o merge para promover."
-    return (
-        f"Promoção para **{move.env.name}** ({move.origin}, commit `{sha[:7]}`).\n\n"
-        f"| Alvo | Digest |\n|---|---|\n{rows}\n\n{gate}\n\n_Aberto pelo Hermes._"
-    )
+def _body(move: _Move, sha: str, brand: Brand) -> str:
+    rows = [
+        ImageRow(t, image, digest, o.version if (o := move.origins.get(t)) else None)
+        for t, (image, digest) in move.digests.items()
+    ]
+    return promotion_body(brand, move.env, move.origin, sha, rows)
 
 
 def _open(prs: PullRequests, tree: Worktree, move: _Move, data: PromoteInput) -> list[str]:
@@ -122,10 +119,11 @@ def _open(prs: PullRequests, tree: Worktree, move: _Move, data: PromoteInput) ->
         base=data.base_branch,
         files=overlay_files(tree, move.env.name, move.digests, move.origins),
         title=f"hermes: promover {move.env.name} ({sha[:7]})",
-        body=_body(move, sha),
+        body=_body(move, sha, data.brand),
         supersede=f"hermes/promover-{move.env.name}-",
         automatic=move.env.automatic,
         commit_message=f"chore(hermes): promover {move.env.name}",
+        brand=data.brand,
     )
     return open_hermes_pr(prs, pr)
 

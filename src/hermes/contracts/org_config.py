@@ -17,6 +17,7 @@ __all__ = [
     "EngineSource",
     "Governance",
     "HermesOrgConfig",
+    "Identity",
     "SecurityFloor",
     "WaiverPolicy",
 ]
@@ -67,6 +68,27 @@ class Governance(StrictModel):
     modo_dev: DevMode | None = None
 
 
+class Identity(StrictModel):
+    """Como o Hermes se apresenta nos PRs e comentários desta org."""
+
+    nome: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=60,
+        description="Nome da organização exibido no cabeçalho. Vazio usa o nome da org no GitHub.",
+    )
+    icone: str | None = Field(
+        default=None,
+        pattern=r"^https://\S+$",
+        description="URL https do ícone (PNG/SVG, quadrado). Vazio usa o ícone do engine.",
+    )
+    documentacao: str | None = Field(
+        default=None,
+        pattern=r"^https://\S+$",
+        description="URL https da documentação do Hermes para os devs (aparece no rodapé).",
+    )
+
+
 class HermesOrgConfig(StrictModel):
     """Raiz do ``hermes-org.yml``."""
 
@@ -83,3 +105,4 @@ class HermesOrgConfig(StrictModel):
     seguranca: SecurityFloor = SecurityFloor()
     waivers: WaiverPolicy = WaiverPolicy()
     governanca: Governance = Governance()
+    identidade: Identity = Identity()

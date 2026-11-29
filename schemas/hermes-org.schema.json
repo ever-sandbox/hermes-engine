@@ -108,6 +108,57 @@
       "title": "Governance",
       "type": "object"
     },
+    "Identity": {
+      "additionalProperties": false,
+      "description": "Como o Hermes se apresenta nos PRs e comentários desta org.",
+      "properties": {
+        "documentacao": {
+          "anyOf": [
+            {
+              "pattern": "^https://\\S+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "URL https da documentação do Hermes para os devs (aparece no rodapé).",
+          "title": "Documentacao"
+        },
+        "icone": {
+          "anyOf": [
+            {
+              "pattern": "^https://\\S+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "URL https do ícone (PNG/SVG, quadrado). Vazio usa o ícone do engine.",
+          "title": "Icone"
+        },
+        "nome": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Nome da organização exibido no cabeçalho. Vazio usa o nome da org no GitHub.",
+          "title": "Nome"
+        }
+      },
+      "title": "Identity",
+      "type": "object"
+    },
     "SecurityFloor": {
       "additionalProperties": false,
       "description": "Pisos de segurança: os repositórios podem subir, nunca descer.",
@@ -190,6 +241,14 @@
         "fila_de_merge": false,
         "modo_dev": null,
         "repositorios": []
+      }
+    },
+    "identidade": {
+      "$ref": "#/$defs/Identity",
+      "default": {
+        "documentacao": null,
+        "icone": null,
+        "nome": null
       }
     },
     "registry": {

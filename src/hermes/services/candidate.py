@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
+from hermes.domain.branding import DEFAULT_BRAND, Brand
 from hermes.domain.promotion import EnvSpec, promotion_branch
 from hermes.domain.release import (
     Acceptance,
@@ -24,7 +25,6 @@ from hermes.domain.release import (
     manifest_hash,
     next_candidate_number,
     parse_candidate_path,
-    rc_tag,
 )
 from hermes.services.approvals import approvers_of, dev_hint
 from hermes.services.overlays import (
@@ -34,6 +34,7 @@ from hermes.services.overlays import (
     origins_in,
     overlay_files,
 )
+from hermes.services.pr_texts import ImageRow, candidate_body, production_body
 
 __all__ = ["ReleaseContext", "Tagger", "merged_candidate", "open_candidate", "promote_candidate"]
 
@@ -52,13 +53,14 @@ class ReleaseContext:
     dev_mode: bool = False
     paused: tuple[str, ...] = ()
     """Ambientes congelados (``ciclo.entrega.pausar``)."""
+    brand: Brand = DEFAULT_BRAND
 
 
-def _rows(candidate: Candidate) -> str:
-    return "\n".join(
-        f"| `{t}` | {candidate.versions.get(t, '—')} | `{i}` | `{d[:19]}…` |"
-        for t, (i, d) in sorted(candidate.digests.items())
-    )
+def _rows(candidate: Candidate) -> list[ImageRow]:
+    return [
+        ImageRow(t, image, digest, candidate.versions.get(t))
+        for t, (image, digest) in candidate.digests.items()
+    ]
 
 
 def open_candidate(
@@ -82,15 +84,9 @@ def open_candidate(
     }
     candidate = Candidate(number, source.name, target.name, sha, changes, versions)
     who = ", ".join(target.acceptance_approvers) or "qualquer revisor"
-    body = (
-        f"Candidata **{number}**: {source.name} → {target.name} (commit `{sha[:7]}`).\n\n"
-        f"| Alvo | Versão | Imagem | Digest |\n|---|---|---|---|\n{_rows(candidate)}\n\n"
-        f"**Aceite (UAT):** valide em {source.name} e aprove este PR ({who}; o autor não "
-        f"conta{dev_hint(ctx.dev_mode)}). Feche o PR para reprovar.\n\n"
-        f"Imagens etiquetadas `{rc_tag(number)}` e `vX.Y.Z-rc.{number}` no registry (o deploy "
-        "segue por digest).\n\n"
-        f"Depois do merge, o Hermes abre a promoção para {target.name}.\n\n_Aberto pelo Hermes._"
-    )
+    acceptance = f"{who}; o autor não conta{dev_hint(ctx.dev_mode)}"
+    route = (source.name, target.name)
+    body = candidate_body(ctx.brand, number, route, sha, _rows(candidate), acceptance)
     pr = HermesPr(
         branch=candidate_branch(target.name, sha),
         from_sha=sha,
@@ -100,6 +96,7 @@ def open_candidate(
         body=body,
         supersede=f"hermes/candidata-{target.name}-",
         superseded_note=f"Candidata substituída pela candidata {number}",
+        brand=ctx.brand,
     )
     lines = open_hermes_pr(prs, pr)
     return lines + (tagger(candidate) if tagger is not None else [])
@@ -138,13 +135,8 @@ def promote_candidate(
     files = overlay_files(tree, target.name, candidate.digests, origins)
     files[acceptance_path(number)] = dump_yaml(acceptance.to_doc())
     sha = ctx.head_sha
-    body = (
-        f"Promoção para **{target.name}** da candidata **{number}** (aceita por "
-        f"{', '.join(accepted)} no PR #{pr_number}).\n\n"
-        f"| Alvo | Versão | Imagem | Digest |\n|---|---|---|---|\n{_rows(candidate)}\n\n"
-        "Produção: o `Hermes CI` só passa com aprovação de um aprovador que não seja o autor.\n\n"
-        "_Aberto pelo Hermes._"
-    )
+    rows = _rows(candidate)
+    body = production_body(ctx.brand, number, target.name, accepted, pr_number, rows)
     pr = HermesPr(
         branch=promotion_branch(target.name, sha),
         from_sha=sha,
@@ -154,5 +146,6 @@ def promote_candidate(
         body=body,
         supersede=f"hermes/promover-{target.name}-",
         commit_message=f"chore(hermes): promover {target.name} com a candidata {number}",
+        brand=ctx.brand,
     )
     return open_hermes_pr(prs, pr)

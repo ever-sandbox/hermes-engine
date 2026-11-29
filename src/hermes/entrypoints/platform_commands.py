@@ -13,18 +13,20 @@ from pathlib import Path
 from typing import Any
 
 from hermes.adapters.git import GitRepo
-from hermes.adapters.github import client_from_env
+from hermes.adapters.github import GitHubError, client_from_env
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree, write_output
 from hermes.adapters.yaml_loader import load_contract, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig
 from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.contracts.report import HermesReport
 from hermes.domain.ci_event import EventFacts, needs_verdict
 from hermes.domain.commits import title_finding
 from hermes.domain.findings import ExitCode, Finding
 from hermes.domain.org_setup import REQUIRED_CHECK
 from hermes.domain.signature import SignerIdentity
 from hermes.entrypoints.event_context import (
+    brand,
     changed_files,
     dev_mode,
     event_facts,
@@ -37,7 +39,7 @@ from hermes.services.ci_run import CiContext, run_ci
 from hermes.services.execute import ExecOptions
 from hermes.services.org_setup import apply_steps, plan_setup
 from hermes.services.release_policy import ReleaseCheck, release_findings
-from hermes.services.report_markdown import report_markdown
+from hermes.services.report_markdown import COMMENT_MARKER, report_markdown
 from hermes.services.validation import load_org
 
 __all__ = ["register"]
@@ -117,7 +119,7 @@ def _ci(args: argparse.Namespace) -> int:
     ctx = CiContext(slug, facts, args.engine_ref, run_url(), floor, policy, exec_options, extra)
     report = run_ci(GitRepo(args.repo), Worktree(args.repo), ctx, date.today())
     write_output(args.report, report.model_dump_json(by_alias=True, indent=2) + "\n")
-    markdown = report_markdown(report)
+    markdown = report_markdown(report, brand(org, org_source, slug))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     write_output(Path(summary), markdown, append=True) if summary else sys.stdout.write(markdown)
     return int(report.exit_code)
@@ -137,6 +139,27 @@ def _status(args: argparse.Namespace) -> int:
     client_from_env().call("POST", f"/repos/{slug}/statuses/{facts.head_sha}", body)
     sys.stdout.write(f"{REQUIRED_CHECK}: {state} em {facts.head_sha[:7]}\n")
     return ExitCode.CHECK_FAILED if failures else ExitCode.PASS
+
+
+def _comment(args: argparse.Namespace) -> int:
+    """Publica (ou atualiza) o relatório como comentário do PR. Nunca reprova o check."""
+    facts = event_facts(args)
+    token = os.environ.get("HERMES_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if facts.pr_number is None or not token or not args.report.exists():
+        sys.stdout.write("sem PR, token ou relatório: comentário não publicado\n")
+        return ExitCode.PASS
+    slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
+    org, org_source = org_text(args, slug)
+    report = HermesReport.model_validate_json(args.report.read_text(encoding="utf-8"))
+    body = report_markdown(report, brand(org, org_source, slug))
+    try:
+        prs = PullRequests(client_from_env({"GITHUB_TOKEN": token}), slug)
+        prs.upsert_comment(facts.pr_number, COMMENT_MARKER, body)
+    except GitHubError as error:
+        sys.stderr.write(f"⚠ comentário não publicado: {error}\n")
+        return ExitCode.PASS
+    sys.stdout.write(f"comentário do Hermes atualizado no PR #{facts.pr_number}\n")
+    return ExitCode.PASS
 
 
 def _setup(args: argparse.Namespace) -> int:
@@ -164,6 +187,13 @@ def register(sub: Any) -> None:
     ci.add_argument("--org", help="caminho do hermes-org.yml")
     ci.add_argument("--execute", action="store_true", help="roda testes e scans em contêiner")
     ci.add_argument("--registry", help="prefixo de imagens; publica só em push no branch padrão")
+    comment = sub.add_parser("comment", help="publica o relatório como comentário do PR")
+    comment.set_defaults(handler=_comment)
+    comment.add_argument("--repo", type=Path, default=Path())
+    comment.add_argument("--base", help="só local: base de comparação")
+    comment.add_argument("--head", default="HEAD", help="só local")
+    comment.add_argument("--report", type=Path, default=Path("hermes-report.json"))
+    comment.add_argument("--org", help="caminho do hermes-org.yml")
     setup = sub.add_parser("setup").add_subparsers(dest="scope", required=True)
     org = setup.add_parser("org")
     org.set_defaults(handler=_setup)

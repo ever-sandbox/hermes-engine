@@ -59,7 +59,10 @@ def test_new_candidate_marks_the_previous_one_as_superseded(tmp_path: Path) -> N
         return [f"{rc_tag(candidate.number)} gravada em apps-api"]
 
     lines = open_candidate(prs, Worktree(tmp_path), CTX, HOMOLOG, PROD, tagger)  # type: ignore[arg-type]
-    assert prs.closed == [("Candidata substituída pela candidata 1 por #12.", SUPERSEDED_LABEL)]
+    [(comment, label)] = prs.closed
+    assert "Candidata substituída pela candidata 1 por #12." in comment
+    assert "Hermes · PR substituído" in comment
+    assert label == SUPERSEDED_LABEL
     assert lines[1:] == ["PR #7 fechado (substituído)", "rc.1 gravada em apps-api"]
     assert tagged[0].digests == {"apps-api": ("ghcr.io/acme/x", D2)}
 

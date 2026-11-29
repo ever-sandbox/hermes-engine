@@ -172,3 +172,25 @@ def test_promotion_merge_is_never_a_new_build(tmp_path: Path) -> None:
     data = PromoteInput(SMOKE_CONFIG, TRUSTED, report, [overlay_path("apps-api", "dev")], "main")
     promote(prs, _repo_with(tmp_path, "dev"), data, _hooks(True, []))  # type: ignore[arg-type]
     assert not any("promover dev" in c for c in prs.calls)
+
+
+def test_promotion_back_to_an_old_digest_is_not_a_rollback(tmp_path: Path) -> None:
+    """Regressão: o cache de conteúdo reaproveitou um digest que dev já tinha usado."""
+    from hermes.domain.rollback import is_promotion_commit  # noqa: PLC0415
+
+    assert is_promotion_commit("hermes: promover dev (94e7885) (#119)")
+    assert is_promotion_commit("chore(hermes): promover prod com a candidata 3")
+    assert not is_promotion_commit("hermes: rollback dev (abc1234) (#9)")
+    prs = FakePRs()
+    hooks = PromoteHooks(lambda e, d: [], lambda e, t, r: [], was_rolled_back=lambda env: True)
+    data = PromoteInput(
+        CONFIG,
+        TRUSTED,
+        None,
+        [overlay_path("apps-api", "dev")],
+        "main",
+        head_subject="hermes: promover dev (94e7885) (#119)",
+    )
+    lines = promote(prs, _repo_with(tmp_path, "dev"), data, hooks)  # type: ignore[arg-type]
+    assert not any("suspensa" in line for line in lines)
+    assert any("homolog" in c for c in prs.calls)

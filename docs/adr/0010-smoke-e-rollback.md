@@ -10,7 +10,11 @@ versão em minutos. Sem smoke, uma promoção quebrada seguia na cadeia.
   a imagem promovida (por digest) num contêiner.
 - **Smoke falhou.** O Hermes abre um PR de rollback (digest anterior, tirado do histórico git do
   overlay) e não abre a promoção seguinte.
-- **Merge de rollback.** Suspende a cadeia até o próximo build.
+- **Merge de rollback.** Suspende a cadeia até o próximo build. É reconhecido pelo assunto do
+  commit e, para commits de assunto desconhecido, pelo histórico do overlay (voltou a um digest
+  já usado). Merge de PR de promoção do Hermes nunca é rollback, mesmo levando um digest antigo:
+  com o cache de conteúdo (ADR 0014), um revert ou uma mudança fora do hash reaproveita a
+  imagem anterior (achado no E2E, v0.20.6).
 - **Rollback manual.** O workflow `hermes-rollback`, gerado por `hermes init`, roda
   `hermes rollback --ambiente X`. Em prod, a aprovação continua obrigatória (PRD001).
 

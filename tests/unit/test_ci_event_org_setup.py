@@ -1,6 +1,6 @@
 from typing import Any
 
-from hermes.domain.ci_event import facts_from_event, needs_verdict
+from hermes.domain.ci_event import facts_from_event, needs_verdict, queue_pr_number
 from hermes.domain.org_setup import GovernanceSpec, contains, desired_ruleset
 
 A, B = "a" * 40, "b" * 40
@@ -14,7 +14,7 @@ def test_pull_request_uses_pr_head_and_base() -> None:
 
 def test_merge_group_and_push() -> None:
     mg = facts_from_event("merge_group", {"merge_group": {"head_sha": A, "base_sha": B}}, "x")
-    assert (mg.head_sha, mg.base_sha) == (A, B)
+    assert (mg.head_sha, mg.base_sha, mg.pr_number) == (A, B, None)
     push = facts_from_event("push", {"before": B}, A)
     assert (push.head_sha, push.base_sha) == (A, B)
 
@@ -53,3 +53,18 @@ def test_contains_tolerates_api_defaults_but_not_differences() -> None:
     assert contains(actual, wanted)
     assert not contains({**actual, "a": 2}, wanted)
     assert not contains({**actual, "rules": [{"type": "x"}]}, wanted)
+
+
+def test_merge_group_knows_the_queued_pr() -> None:
+    ref = f"refs/heads/gh-readonly-queue/release/1.2/pr-42-{A}"
+    payload = {"merge_group": {"head_sha": A, "base_sha": B, "head_ref": ref}}
+    mg = facts_from_event("merge_group", payload, "x")
+    assert (mg.event, mg.pr_number, mg.trusted) == ("merge_group", 42, False)
+    assert queue_pr_number("refs/heads/feat/pr-42-x") is None
+
+
+def test_merge_queue_tests_one_pr_at_a_time() -> None:
+    spec = GovernanceSpec(approvals=0, code_owners=False, merge_queue=True)
+    queue = next(r for r in desired_ruleset(spec)["rules"] if r["type"] == "merge_queue")
+    assert queue["parameters"]["max_entries_to_build"] == 1
+    assert queue["parameters"]["max_entries_to_merge"] == 1

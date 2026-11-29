@@ -49,8 +49,11 @@ def _merge_queue_rule() -> dict[str, Any]:
         "parameters": {
             "check_response_timeout_minutes": 60,
             "grouping_strategy": "ALLGREEN",
-            "max_entries_to_build": 5,
-            "max_entries_to_merge": 5,
+            # Um PR por vez: o grupo testado é exatamente "main atual + este PR" (o diff que as
+            # regras de PR avaliam) e cada push na main traz um único commit, cujo assunto o
+            # ``hermes promote`` usa para decidir a etapa seguinte.
+            "max_entries_to_build": 1,
+            "max_entries_to_merge": 1,
             "merge_method": "SQUASH",
             "min_entries_to_merge": 1,
             "min_entries_to_merge_wait_minutes": 1,

@@ -41,3 +41,5 @@ repositório inteiro. O achado desse gate nesse target continua no relatório, c
 "dispensado por waiver de <dono> até <data>", e o resultado do gate fica `waived`. Achados não
 dispensáveis (coluna acima, incluindo os de `signature`) e vulnerabilidades CRITICAL nunca
 são dispensados.
+
+As regras de PR (CMT001, ENV001, ACE001, PRD001, REL001 e REL002) rodam no evento `pull_request` e, desde a v0.24.0, também na fila de merge (`merge_group`), contra a `main` atual (ADR 0018).

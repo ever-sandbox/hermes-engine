@@ -9,7 +9,9 @@ confiável com imagens novas, `hermes promote` abre um PR para o primeiro ambien
 PR de promoção para X é mergeado, ele abre o PR para o ambiente seguinte com o **mesmo
 digest**.
 - Ambiente `automatico` recebe auto-merge.
-- Ambiente em `entrega.pausar` é pulado.
+- Ambiente em `ciclo.entrega.pausar` fica congelado: o Hermes não abre promoção, candidata nem
+  PR de produção para ele (a cadeia para ali; não pula para o seguinte). Desde a v0.21.0, isso
+  vale também para uma candidata aberta antes do congelamento.
 - Produção exige APPROVED de um aprovador que não seja o autor (`PRD001`); o caller reavalia
   em `pull_request_review`.
 - O Argo CD aplica depois do merge.

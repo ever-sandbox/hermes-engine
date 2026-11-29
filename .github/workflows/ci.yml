@@ -37,11 +37,10 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
       # Relatório como comentário do PR (atualizado a cada execução). Passo separado: o token
       # de escrita nunca fica no mesmo passo que roda o código do PR. Nunca reprova o check.
-      - if: always() && github.event_name == 'pull_request'
+      - if: always() && (github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
         run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes comment --report hermes-report.json
         env:
           HERMES_TOKEN: ${{ secrets.hermes-token }}
-          GITHUB_TOKEN: ${{ github.token }}
       # Só faz algo em push confiável no branch padrão; nos demais eventos é no-op.
       - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes promote --report hermes-report.json
         env:

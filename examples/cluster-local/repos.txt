@@ -1,0 +1,7 @@
+# Repositórios que o Argo CD acompanha, um por linha.
+# - nome sozinho (ex.: meu-repo) vira https://github.com/$HERMES_ORG/meu-repo;
+# - URL completo (https://...) é usado como está.
+# Cada um precisa ter overlays em infra/kubernetes/kustomize/<target>/overlays/<env>.
+# Para trocar a lista sem editar este arquivo: HERMES_REPOS="a b" ./up.sh  (ou ./up.sh a b)
+sandbox-single
+demo-varejo-loja

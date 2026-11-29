@@ -104,4 +104,6 @@ dev ─► smoke ─► PR homolog ─► smoke ─► candidata vX.Y.Z-rc.N ─
 prod ─► liberar (tag vX.Y.Z, release) │ falha ─► PR de rollback (digest anterior)
 ```
 
-As tags nunca são reescritas, e o mesmo digest atravessa todos os ambientes.
+As tags nunca são reescritas, e o mesmo digest atravessa todos os ambientes. A promoção também
+pode ser pedida à mão (workflow `hermes-promover`, pelo Actions ou pelo portal): ela abre o
+mesmo PR da cadeia, com os mesmos gates (ADR 0019).

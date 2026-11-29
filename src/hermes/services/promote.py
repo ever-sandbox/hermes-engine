@@ -8,7 +8,7 @@ Ambiente automático ganha auto-merge; congelado (``entrega.pausar``) é pulado.
 """
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree
@@ -22,7 +22,6 @@ from hermes.domain.promotion import (
     first_environment,
     next_environment,
     promoted_environment,
-    promotion_branch,
 )
 from hermes.domain.release import RELEASES_DIR, differing_digests, parse_acceptance_path
 from hermes.domain.rollback import is_promotion_commit, is_rollback_commit, rollback_branch
@@ -33,15 +32,8 @@ from hermes.services.candidate import (
     open_candidate,
     promote_candidate,
 )
-from hermes.services.overlays import (
-    HermesPr,
-    digests_in,
-    open_hermes_pr,
-    origins_in,
-    overlay_files,
-    refresh_promotions,
-)
-from hermes.services.pr_texts import ImageRow, promotion_body
+from hermes.services.overlays import digests_in, origins_in, refresh_promotions
+from hermes.services.promotion_pr import Move, open_promotion
 from hermes.services.smoke import SmokeResult
 
 __all__ = ["PromoteHooks", "PromoteInput", "SmokeUnavailableError", "env_specs", "promote"]
@@ -85,14 +77,6 @@ class PromoteHooks:
     """Liberação (tags, Release) da candidata ``N`` que entrou no ambiente de produção."""
 
 
-@dataclass(frozen=True)
-class _Move:
-    env: EnvSpec
-    digests: dict[str, tuple[str, str]]  # alvo -> (imagem, digest)
-    origin: str
-    origins: dict[str, Origin] = field(default_factory=dict)
-
-
 def env_specs(config: HermesRepoConfig) -> list[EnvSpec]:
     """Ambientes do hermes.yml no formato do domínio."""
     return [
@@ -101,31 +85,8 @@ def env_specs(config: HermesRepoConfig) -> list[EnvSpec]:
     ]
 
 
-def _body(move: _Move, sha: str, brand: Brand) -> str:
-    rows = [
-        ImageRow(t, image, digest, o.version if (o := move.origins.get(t)) else None)
-        for t, (image, digest) in move.digests.items()
-    ]
-    return promotion_body(brand, move.env, move.origin, sha, rows)
-
-
-def _open(prs: PullRequests, tree: Worktree, move: _Move, data: PromoteInput) -> list[str]:
-    sha = data.facts.head_sha
-    if move.env.name in data.config.ciclo.entrega.pausar:
-        return [f"ambiente {move.env.name} congelado (entrega.pausar): promoção não aberta"]
-    pr = HermesPr(
-        branch=promotion_branch(move.env.name, sha),
-        from_sha=sha,
-        base=data.base_branch,
-        files=overlay_files(tree, move.env.name, move.digests, move.origins),
-        title=f"hermes: promover {move.env.name} ({sha[:7]})",
-        body=_body(move, sha, data.brand),
-        supersede=f"hermes/promover-{move.env.name}-",
-        automatic=move.env.automatic,
-        commit_message=f"chore(hermes): promover {move.env.name}",
-        brand=data.brand,
-    )
-    return open_hermes_pr(prs, pr)
+def _open(prs: PullRequests, tree: Worktree, move: Move, data: PromoteInput) -> list[str]:
+    return open_promotion(prs, tree, data.release, move)
 
 
 def _after_promotion(
@@ -160,7 +121,7 @@ def _after_promotion(
         tagger = hooks.tag_candidate if hooks is not None else None
         return lines + open_candidate(prs, tree, data.release, current, nxt, tagger)
     origins = origins_in(tree, current.name, digests)
-    move = _Move(nxt, digests, f"promoção de {current.name}", origins)
+    move = Move(nxt, digests, f"promoção de {current.name}", origins)
     return lines + _open(prs, tree, move, data)
 
 
@@ -219,7 +180,7 @@ def _from_overlays(
             for a in report.artifacts
             if a.target in digests
         }
-        move = _Move(first, digests, "build novo", origins)
+        move = Move(first, digests, "build novo", origins)
         return _open(prs, tree, move, data)
     if current is None:
         return ["nada a promover neste commit"]

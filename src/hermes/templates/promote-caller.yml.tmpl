@@ -1,0 +1,33 @@
+# Promoção sob demanda: Actions → hermes-promover → Run workflow (ou pelo portal).
+# Abre o mesmo PR da cadeia automática; CI, aprovações e congelamento continuam no PR.
+name: hermes-promover
+
+on:
+  workflow_dispatch:
+    inputs:
+      ambiente:
+        description: Ambiente de destino (recebe os digests do ambiente anterior)
+        required: true
+      target:
+        description: Target a promover (vazio = todos)
+        required: false
+        default: ""
+      motivo:
+        description: Motivo (vai para o PR)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  packages: write   # etiqueta rc.<N> da candidata quando o destino é produção
+
+jobs:
+  promover:
+    uses: @@ENGINE_REPO@@/.github/workflows/promote.yml@@@ENGINE_REF@@
+    with:
+      engine-ref: @@ENGINE_REF@@
+      ambiente: ${{ inputs.ambiente }}
+      target: ${{ inputs.target }}
+      motivo: ${{ inputs.motivo }}
+    secrets:
+      hermes-token: ${{ secrets.HERMES_PAT }}

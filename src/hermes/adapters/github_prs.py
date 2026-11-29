@@ -94,6 +94,17 @@ class PullRequests:
         )
         return int(pr["number"]), str(pr["node_id"]), str(pr["html_url"])
 
+    def update(self, number: int, title: str, body: str) -> str:
+        """Troca título e corpo de um PR aberto; retorna a URL."""
+        pr = self.gh.call(
+            "PATCH", f"/repos/{self.repo}/pulls/{number}", {"title": title, "body": body}
+        )
+        return str(pr["html_url"])
+
+    def branch_exists(self, branch: str) -> bool:
+        """Se a branch existe no repositório (aberta, fechada ou já mergeada sem apagar)."""
+        return self.gh.get(f"/repos/{self.repo}/git/ref/heads/{branch}") is not None
+
     def close_open_with_prefix(
         self, prefix: str, keep: int, comment: str, label: str | None = None
     ) -> list[int]:

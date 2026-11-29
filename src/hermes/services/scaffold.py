@@ -13,14 +13,24 @@ from hermes.domain.recipes import image_name
 from hermes.domain.targets import Target, discover_targets
 from hermes.services.snapshot import CONFIG_FILE
 
-__all__ = ["InitOptions", "InitResult", "base_files", "render_files", "scaffold"]
+__all__ = [
+    "CALLER_FILE",
+    "PROMOTE_CALLER_FILE",
+    "InitOptions",
+    "InitResult",
+    "base_files",
+    "render_files",
+    "scaffold",
+]
 
 CALLER_FILE = ".github/workflows/hermes.yml"
+PROMOTE_CALLER_FILE = ".github/workflows/hermes-promover.yml"
 _FILES: Mapping[str, str] = {
     CONFIG_FILE: "hermes.yml.tmpl",
     ".hermes/waivers.yml": "waivers.yml.tmpl",
     CALLER_FILE: "caller.yml.tmpl",
     ".github/workflows/hermes-rollback.yml": "rollback-caller.yml.tmpl",
+    PROMOTE_CALLER_FILE: "promote-caller.yml.tmpl",
 }
 
 

@@ -1,0 +1,51 @@
+# Promoção sob demanda reutilizável: abre o mesmo PR de promoção (ou candidata) da cadeia
+# automática para o ambiente pedido. Só abre o PR; os gates continuam nele (ADR 0019).
+name: hermes-promover
+
+on:
+  workflow_call:
+    inputs:
+      engine-ref:
+        type: string
+        required: true
+      ambiente:
+        description: Ambiente de destino (precisa ter promove_de no hermes.yml).
+        type: string
+        required: true
+      target:
+        description: Target a promover (vazio = todos os que diferem da origem).
+        type: string
+        required: false
+        default: ""
+      motivo:
+        description: Motivo (vai para o PR).
+        type: string
+        required: false
+        default: ""
+    secrets:
+      hermes-token:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  promover:
+    name: promover
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+      packages: write   # etiqueta rc.<N> quando o destino é produção (candidata)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      # Inputs vão por env (nunca interpolados no comando): texto livre não vira shell.
+      - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes promote --ambiente "$HERMES_AMBIENTE" --target "$HERMES_TARGET" --motivo "$HERMES_MOTIVO"
+        env:
+          HERMES_AMBIENTE: ${{ inputs.ambiente }}
+          HERMES_TARGET: ${{ inputs.target }}
+          HERMES_MOTIVO: ${{ inputs.motivo }}
+          HERMES_TOKEN: ${{ secrets.hermes-token }}
+          GITHUB_TOKEN: ${{ github.token }}

@@ -99,17 +99,43 @@ class HermesPr:
     superseded_note: str = "Substituído"
     """Início do comentário nos PRs fechados por este (completado com `` por #N.``)."""
     brand: Brand = DEFAULT_BRAND
+    reuse_branch: bool = False
+    """Pedido sob demanda: a branch pode já existir (mesmo commit pedido de novo). PR aberto
+    nela é atualizado no lugar; branch sem PR aberto é refeita."""
+
+
+def _prepare_branch(prs: PullRequests, pr: HermesPr) -> int | None:
+    """Grava os arquivos na branch; devolve o PR já aberto nela (só com ``reuse_branch``)."""
+    message = pr.commit_message or pr.title
+    if not pr.reuse_branch:
+        prs.open_branch_with_files(pr.branch, pr.from_sha, pr.files, message)
+        return None
+    found = [n for n, b in prs.open_prs_with_prefix(pr.branch) if b == pr.branch]
+    if found or prs.branch_exists(pr.branch):
+        prs.rebase_branch_with_files(pr.branch, pr.from_sha, pr.files, message)
+    else:
+        prs.open_branch_with_files(pr.branch, pr.from_sha, pr.files, message)
+    return found[0] if found else None
 
 
 def open_hermes_pr(prs: PullRequests, pr: HermesPr) -> list[str]:
-    """Cria branch e PR, fecha os substituídos e liga o auto-merge se pedido."""
-    prs.open_branch_with_files(pr.branch, pr.from_sha, pr.files, pr.commit_message or pr.title)
-    number, node_id, url = prs.create(pr.branch, pr.base, pr.title, pr.body)
+    """Cria branch e PR, fecha os substituídos e liga o auto-merge se pedido.
+
+    Com ``reuse_branch``, um PR já aberto na mesma branch é atualizado em vez de duplicado.
+    """
+    existing = _prepare_branch(prs, pr)
+    if existing is not None:
+        number, node_id = existing, ""
+        url = prs.update(number, pr.title, pr.body)
+        line = f"PR #{number} já estava aberto: atualizado ({url})"
+    else:
+        number, node_id, url = prs.create(pr.branch, pr.base, pr.title, pr.body)
+        line = f"PR #{number} aberto: {url}"
     note = superseded_comment(pr.brand, f"{pr.superseded_note} por #{number}.")
     closed = prs.close_open_with_prefix(pr.supersede, number, note, SUPERSEDED_LABEL)
-    if pr.automatic:
+    if pr.automatic and node_id:
         prs.enable_auto_merge(node_id)
-    return [f"PR #{number} aberto: {url}", *(f"PR #{n} fechado (substituído)" for n in closed)]
+    return [line, *(f"PR #{n} fechado (substituído)" for n in closed)]
 
 
 def refresh_promotions(prs: PullRequests, env: str, base_sha: str) -> list[str]:

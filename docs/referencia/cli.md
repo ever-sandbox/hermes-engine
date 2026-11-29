@@ -8,9 +8,10 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes validate` | Valida `hermes.yml`, `.hermes/waivers.yml` e o piso da org | não |
 | `hermes plan --base REV [--head REV] [--why] [--json]` | Diz quais alvos rodam, em que ordem e por quê | não |
 | `hermes init [--produto X] [--engine-repo O/R] [--engine-ref hermes/vX.Y.Z] [--registry R] [--nivel N] [--modo M] [--dry-run]` | Cria `hermes.yml`, `waivers.yml`, os callers e, com registry (flag ou `--org`), a base do Kustomize (Deployment) de cada target com Dockerfile. O produto vem do `hermes.yml` existente. Nunca sobrescreve | não |
-| `hermes doctor` | Checklist: git, contratos, caller alinhado ao engine, alvos | não |
+| `hermes doctor` | Checklist: git, contratos, caller alinhado ao engine, caller da promoção sob demanda (aviso), alvos | não |
 | `hermes ci [--report F] [--engine-ref R]` | No CI: lê o evento (`GITHUB_*`), valida, planeja, grava `hermes-report.json` e o resumo do job. Local: `--base/--head` | não |
 | `hermes promote [--report F]` | Em push confiável: abre o PR de promoção (primeiro ambiente com digests novos, o seguinte após merge de uma promoção, ou a candidata antes da produção). Roda o smoke. Grava `smoke` e `delivery` no relatório. Requer `HERMES_TOKEN` | não |
+| `hermes promote --ambiente X [--target T] [--motivo M]` | Promoção sob demanda (workflow `hermes-promover`): abre para o ambiente X o mesmo PR da cadeia automática, com os digests do ambiente anterior (`promove_de`). Veja abaixo. Requer `HERMES_TOKEN` | não |
 | `hermes rollback --ambiente X [--target T] [--motivo M]` | Abre o PR que devolve o ambiente ao digest anterior (histórico do overlay). Requer `HERMES_TOKEN` | não |
 | `hermes status` | Publica o commit status `Hermes CI` a partir de `NEEDS_JSON` (job pulado = falha) | não |
 | `hermes comment [--report hermes-report.json]` | Cria ou atualiza o comentário do Hermes no PR com o relatório (em `pull_request` e `pull_request_review`, para refletir aprovações; exige `HERMES_TOKEN`; nunca reprova) | não |
@@ -53,6 +54,49 @@ IDs repetidos são erro. O mesmo ID é usado em imagens, overlays (`infra/kubern
 | angular | `angular.json` |
 
 As dependências .NET vêm de `<ProjectReference>`.
+
+## `hermes promote --ambiente` (promoção sob demanda)
+
+Abre o PR de promoção sem esperar a cadeia automática. Quem usa: o workflow
+`hermes-promover` (Actions → hermes-promover → Run workflow) e o portal, que dispara o mesmo
+workflow pela API. O dispatch **só abre o PR**: `Hermes CI`, aprovações e congelamento
+continuam valendo nele (ADR 0019).
+
+| Flag | O que é |
+|---|---|
+| `--ambiente X` | Ambiente de **destino**. Precisa ter `promove_de` no `hermes.yml` |
+| `--target T` | Só este target. Repita a flag ou separe por vírgula. Vazio = todos os que diferem |
+| `--motivo M` | Vai para o PR, junto com quem pediu (`GITHUB_ACTOR`) |
+
+O que acontece:
+
+- O Hermes lê os digests que estão hoje no overlay do ambiente de origem (`promove_de`) e
+  compara com os do destino.
+- Destino comum: abre `hermes: promover <X> (<sha7>)`, com auto-merge se o destino for
+  `automatico`.
+- Destino com `producao: true`: abre `hermes: candidata <N> para <X>` e grava a etiqueta
+  `rc.<N>`, igual à cadeia.
+- Já existe um PR aberto para o mesmo destino? Se for do mesmo commit, ele é atualizado no
+  lugar. Se for de outro commit, o novo PR o substitui (o antigo é fechado com
+  `hermes:substituido`).
+
+| Saída | Quando |
+|---|---|
+| 0 | PR aberto ou atualizado; ou "nada a promover" (destino já tem os mesmos digests), com aviso |
+| 2 | Ambiente não existe, não tem `promove_de` ou o target não tem imagem na origem |
+| 3 | Ambiente em `ciclo.entrega.pausar` |
+| 4 | Sem `HERMES_TOKEN` ou falha na API do GitHub |
+
+Caller gerado pelo `hermes init` (`.github/workflows/hermes-promover.yml`):
+
+| Input | Obrigatório | O que é |
+|---|---|---|
+| `ambiente` | sim | Ambiente de destino |
+| `target` | não | Target (vazio = todos) |
+| `motivo` | não | Motivo, vai para o PR |
+
+Ele chama o workflow reutilizável `<engine>/.github/workflows/promote.yml@hermes/vX.Y.Z`. Os
+inputs chegam ao comando por variável de ambiente, nunca colados no shell.
 
 ## Códigos de saída
 

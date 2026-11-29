@@ -16,7 +16,7 @@ from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.config_check import base_file, targets_without_base
 from hermes.domain.findings import Severity
 from hermes.domain.targets import discover_targets
-from hermes.services.scaffold import CALLER_FILE
+from hermes.services.scaffold import CALLER_FILE, PROMOTE_CALLER_FILE
 from hermes.services.snapshot import CONFIG_FILE
 from hermes.services.validation import validate_worktree
 
@@ -69,6 +69,18 @@ def _caller(tree: Worktree) -> Check:
     return Check("caller", True, f"usa o engine {config.engine.ref}")
 
 
+def _promote_caller(tree: Worktree) -> Check:
+    """Caller da promoção sob demanda (o portal dispara este workflow). Não bloqueia."""
+    caller = tree.read(PROMOTE_CALLER_FILE)
+    if caller is None:
+        detail = f"{PROMOTE_CALLER_FILE} não existe: ninguém pede promoção. Rode: hermes init"
+        return Check("promover", False, detail, blocking=False)
+    if not re.search(r"/\.github/workflows/promote\.yml@\S+", caller):
+        detail = f"{PROMOTE_CALLER_FILE} não chama o workflow promote.yml do engine"
+        return Check("promover", False, detail, blocking=False)
+    return Check("promover", True, "promoção sob demanda disponível (Actions ou portal)")
+
+
 def _targets(tree: Worktree) -> Check:
     try:
         targets = discover_targets(tree.list_files())
@@ -117,6 +129,7 @@ def run_doctor(tree: Worktree, repo: GitRepo, org_text: str | None, today: date)
         lambda: _git(repo),
         lambda: _contracts(tree, org_text, today),
         lambda: _caller(tree),
+        lambda: _promote_caller(tree),
         lambda: _targets(tree),
         lambda: _layout(tree),
         lambda: _bases(tree),

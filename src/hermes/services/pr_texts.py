@@ -9,10 +9,13 @@ from dataclasses import dataclass
 
 from hermes.domain.branding import Alert, Brand, alert, cell, details, document, table
 from hermes.domain.promotion import EnvSpec
+from hermes.domain.release import Candidate
 
 __all__ = [
     "ImageRow",
+    "ManualRequest",
     "candidate_body",
+    "candidate_rows",
     "production_body",
     "promotion_body",
     "rollback_body",
@@ -30,6 +33,26 @@ class ImageRow:
     image: str
     digest: str
     version: str | None = None
+
+
+@dataclass(frozen=True)
+class ManualRequest:
+    """Promoção pedida à mão (Actions ou portal): quem pediu e por quê."""
+
+    actor: str
+    reason: str = ""
+
+
+def _requested(request: ManualRequest | None) -> str:
+    """Alerta com quem pediu a promoção e o motivo (vazio na cadeia automática)."""
+    if request is None:
+        return ""
+    reason = cell(request.reason) if request.reason.strip() else "não informado"
+    return alert(
+        Alert.TIP,
+        f"**Pedida sob demanda** por @{cell(request.actor)}. Motivo: {reason}.\n\n"
+        "Os gates continuam neste PR: `Hermes CI`, aprovações e congelamento.",
+    )
 
 
 def _short(digest: str) -> str:
@@ -52,7 +75,12 @@ def _facts(pairs: Sequence[tuple[str, str]]) -> str:
 
 
 def promotion_body(
-    brand: Brand, env: EnvSpec, origin: str, sha: str, rows: Sequence[ImageRow]
+    brand: Brand,
+    env: EnvSpec,
+    origin: str,
+    sha: str,
+    rows: Sequence[ImageRow],
+    requested: ManualRequest | None = None,
 ) -> str:
     """PR que leva as imagens para o próximo ambiente."""
     if env.production:
@@ -71,22 +99,29 @@ def promotion_body(
     return document(
         brand,
         f"Promoção para {env.name}",
-        [gate, facts, "#### Imagens", _images(rows)],
+        [gate, _requested(requested), facts, "#### Imagens", _images(rows)],
         kicker="mesma imagem do build, sem reconstruir",
         note=_DO_NOT_EDIT,
     )
 
 
+def candidate_rows(candidate: Candidate) -> list[ImageRow]:
+    """Imagens congeladas na candidata, com a versão de cada target."""
+    return [
+        ImageRow(t, image, digest, candidate.versions.get(t))
+        for t, (image, digest) in candidate.digests.items()
+    ]
+
+
 def candidate_body(
     brand: Brand,
-    number: int,
-    route: tuple[str, str],
-    sha: str,
-    rows: Sequence[ImageRow],
+    candidate: Candidate,
     acceptance: str,
+    requested: ManualRequest | None = None,
 ) -> str:
     """PR da candidata: o aceite (UAT) é a aprovação deste PR."""
-    source, target = route
+    number, sha = candidate.number, candidate.commit
+    source, target = candidate.source, candidate.target
     steps = (
         f"1. Valide as imagens abaixo em **{source}**.\n"
         f"2. Aprove este PR para dar o aceite ({acceptance}).\n"
@@ -107,7 +142,15 @@ def candidate_body(
     return document(
         brand,
         f"Candidata {number} para {target}",
-        [intro, facts, "#### Como dar o aceite", steps, "#### Imagens", _images(rows)],
+        [
+            intro,
+            _requested(requested),
+            facts,
+            "#### Como dar o aceite",
+            steps,
+            "#### Imagens",
+            _images(candidate_rows(candidate)),
+        ],
         kicker="foto congelada do que vai para produção",
         note=_DO_NOT_EDIT,
     )

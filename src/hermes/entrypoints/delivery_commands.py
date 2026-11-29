@@ -1,7 +1,8 @@
 """Comandos de entrega: ``hermes promote`` e ``hermes rollback``.
 
-Rodam depois do ``hermes ci`` no mesmo job. O ``promote`` grava no ``hermes-report.json`` o
-smoke e as ações tomadas, para o portal mostrar o que aconteceu naquele commit.
+O ``promote`` sem ``--ambiente`` roda depois do ``hermes ci`` no mesmo job e grava no
+``hermes-report.json`` o smoke e as ações tomadas, para o portal mostrar o que aconteceu naquele
+commit. Com ``--ambiente``, é a promoção sob demanda (workflow ``hermes-promover``).
 """
 
 import argparse
@@ -29,6 +30,9 @@ from hermes.entrypoints.event_context import (
     org_text,
     repo_config,
 )
+from hermes.services.candidate import ReleaseContext
+from hermes.services.on_demand import promote_on_demand, requested_targets
+from hermes.services.pr_texts import ManualRequest
 from hermes.services.promote import (
     PromoteHooks,
     PromoteInput,
@@ -116,7 +120,35 @@ def _release(root: Path, prs: PullRequests, env: str, number: int) -> list[str]:
     return notes + publish_release(Releases(prs.gh, prs.repo), repo, tagger, items, units)
 
 
+def _promote_on_demand(args: argparse.Namespace) -> int:
+    """Promoção pedida à mão: abre o mesmo PR da cadeia automática para ``--ambiente``."""
+    auto = _automation(args)
+    if auto is None:
+        return ExitCode.INFRASTRUCTURE_ERROR
+    prs, config, base = auto
+    slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
+    dev, _ = dev_mode(*org_text(args, slug))
+    actor = os.environ.get("GITHUB_ACTOR", "") or "desconhecido"
+    ctx = ReleaseContext(
+        head_sha=GitRepo(args.repo).resolve("HEAD"),
+        base_branch=base,
+        dev_mode=dev,
+        paused=tuple(config.ciclo.entrega.pausar),
+        brand=_brand(args),
+        requested=ManualRequest(actor, args.motivo or ""),
+        targets=requested_targets(args.target),
+    )
+    tagger = partial(tag_candidate, args.repo, auth=_registry_auth())
+    result = promote_on_demand(prs, Worktree(args.repo), config, ctx, args.ambiente, tagger)
+    out = sys.stdout if result.code is ExitCode.PASS else sys.stderr
+    prefix = "" if result.code is ExitCode.PASS else "✗ "
+    out.write("".join(f"{prefix}{line}\n" for line in result.lines))
+    return result.code
+
+
 def _promote(args: argparse.Namespace) -> int:
+    if args.ambiente:
+        return _promote_on_demand(args)
     auto = _automation(args)
     if auto is None:
         return ExitCode.INFRASTRUCTURE_ERROR
@@ -164,6 +196,11 @@ def register(sub: Any) -> None:
     promote_cmd.add_argument("--base", help="só local: base de comparação")
     promote_cmd.add_argument("--head", default="HEAD", help="só local")
     promote_cmd.add_argument("--report", type=Path, default=Path("hermes-report.json"))
+    promote_cmd.add_argument("--ambiente", help="sob demanda: ambiente de destino")
+    promote_cmd.add_argument(
+        "--target", action="append", help="sob demanda: repita ou separe por vírgula"
+    )
+    promote_cmd.add_argument("--motivo", help="sob demanda: vai para o PR")
     rollback_cmd = sub.add_parser("rollback")
     rollback_cmd.set_defaults(handler=_rollback)
     rollback_cmd.add_argument("--repo", type=Path, default=Path())

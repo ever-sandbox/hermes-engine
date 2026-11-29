@@ -64,7 +64,8 @@ class PromoteInput:
     @property
     def release(self) -> ReleaseContext:
         """Contexto para candidata e aceite."""
-        return ReleaseContext(self.facts.head_sha, self.base_branch, self.dev_mode)
+        paused = tuple(self.config.ciclo.entrega.pausar)
+        return ReleaseContext(self.facts.head_sha, self.base_branch, self.dev_mode, paused)
 
 
 @dataclass(frozen=True)

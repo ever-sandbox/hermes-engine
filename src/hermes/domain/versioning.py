@@ -39,7 +39,7 @@ _HEADER = re.compile(
     r"^(?:[*-]\s+)?(?P<type>[a-z]+)(?:\((?P<scope>[^)]*)\))?(?P<bang>!)?:\s", re.IGNORECASE
 )
 _TRAILER = re.compile(
-    r"^Versao:\s*(?P<unit>[A-Za-z0-9._/-]+)\s*=\s*(?P<level>major|minor|patch|nenhuma)\s*$",
+    r"^Vers[aã]o:\s*(?P<unit>[A-Za-z0-9._/-]+)\s*=\s*(?P<level>major|minor|patch|nenhuma)\s*$",
     re.IGNORECASE,
 )
 _SHA7 = re.compile(r"[0-9a-f]{7}")

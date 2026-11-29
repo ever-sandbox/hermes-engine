@@ -50,6 +50,8 @@ class ReleaseContext:
     head_sha: str
     base_branch: str
     dev_mode: bool = False
+    paused: tuple[str, ...] = ()
+    """Ambientes congelados (``ciclo.entrega.pausar``)."""
 
 
 def _rows(candidate: Candidate) -> str:
@@ -124,6 +126,9 @@ def promote_candidate(
     pr_number = prs.pr_for_commit(ctx.head_sha)
     if target is None or pr_number is None:
         return [f"candidata {number}: ambiente ou PR não encontrado; nada promovido"]
+    if target.name in ctx.paused:
+        frozen = f"{target.name} congelado (entrega.pausar)"
+        return [f"candidata {number}: {frozen}; produção não aberta"]
     accepted = approvers_of(prs, pr_number, target.acceptance_approvers, ctx.dev_mode)
     if not accepted:
         return [f"candidata {number} entrou sem aceite válido: produção não aberta (ACE001)"]

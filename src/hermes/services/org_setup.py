@@ -123,13 +123,15 @@ def _environments(gh: GitHubClient, repo: str) -> Iterator[Step]:
 _MERGE_SETTINGS = {
     "allow_auto_merge": True,
     "allow_squash_merge": True,
+    "allow_merge_commit": False,
+    "allow_rebase_merge": False,
     "delete_branch_on_merge": True,
 }
 
 
 def _merge_settings(gh: GitHubClient, repo: str, info: dict[str, Any]) -> Step:
     if all(info.get(k) == v for k, v in _MERGE_SETTINGS.items()):
-        return Step("ok", f"{repo} merge", "squash + auto-merge + apagar branch")
+        return Step("ok", f"{repo} merge", "só squash + auto-merge + apagar branch")
     return Step(
         "atualizar",
         f"{repo} merge",

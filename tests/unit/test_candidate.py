@@ -96,3 +96,15 @@ def test_candidate_freezes_the_version_from_the_origin(tmp_path: Path) -> None:
     manifest = Candidate.from_doc(load_yaml(prs.files[candidate_path(1)], "c"))
     assert manifest.versions == {"apps-api": "1.4.0"}
     assert manifest.to_doc()["alvos"]["apps-api"]["versao"] == "1.4.0"
+
+
+def test_accepted_candidate_does_not_open_prod_while_frozen(tmp_path: Path) -> None:
+    """Regressão: candidata aberta antes do congelamento não abre produção ao entrar."""
+    manifest = Candidate(3, "homolog", "prod", "a" * 40, {"apps-api": ("ghcr.io/acme/x", D2)})
+    (tmp_path / candidate_path(3)).parent.mkdir(parents=True)
+    (tmp_path / candidate_path(3)).write_text(dump_yaml(manifest.to_doc()))
+    prs = FakePRs()
+    frozen = ReleaseContext("a" * 40, "main", paused=("prod",))
+    lines = promote_candidate(prs, Worktree(tmp_path), frozen, [HOMOLOG, PROD], 3)  # type: ignore[arg-type]
+    assert lines == ["candidata 3: prod congelado (entrega.pausar); produção não aberta"]
+    assert prs.titles == []

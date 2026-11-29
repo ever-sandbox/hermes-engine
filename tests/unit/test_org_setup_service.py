@@ -49,6 +49,8 @@ def _state(**extra: Any) -> dict[str, Any]:
             "name": "app",
             "allow_auto_merge": True,
             "allow_squash_merge": True,
+            "allow_merge_commit": False,
+            "allow_rebase_merge": False,
             "delete_branch_on_merge": True,
         },
         "/repos/acme/app/branches": [{"name": "main"}],

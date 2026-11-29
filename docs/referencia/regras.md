@@ -8,6 +8,7 @@
 | CFG011 | block | não | imagem de overlay sem `digest: sha256:...` ou com tag |
 | CFG012 | block | não | target do plano com Dockerfile sem `infra/kubernetes/kustomize/<alvo>/base/kustomization.yaml` (a promoção geraria overlay que não renderiza) |
 | POL001 | block | não | `seguranca` abaixo do piso da org |
+| CMT001 | block | não | título do PR (vira a mensagem do squash e a versão) fora de Conventional Commits; PRs do próprio Hermes (branch `hermes/`) ficam de fora |
 | GOV001 | info | — | adoção: a base não tem `hermes.yml`, então vale o do head |
 | GOV008 | block | não | o PR adiciona waiver junto com outras mudanças |
 | GOV009 | block | não | o PR afrouxa `seguranca` em relação à base |
@@ -34,8 +35,8 @@
 ## Como um waiver dispensa um achado
 
 O waiver ativo (`.hermes/waivers.yml` da branch base, validado por WAI001–WAI003) tem `regra`
-igual ao nome de um gate executado (`test`, `sast`, `vulnerability`, `sca`, `sbom`,
-`signature`) e `alvo` igual ao caminho de um target, ou nenhum `alvo` para valer no
+igual ao nome de um gate executado (`test`, `sast`, `vulnerability`, `sca`, `sbom`) e `alvo` igual ao caminho de um target, ou nenhum `alvo` para valer no
 repositório inteiro. O achado desse gate nesse target continua no relatório, como `info` e com
 "dispensado por waiver de <dono> até <data>", e o resultado do gate fica `waived`. Achados não
-dispensáveis (coluna acima) e vulnerabilidades CRITICAL nunca são dispensados.
+dispensáveis (coluna acima, incluindo os de `signature`) e vulnerabilidades CRITICAL nunca
+são dispensados.

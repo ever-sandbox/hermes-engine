@@ -20,6 +20,7 @@ from hermes.adapters.yaml_loader import load_contract, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.ci_event import EventFacts, needs_verdict
+from hermes.domain.commits import title_finding
 from hermes.domain.findings import ExitCode, Finding
 from hermes.domain.org_setup import REQUIRED_CHECK
 from hermes.domain.signature import SignerIdentity
@@ -109,7 +110,9 @@ def _ci(args: argparse.Namespace) -> int:
     floor, policy = load_org(org, org_source)
     dev, dev_findings = dev_mode(org, org_source)
     facts = event_facts(args)
-    extra = (*dev_findings, *_approval_findings(args, facts, slug, dev, (org, org_source)))
+    title = title_finding(facts.pr_title, facts.pr_branch)
+    approvals = _approval_findings(args, facts, slug, dev, (org, org_source))
+    extra = (*dev_findings, *approvals, *((title,) if title else ()))
     exec_options = _exec_options(args, facts, _engine_repo(org, org_source))
     ctx = CiContext(slug, facts, args.engine_ref, run_url(), floor, policy, exec_options, extra)
     report = run_ci(GitRepo(args.repo), Worktree(args.repo), ctx, date.today())

@@ -12,7 +12,7 @@ já tinha a regra (Conventional Commits por unidade do monorepo), validada com o
   - os demais tipos não sobem;
   - sem tag anterior, parte de 0.0.0 e nunca fica abaixo de 0.1.0.
 - **Commit que toca vários targets.** Cada target decide, nesta ordem:
-  1. o rodapé `Versao: <alvo>=<major|minor|patch|nenhuma>`;
+  1. o rodapé `Versao: <alvo>=<major|minor|patch|nenhuma>` (`Versão:` também vale desde a v0.21.0);
   2. o escopo que nomeia o target (`feat(pix-api,receipt-kit): ...`);
   3. sem escopo, ou com escopo que não é target, o tipo vale para todos;
   4. um target tocado mas fora dos escopos recebe `patch` quando o commit é versionável.
@@ -39,3 +39,7 @@ já tinha a regra (Conventional Commits por unidade do monorepo), validada com o
 - Para a versão ficar certa, o checkout precisa de `fetch-depth: 0`, que já é exigido.
 - Sem tags no repositório, todo target começa em 0.1.0.
 - Ainda não tratado: a linha de manutenção `release/X.Y` (só patch).
+- Desde a v0.21.0, o título do PR (que vira a mensagem do squash) precisa seguir Conventional
+  Commits (CMT001, bloqueante e não dispensável), e o `hermes setup org` deixa só o squash
+  ligado nos repositórios. Sem isso, um título fora do padrão gerava versão errada em silêncio.
+  O caller escuta `pull_request: edited` para reavaliar quando o título muda.

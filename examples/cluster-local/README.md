@@ -90,13 +90,15 @@ que falta (por exemplo, se apareceu um target novo, ele cria o Secret no namespa
 
 ### Quais repositórios
 
-Por padrão, os de [`repos.txt`](repos.txt) (um URL por linha). Para usar outros sem editar o
-arquivo:
+Por padrão, os de [`repos.txt`](repos.txt): os dois sandboxes (`sandbox-single` e
+`demo-varejo-loja`), um por linha. Um nome sozinho vira `https://github.com/<org>/<nome>`, e a
+`<org>` padrão é a mesma do `origin` deste checkout do hermes-engine. Para usar outra org, defina
+`HERMES_ORG`. Um URL completo é usado como está. Para trocar a lista sem editar o arquivo:
 
 ```bash
-GHCR_TOKEN=$(gh auth token) ./up.sh https://github.com/<org>/<repo-a> https://github.com/<org>/<repo-b>
+GHCR_TOKEN=$(gh auth token) ./up.sh <repo-a> https://github.com/<outra-org>/<repo-b>
 # ou
-HERMES_REPOS="https://github.com/<org>/<repo-a>" ./up.sh
+HERMES_ORG=<org> HERMES_REPOS="<repo-a> <repo-b>" ./up.sh
 ```
 
 Outras variáveis: `HERMES_REVISION` (branch, padrão `main`), `CLUSTER_NAME` (padrão `hermes`),

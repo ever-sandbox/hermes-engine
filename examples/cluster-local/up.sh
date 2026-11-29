@@ -4,10 +4,12 @@
 #
 # Uso:
 #   GHCR_TOKEN=$(gh auth token) ./up.sh                 # repos de repos.txt
-#   GHCR_TOKEN=... ./up.sh https://github.com/<org>/<repo> ...
+#   GHCR_TOKEN=... ./up.sh <repo> https://github.com/<org>/<outro-repo> ...
 #
 # Variáveis (todas opcionais):
-#   HERMES_REPOS      lista de URLs git separadas por espaço (padrão: repos.txt ao lado)
+#   HERMES_REPOS      repos separados por espaço: nome ou URL git (padrão: repos.txt ao lado)
+#   HERMES_ORG        org do GitHub para os nomes sem URL (padrão: a org do remote origin
+#                     deste checkout do hermes-engine)
 #   HERMES_REVISION   branch que o Argo CD acompanha (padrão: main)
 #   CLUSTER_NAME      nome do cluster kind (padrão: hermes)
 #   GHCR_TOKEN        token com leitura de pacotes; se vazio, não cria imagePullSecret
@@ -44,6 +46,21 @@ else
   REPOS="$(grep -vE '^\s*(#|$)' "$HERE/repos.txt" | tr '\n' ' ')"
 fi
 [ -n "${REPOS// /}" ] || { echo "nenhum repositório informado"; exit 1; }
+
+# Nomes sem URL viram https://github.com/<org>/<nome>; a org padrão é a do origin deste checkout.
+if [ -z "${HERMES_ORG:-}" ]; then
+  origin="$(git -C "$HERE" remote get-url origin 2>/dev/null || true)"
+  HERMES_ORG="$(printf '%s' "$origin" | sed -nE 's#^.*github\.com[:/]([^/]+)/.*$#\1#p')"
+fi
+urls=""
+for r in $REPOS; do
+  case "$r" in
+    http*://*) urls+="$r " ;;
+    *) [ -n "$HERMES_ORG" ] || { echo "defina HERMES_ORG (org do GitHub dos repos)"; exit 1; }
+       urls+="https://github.com/${HERMES_ORG}/${r} " ;;
+  esac
+done
+REPOS="$urls"
 
 # Cada pod (e o próprio kind) gasta instâncias inotify do SEU usuário; 128 (padrão comum) não basta.
 inotify="$(cat /proc/sys/fs/inotify/max_user_instances 2>/dev/null || echo 0)"

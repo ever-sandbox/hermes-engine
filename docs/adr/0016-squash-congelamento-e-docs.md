@@ -60,9 +60,7 @@ v0.23.0 sobre esses pontos.
   execução é uma revisão, uma edição do título ou uma atualização da branch. O PR de produção
   sempre passa por isso, porque a aprovação (PRD001) dispara o CI. Já um PR de ambiente
   não produtivo com o check verde de antes do congelamento ainda pode ser mergeado sem nova
-  execução. Fechar esse caso exige `strict_required_status_checks_policy` no ruleset ou a
-  reavaliação dos PRs abertos no push que congela; os dois ficam como próximos passos.
-- O ENV001 vale no evento `pull_request`. Na fila de merge (`merge_group`), não há título nem
-  branch do PR para reconhecer o rollback, e a regra não roda.
+  execução. **Atualização (v0.24.0):** com a fila de merge ligada, esse caso fecha: a fila
+  reavalia o PR contra a `main` atual, inclusive o ENV001 (ADR 0018).
 - `docs/` dentro de `src/` (ou em outra subpasta) continua no hash. Só o topo da pasta do
   target é documentação por convenção.

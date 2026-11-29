@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -36,7 +37,21 @@ def event_facts(args: argparse.Namespace) -> EventFacts:
     if not name:
         return EventFacts("local", GitRepo(args.repo).resolve(args.head), args.base)
     payload: dict[str, Any] = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    return facts_from_event(name, payload, os.environ["GITHUB_SHA"])
+    facts = facts_from_event(name, payload, os.environ["GITHUB_SHA"])
+    if facts.event == "merge_group" and facts.pr_number is not None:
+        return _with_queued_pr(facts)
+    return facts
+
+
+def _with_queued_pr(facts: EventFacts) -> EventFacts:
+    """Na fila de merge, título e branch do PR vêm da API (o evento não os traz).
+
+    Sem eles, as regras de PR (CMT001, ENV001) seriam avaliadas sem a identidade do PR. Se a API
+    falhar, o erro sobe como infraestrutura: a fila não aprova às cegas.
+    """
+    slug = os.environ["GITHUB_REPOSITORY"]
+    pr = client_from_env().get(f"/repos/{slug}/pulls/{facts.pr_number}") or {}
+    return replace(facts, pr_title=pr.get("title"), pr_branch=pr.get("head", {}).get("ref"))
 
 
 def run_url() -> str | None:

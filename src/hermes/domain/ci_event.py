@@ -4,13 +4,22 @@ O contexto (PR, merge queue, push, agendado) vem só do evento do GitHub, nunca 
 config. Assim um PR não consegue se passar por execução confiável.
 """
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["EventFacts", "facts_from_event", "needs_verdict"]
+__all__ = ["EventFacts", "facts_from_event", "needs_verdict", "queue_pr_number"]
 
 _ZERO_SHA = "0" * 40
+_QUEUE_REF = re.compile(r"/pr-(\d+)-[0-9a-f]{40}$")
+"""Branch da fila de merge: ``refs/heads/gh-readonly-queue/<base>/pr-<N>-<sha>``."""
+
+
+def queue_pr_number(head_ref: str | None) -> int | None:
+    """Número do PR que a fila de merge está testando (a fila entra um PR por vez)."""
+    match = _QUEUE_REF.search(head_ref or "")
+    return int(match.group(1)) if match else None
 
 
 @dataclass(frozen=True)
@@ -41,7 +50,8 @@ def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: st
         )
     if event_name == "merge_group":
         group = payload["merge_group"]
-        return EventFacts(event_name, group["head_sha"], group["base_sha"])
+        number = queue_pr_number(group.get("head_ref"))
+        return EventFacts(event_name, group["head_sha"], group["base_sha"], number)
     if event_name == "push":
         before = payload.get("before")
         base = before if before and before != _ZERO_SHA else None

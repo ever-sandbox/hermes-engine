@@ -22,3 +22,4 @@ aceito não é editado: é substituído por outro.
 | [0015](0015-imagem-com-id-do-target.md) | Imagem com o ID do target | aceito |
 | [0016](0016-squash-congelamento-e-docs.md) | Squash pelo PR, ambiente congelado e docs fora do hash | aceito |
 | [0017](0017-identidade-visual-nos-prs.md) | Identidade visual do Hermes nos PRs | aceito |
+| [0018](0018-fila-de-merge.md) | Fila de merge reavalia o PR contra a main atual | aceito |

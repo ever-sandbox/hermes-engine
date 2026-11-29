@@ -1,0 +1,5 @@
+# Repositórios que o Argo CD acompanha (um URL git por linha).
+# Cada um precisa ter overlays em infra/kubernetes/kustomize/<target>/overlays/<env>.
+# Para trocar a lista sem editar este arquivo: HERMES_REPOS="url1 url2" ./up.sh  (ou ./up.sh url1 url2)
+https://github.com/ever-sandbox/sandbox-single
+https://github.com/ever-sandbox/demo-varejo-loja

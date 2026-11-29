@@ -20,4 +20,5 @@ aceito não é editado: é substituído por outro.
 | [0013](0013-semver-por-target.md) | SemVer por target a partir dos commits | aceito |
 | [0014](0014-cache-por-conteudo.md) | Imagem reaproveitada pelo hash de conteúdo | aceito |
 | [0015](0015-imagem-com-id-do-target.md) | Imagem com o ID do target | aceito |
+| [0016](0016-squash-congelamento-e-docs.md) | Squash pelo PR, ambiente congelado e docs fora do hash | aceito |
 | [0017](0017-identidade-visual-nos-prs.md) | Identidade visual do Hermes nos PRs | aceito |

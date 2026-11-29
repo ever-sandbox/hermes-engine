@@ -126,17 +126,21 @@ _MERGE_SETTINGS = {
     "allow_merge_commit": False,
     "allow_rebase_merge": False,
     "delete_branch_on_merge": True,
+    # O squash usa o título (validado pelo CMT001) e o corpo do PR, onde ficam os rodapés
+    # ``Versão:``/``BREAKING CHANGE:``; mensagens de commits intermediários ficam de fora.
+    "squash_merge_commit_title": "PR_TITLE",
+    "squash_merge_commit_message": "PR_BODY",
 }
 
 
 def _merge_settings(gh: GitHubClient, repo: str, info: dict[str, Any]) -> Step:
     if all(info.get(k) == v for k, v in _MERGE_SETTINGS.items()):
-        return Step("ok", f"{repo} merge", "só squash + auto-merge + apagar branch")
+        return Step("ok", f"{repo} merge", "só squash (título + corpo do PR) + auto-merge")
     wrong = sorted(k for k, v in _MERGE_SETTINGS.items() if info.get(k) != v)
     return Step(
         "atualizar",
         f"{repo} merge",
-        f"ajustar {', '.join(wrong)} (só squash, auto-merge para promoções, apagar branch)",
+        f"ajustar {', '.join(wrong)} (squash com título e corpo do PR, auto-merge, apagar branch)",
         partial(gh.call, "PATCH", f"/repos/{repo}", _MERGE_SETTINGS),
     )
 

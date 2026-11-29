@@ -10,7 +10,9 @@
   2. escopo que nomeia o target (``feat(pix-api,receipt-kit): ...``) aplica o tipo;
   3. sem escopo, ou escopo que não é target (``fix(deps): ...``), o tipo vale para todos;
   4. target tocado fora dos escopos recebe ``patch`` se o commit é versionável.
-- Squash do GitHub com ``COMMIT_MESSAGES``: cada ``* tipo(escopo): ...`` do corpo é um commit.
+- O squash usa título + corpo do PR (``PR_TITLE``/``PR_BODY``, ADR 0016): o título é o
+  assunto e os rodapés vêm do corpo. Linhas ``* tipo(escopo): ...`` no corpo ainda contam como
+  commits (compatível com squashes antigos com ``COMMIT_MESSAGES`` e com corpo escrito assim).
 """
 
 import re

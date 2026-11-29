@@ -4,7 +4,7 @@ from collections.abc import Sequence
 
 from hermes.adapters.git import GitError, GitRepo
 from hermes.contracts.report import VersionInfo
-from hermes.domain.content_hash import ROOT_EXCLUDED
+from hermes.domain.content_hash import DOCS_EXCLUDED, ROOT_EXCLUDED
 from hermes.domain.targets import Target
 from hermes.domain.versioning import (
     commit_level,
@@ -21,8 +21,13 @@ _ROOT_EXCLUDES = (".", *(f":(exclude){p}" for p in ROOT_EXCLUDED))
 
 
 def target_paths(target: Target) -> tuple[str, ...]:
-    """Caminhos que versionam o target; o da raiz ignora infra e configuração do Hermes."""
-    return (target.path,) if target.path else _ROOT_EXCLUDES
+    """Caminhos que versionam o target: o mesmo que entra no hash de conteúdo (ADR 0016).
+
+    O da raiz ignora infra e configuração do Hermes; todos ignoram a própria documentação.
+    """
+    if not target.path:
+        return _ROOT_EXCLUDES
+    return (target.path, *(f":(exclude){target.path}/{p}" for p in DOCS_EXCLUDED))
 
 
 def target_versions(

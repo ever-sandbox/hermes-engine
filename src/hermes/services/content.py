@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 
 from hermes.adapters.git import GitRepo
-from hermes.domain.content_hash import closure, content_hash, in_root_target
+from hermes.domain.content_hash import closure, content_hash, in_root_target, in_target_content
 from hermes.domain.targets import Target
 
 __all__ = ["target_hashes"]
@@ -21,5 +21,6 @@ def target_hashes(
             hashes[target.id] = content_hash(entries)
             continue
         paths = tuple(sorted(by_id[i].path for i in closure(target.id, graph) if i in by_id))
-        hashes[target.id] = content_hash(repo.tree_entries(rev, paths))
+        files = repo.tree_entries(rev, paths)
+        hashes[target.id] = content_hash(e for e in files if in_target_content(e[0], paths))
     return hashes

@@ -23,6 +23,7 @@ from hermes.contracts.report import HermesReport
 from hermes.domain.ci_event import EventFacts, needs_verdict
 from hermes.domain.commits import title_finding
 from hermes.domain.findings import ExitCode, Finding
+from hermes.domain.freeze import PrIdentity
 from hermes.domain.org_setup import REQUIRED_CHECK
 from hermes.domain.signature import SignerIdentity
 from hermes.entrypoints.event_context import (
@@ -37,6 +38,7 @@ from hermes.entrypoints.event_context import (
 from hermes.services.approvals import production_findings
 from hermes.services.ci_run import CiContext, run_ci
 from hermes.services.execute import ExecOptions
+from hermes.services.freeze import FreezeCheck, frozen_environment_findings
 from hermes.services.org_setup import apply_steps, plan_setup
 from hermes.services.release_policy import ReleaseCheck, release_findings
 from hermes.services.report_markdown import COMMENT_MARKER, report_markdown
@@ -106,6 +108,18 @@ def _approval_findings(
     ]
 
 
+def _freeze_findings(args: argparse.Namespace, facts: EventFacts) -> list[Finding]:
+    if facts.pr_number is None or facts.base_sha is None:
+        return []
+    check = FreezeCheck(
+        pr=PrIdentity(facts.pr_number, facts.pr_title, facts.pr_branch),
+        changed=changed_files(args, facts),
+        read_base=partial(GitRepo(args.repo).read_file, facts.base_sha),
+        read_head=Worktree(args.repo).read,
+    )
+    return frozen_environment_findings(check)
+
+
 def _ci(args: argparse.Namespace) -> int:
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     org, org_source = org_text(args, slug)
@@ -114,7 +128,8 @@ def _ci(args: argparse.Namespace) -> int:
     facts = event_facts(args)
     title = title_finding(facts.pr_title, facts.pr_branch)
     approvals = _approval_findings(args, facts, slug, dev, (org, org_source))
-    extra = (*dev_findings, *approvals, *((title,) if title else ()))
+    frozen = _freeze_findings(args, facts)
+    extra = (*dev_findings, *approvals, *frozen, *((title,) if title else ()))
     exec_options = _exec_options(args, facts, _engine_repo(org, org_source))
     ctx = CiContext(slug, facts, args.engine_ref, run_url(), floor, policy, exec_options, extra)
     report = run_ci(GitRepo(args.repo), Worktree(args.repo), ctx, date.today())

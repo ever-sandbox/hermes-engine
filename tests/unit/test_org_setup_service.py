@@ -52,6 +52,8 @@ def _state(**extra: Any) -> dict[str, Any]:
             "allow_merge_commit": False,
             "allow_rebase_merge": False,
             "delete_branch_on_merge": True,
+            "squash_merge_commit_title": "PR_TITLE",
+            "squash_merge_commit_message": "PR_BODY",
         },
         "/repos/acme/app/branches": [{"name": "main"}],
         "file:acme/app:hermes.yml": HERMES_YML,
@@ -98,3 +100,18 @@ def test_second_run_is_all_ok() -> None:
     )
     steps = plan_setup(FakeGitHub(state), "acme", ORG_YML)
     assert {s.status for s in steps} == {"ok", "pular"}
+
+
+def test_squash_defaults_are_corrected_to_pr_title_and_body() -> None:
+    """Regressão: o padrão do GitHub usa a mensagem do commit em PR de um commit só."""
+    state = _state()
+    state["/repos/acme/app"] = {
+        **state["/repos/acme/app"],
+        "squash_merge_commit_title": "COMMIT_OR_PR_TITLE",
+        "squash_merge_commit_message": "COMMIT_MESSAGES",
+    }
+    steps = plan_setup(FakeGitHub(state), "acme", ORG_YML)
+    merge = next(s for s in steps if s.target == "acme/app merge")
+    assert merge.status == "atualizar"
+    assert "squash_merge_commit_message" in merge.detail
+    assert "squash_merge_commit_title" in merge.detail

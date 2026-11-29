@@ -3,7 +3,7 @@ from typing import Any
 
 from hermes.adapters.worktree import Worktree
 from hermes.domain.promotion import overlay_path
-from hermes.domain.rollback import is_rollback_commit, previous_digest
+from hermes.domain.rollback import is_promotion_commit, is_rollback_commit, previous_digest
 from hermes.services.promote import PromoteHooks, PromoteInput, promote
 from hermes.services.smoke import SmokeResult
 from tests.unit.test_promotion import CONFIG, D1, D2, TRUSTED, FakePRs
@@ -143,6 +143,16 @@ def test_squash_subject_of_single_commit_is_detected() -> None:
     assert is_rollback_commit("chore(hermes): rollback dev (#23)")
     assert is_rollback_commit("hermes: rollback prod (abc1234) (#30)")
     assert not is_rollback_commit("chore(hermes): promover dev")
+
+
+def test_pr_title_squash_subjects_are_classified() -> None:
+    """Com ``PR_TITLE`` o assunto do squash é o título do PR do Hermes mais ``(#N)``."""
+    assert is_rollback_commit("hermes: rollback prod (abc1234) (#41)")
+    assert is_promotion_commit("hermes: promover hml (abc1234) (#42)")
+    assert is_promotion_commit("hermes: promover prod com a candidata 3 (abc1234) (#43)")
+    for subject in ("hermes: promover hml (abc1234) (#42)", "hermes: candidata 3 para prod (#44)"):
+        assert not is_rollback_commit(subject)
+    assert not is_promotion_commit("hermes: candidata 3 para prod (abc1234) (#44)")
 
 
 def test_digest_history_detects_rollback_even_with_unknown_subject(tmp_path: Path) -> None:

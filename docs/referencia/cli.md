@@ -66,5 +66,7 @@ hermes setup org <org> --config hermes-org.yml            # plano (dry-run)
 hermes setup org <org> --config hermes-org.yml --apply    # aplica o mesmo plano
 ```
 
+Em cada repositório, deixa só o squash ligado, com o título e o corpo do PR como mensagem
+(`PR_TITLE`/`PR_BODY`, ADR 0016), além de auto-merge e apagar a branch depois do merge.
 O comando é idempotente. Repos vazios ou inexistentes são pulados. Valores de secrets nunca
 passam pelo Hermes: o comando só confere se `HERMES_PAT` existe e mostra como criá-lo.

@@ -8,7 +8,7 @@
 | CFG011 | block | não | imagem de overlay sem `digest: sha256:...` ou com tag |
 | CFG012 | block | não | target do plano com Dockerfile sem `infra/kubernetes/kustomize/<alvo>/base/kustomization.yaml` (a promoção geraria overlay que não renderiza) |
 | POL001 | block | não | `seguranca` abaixo do piso da org |
-| CMT001 | block | não | título do PR (vira a mensagem do squash e a versão) fora de Conventional Commits; PRs do próprio Hermes (branch `hermes/`) ficam de fora |
+| CMT001 | block | não | título do PR (vira o assunto do squash e a versão; o corpo do PR vira o corpo) fora de Conventional Commits; PRs do próprio Hermes (branch `hermes/`) ficam de fora |
 | GOV001 | info | — | adoção: a base não tem `hermes.yml`, então vale o do head |
 | GOV008 | block | não | o PR adiciona waiver junto com outras mudanças |
 | GOV009 | block | não | o PR afrouxa `seguranca` em relação à base |
@@ -19,6 +19,7 @@
 | REL001 | block | não | o PR altera ou remove arquivo já liberado em `infra/releases/` |
 | REL002 | block | não | digest novo em overlay de produção fora de uma candidata aceita |
 | PRD001 | block | não | PR de promoção para produção sem APPROVED de aprovador permitido (o autor não conta). `aprovadores: []` herda `aprovadores_padrao` da org |
+| ENV001 | block | não | o PR altera overlay (`infra/kubernetes/kustomize/<alvo>/overlays/<env>/`), candidata ou aceite de um ambiente em `ciclo.entrega.pausar` da branch base. Descongele num PR próprio antes. O PR de rollback do Hermes (título `hermes: rollback`, branch `hermes/rollback-`) passa |
 | TST001 | block/warn | sim | build ou testes de um alvo falharam |
 | SEC001 | block | não | gitleaks encontrou segredo |
 | SAS001 | block/warn | sim | Semgrep encontrou achado |

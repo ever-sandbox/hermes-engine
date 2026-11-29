@@ -263,3 +263,32 @@ def test_content_hash_changes_with_code_and_dependencies_only(repo: Path) -> Non
     assert after["libs-core"] != before["libs-core"]
     assert after["apps-api"] != before["apps-api"]
     assert after["apps-web"] == before["apps-web"]
+
+
+def test_docs_inside_a_target_do_not_change_its_hash(repo: Path) -> None:
+    """Documentação na pasta do target (e da dependência) não muda hash nem versão."""
+    from hermes.adapters.git import GitRepo  # noqa: PLC0415
+    from hermes.services.content import target_hashes  # noqa: PLC0415
+    from hermes.services.snapshot import take_snapshot  # noqa: PLC0415
+    from hermes.services.versioning import target_versions  # noqa: PLC0415
+
+    gitrepo = GitRepo(repo)
+
+    def hashes() -> dict[str, str]:
+        snap = take_snapshot(gitrepo, "HEAD")
+        return target_hashes(gitrepo, snap.sha, snap.targets, snap.graph)
+
+    def levels() -> dict[str, str]:
+        targets = take_snapshot(gitrepo, "HEAD").targets
+        ids = [t.id for t in targets]
+        return {v.target: v.level for v in target_versions(gitrepo, "HEAD", targets, ids)}
+
+    before, levels_before = hashes(), levels()
+    for path in ("apps/api/docs/index.md", "apps/api/mkdocs.yml", "libs/core/catalog-info.yaml"):
+        write(repo, path)
+    commit(repo, "fix: techdocs")
+    assert hashes() == before
+    assert levels() == levels_before
+    write(repo, "apps/api/src/docs/Guia.cs")
+    commit(repo, "feat: guia")
+    assert hashes()["apps-api"] != before["apps-api"]

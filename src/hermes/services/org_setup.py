@@ -192,6 +192,24 @@ def _wanted(gov: _Gov, config: HermesRepoConfig | str) -> tuple[dict[str, Any], 
     return desired_ruleset(replace(gov.spec, approvals=approvals)), note
 
 
+_SECURITY = ("secret_scanning", "secret_scanning_push_protection")
+
+
+def _security(gh: GitHubClient, repo: str, info: dict[str, Any]) -> Step:
+    """Varredura de segredos e bloqueio no push ligados (GOV-SEC-001 da política da org)."""
+    current = info.get("security_and_analysis") or {}
+    off = [k for k in _SECURITY if (current.get(k) or {}).get("status") != "enabled"]
+    if not off:
+        return Step("ok", f"{repo} segredos", "secret scanning + push protection")
+    body = {"security_and_analysis": {k: {"status": "enabled"} for k in _SECURITY}}
+    return Step(
+        "atualizar",
+        f"{repo} segredos",
+        f"ligar {', '.join(off)}",
+        partial(gh.call, "PATCH", f"/repos/{repo}", body),
+    )
+
+
 def _repo_steps(gh: GitHubClient, repo: str, gov: _Gov) -> Iterator[Step]:
     info = gh.get(f"/repos/{repo}")
     if info is None:
@@ -202,6 +220,7 @@ def _repo_steps(gh: GitHubClient, repo: str, gov: _Gov) -> Iterator[Step]:
         return
     config = _repo_config(gh, repo)
     yield _merge_settings(gh, repo, info)
+    yield _security(gh, repo, info)
     yield _ruleset(gh, repo, *_wanted(gov, config))
     yield from _environments(gh, repo, config)
 

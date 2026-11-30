@@ -9,7 +9,13 @@ from datetime import date
 
 from hermes.domain.findings import Finding, FindingClass, Severity
 
-__all__ = ["MAX_DAYS", "DevModeSources", "dev_mode_status", "effective_dev_mode"]
+__all__ = [
+    "MAX_DAYS",
+    "DevModeSources",
+    "dev_mode_status",
+    "effective_dev_mode",
+    "ruleset_approvals",
+]
 
 MAX_DAYS = 90
 
@@ -60,3 +66,16 @@ def effective_dev_mode(src: DevModeSources, today: date) -> tuple[bool, tuple[Fi
         return False, (*findings, Finding("DEV004", Severity.WARN, FindingClass.POLICY, msg, fix))
     repo_active, repo_findings = dev_mode_status(src.repo, today, repo=True)
     return repo_active, (*findings, *repo_findings)
+
+
+def ruleset_approvals(
+    org_minimum: int, repo_until: date | None, allowed: bool, today: date
+) -> tuple[int, date | None]:
+    """Aprovações exigidas pelo ruleset do GitHub no repo (e até quando vale o modo).
+
+    Em modo desenvolvimento do repo (permitido e válido), 0: o GitHub não deixa o autor
+    aprovar o próprio PR, então só a etiqueta do Hermes não bastaria. Fora dele, o da org.
+    """
+    if allowed and dev_mode_status(repo_until, today, repo=True)[0]:
+        return 0, repo_until
+    return org_minimum, None

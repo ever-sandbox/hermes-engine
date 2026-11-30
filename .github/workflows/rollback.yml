@@ -29,6 +29,9 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes rollback --ambiente "${{ inputs.ambiente }}" --motivo "${{ inputs.motivo }}"
+      - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes rollback --ambiente "$HERMES_AMBIENTE" --motivo "$HERMES_MOTIVO"
         env:
           HERMES_TOKEN: ${{ secrets.hermes-token }}
+          # Texto livre de quem disparou: só por variável de ambiente, nunca no comando.
+          HERMES_AMBIENTE: ${{ inputs.ambiente }}
+          HERMES_MOTIVO: ${{ inputs.motivo }}

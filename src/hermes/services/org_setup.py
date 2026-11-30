@@ -5,14 +5,17 @@ Idempotente: rodar de novo só mostra "ok". Valores de secrets nunca passam por 
 """
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date
 from functools import partial
 from typing import Any
 
 from hermes.adapters.github import GitHubClient
+from hermes.adapters.worktree import read_template
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig
 from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.domain.dev_mode import ruleset_approvals
 from hermes.domain.org_setup import (
     RULESET_NAME,
     GovernanceSpec,
@@ -48,6 +51,25 @@ def _org_file(gh: GitHubClient, org: str, text: str) -> Step:
     return Step("criar" if current is None else "atualizar", f"{repo}:{ORG_FILE}", "", write)
 
 
+GOVERNANCE_WORKFLOW = ".github/workflows/hermes-governanca.yml"
+
+
+def _governance_workflow(gh: GitHubClient, org: str, config: HermesOrgConfig) -> Step:
+    """Workflow agendado no repo ``.github`` que reaplica a governança todo dia."""
+    repo = f"{org}/.github"
+    values = {"ENGINE_REPO": config.engine.repo, "ENGINE_REF": config.engine.ref}
+    text = read_template("governance-caller.yml.tmpl")
+    for key, value in values.items():
+        text = text.replace(f"@@{key}@@", value)
+    current = gh.read_file(repo, GOVERNANCE_WORKFLOW)
+    target = f"{repo}:{GOVERNANCE_WORKFLOW}"
+    if current is not None and current[0] == text:
+        return Step("ok", target, "reaplica a governança todo dia")
+    message = "chore: governança diária via hermes setup org"
+    write = partial(gh.write_file, repo, GOVERNANCE_WORKFLOW, text, message)
+    return Step("criar" if current is None else "atualizar", target, "todo dia", write)
+
+
 def _variables(gh: GitHubClient, org: str, config: HermesOrgConfig) -> Iterator[Step]:
     wanted = desired_variables(
         config.engine.repo, config.engine.ref, config.registry, config.runner
@@ -81,36 +103,41 @@ def _secret(gh: GitHubClient, org: str) -> Step:
     return Step("pendente", f"secret {PAT_SECRET}", hint)
 
 
-def _ruleset(gh: GitHubClient, repo: str, wanted: dict[str, Any]) -> Step:
+def _ruleset(gh: GitHubClient, repo: str, wanted: dict[str, Any], note: str) -> Step:
     summaries = gh.get(f"/repos/{repo}/rulesets") or []
     found = next((r for r in summaries if r.get("name") == RULESET_NAME), None)
     if found is None:
         return Step(
             "criar",
             f"{repo} ruleset",
-            "Hermes CI obrigatório, sem bypass",
+            f"Hermes CI obrigatório, sem bypass{note}",
             partial(gh.call, "POST", f"/repos/{repo}/rulesets", wanted),
         )
     path = f"/repos/{repo}/rulesets/{found['id']}"
     if contains(gh.get(path), wanted):
-        return Step("ok", f"{repo} ruleset", RULESET_NAME)
+        return Step("ok", f"{repo} ruleset", f"{RULESET_NAME}{note}")
     return Step(
         "atualizar",
         f"{repo} ruleset",
-        "divergente do desejado",
+        f"divergente do desejado{note}",
         partial(gh.call, "PUT", path, wanted),
     )
 
 
-def _environments(gh: GitHubClient, repo: str) -> Iterator[Step]:
+def _repo_config(gh: GitHubClient, repo: str) -> HermesRepoConfig | str:
+    """hermes.yml do branch padrão, ou o motivo de não ter um válido."""
     found = gh.read_file(repo, "hermes.yml")
     if found is None:
-        yield Step("pular", f"{repo} environments", "sem hermes.yml (rode hermes init)")
-        return
+        return "sem hermes.yml (rode hermes init)"
     try:
-        config = parse_contract(found[0], f"{repo}:hermes.yml", HermesRepoConfig)
+        return parse_contract(found[0], f"{repo}:hermes.yml", HermesRepoConfig)
     except ContractError as exc:
-        yield Step("pular", f"{repo} environments", f"hermes.yml inválido: {exc}")
+        return f"hermes.yml inválido: {exc}"
+
+
+def _environments(gh: GitHubClient, repo: str, config: HermesRepoConfig | str) -> Iterator[Step]:
+    if isinstance(config, str):
+        yield Step("pular", f"{repo} environments", config)
         return
     for env in config.ciclo.ambientes:
         path = f"/repos/{repo}/environments/{env.nome}"
@@ -145,7 +172,27 @@ def _merge_settings(gh: GitHubClient, repo: str, info: dict[str, Any]) -> Step:
     )
 
 
-def _repo_steps(gh: GitHubClient, repo: str, wanted: dict[str, Any]) -> Iterator[Step]:
+@dataclass(frozen=True)
+class _Gov:
+    """Governança da org para os rulesets; ``today`` decide se o modo dev do repo vale."""
+
+    spec: GovernanceSpec
+    repo_dev_allowed: bool
+    today: date
+
+
+def _wanted(gov: _Gov, config: HermesRepoConfig | str) -> tuple[dict[str, Any], str]:
+    """Ruleset desejado: em modo dev do repo (ADR 0022), sem aprovação obrigatória."""
+    dev = None if isinstance(config, str) else config.modo_dev
+    until = dev.expira if dev is not None and dev.autoaprovacao else None
+    approvals, active = ruleset_approvals(
+        gov.spec.approvals, until, gov.repo_dev_allowed, gov.today
+    )
+    note = f"; 0 aprovações (modo desenvolvimento até {active})" if active else ""
+    return desired_ruleset(replace(gov.spec, approvals=approvals)), note
+
+
+def _repo_steps(gh: GitHubClient, repo: str, gov: _Gov) -> Iterator[Step]:
     info = gh.get(f"/repos/{repo}")
     if info is None:
         yield Step("pular", repo, "repositório não existe")
@@ -153,21 +200,31 @@ def _repo_steps(gh: GitHubClient, repo: str, wanted: dict[str, Any]) -> Iterator
     if not gh.get(f"/repos/{repo}/branches"):
         yield Step("pular", repo, "repositório vazio; rode de novo depois do primeiro push")
         return
+    config = _repo_config(gh, repo)
     yield _merge_settings(gh, repo, info)
-    yield _ruleset(gh, repo, wanted)
-    yield from _environments(gh, repo)
+    yield _ruleset(gh, repo, *_wanted(gov, config))
+    yield from _environments(gh, repo, config)
 
 
-def plan_setup(gh: GitHubClient, org: str, config_text: str) -> list[Step]:
+def plan_setup(
+    gh: GitHubClient, org: str, config_text: str, today: date | None = None
+) -> list[Step]:
     """Plano completo, na ordem de aplicação (arquivo da org antes das proteções)."""
     config = parse_contract(config_text, ORG_FILE, HermesOrgConfig)
     gov = config.governanca
-    wanted = desired_ruleset(
-        GovernanceSpec(gov.aprovacoes_minimas, gov.code_owners, gov.fila_de_merge)
+    rules = _Gov(
+        GovernanceSpec(gov.aprovacoes_minimas, gov.code_owners, gov.fila_de_merge),
+        gov.modo_dev_no_repo,
+        today or date.today(),
     )
-    steps = [_org_file(gh, org, config_text), *_variables(gh, org, config), _secret(gh, org)]
+    steps = [
+        _org_file(gh, org, config_text),
+        _governance_workflow(gh, org, config),
+        *_variables(gh, org, config),
+        _secret(gh, org),
+    ]
     for name in gov.repositorios:
-        steps.extend(_repo_steps(gh, f"{org}/{name}", wanted))
+        steps.extend(_repo_steps(gh, f"{org}/{name}", rules))
     return steps
 
 

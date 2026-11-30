@@ -1,7 +1,8 @@
 """Execução do plano em contêiner: gates de repo, alvos por onda e imagens.
 
 Alvos de uma mesma onda rodam em paralelo; a onda seguinte só começa quando a anterior
-termina. Falha num gate ``block`` reprova; num gate ``observe`` vira aviso.
+termina. Falha num gate ``block`` reprova; num gate ``observe`` vira aviso. Sem bloqueio até
+aqui, o push confiável publica as imagens; os demais eventos só constroem (gate ``build``).
 """
 
 import asyncio
@@ -22,11 +23,12 @@ from hermes.domain.targets import Target
 from hermes.domain.versioning import build_tag
 from hermes.domain.waiving import GATE_RULE
 from hermes.services.config_validation import validate_overlays
+from hermes.services.image_build import build_waves
 from hermes.services.signature import SignatureJob, run_signature
 
 __all__ = ["EXECUTED_GATES", "ExecOptions", "ExecOutcome", "execute_plan"]
 
-EXECUTED_GATES = frozenset({Gate.TEST, Gate.SIGNATURE, *GATE_RECIPES})
+EXECUTED_GATES = frozenset({Gate.TEST, Gate.BUILD, Gate.SIGNATURE, *GATE_RECIPES})
 _FIX = {
     Gate.TEST: "Reproduza localmente com o comando do log e corrija build/testes do alvo.",
     Gate.SECRETS: "Remova o segredo, revogue-o na origem e reescreva o histórico se preciso.",
@@ -191,6 +193,21 @@ async def _build_tag(
     return (tag,) if result.ok else ()
 
 
+async def _images_or_build(
+    runner: ContainerRunner,
+    root: Path,
+    waves: Sequence[Sequence[Target]],
+    enforcement: Mapping[Gate, Enforcement],
+    opts: ExecOptions,
+) -> tuple[list[Artifact], frozenset[str], list[tuple[GateResult, Finding | None]]]:
+    """Push confiável: publica (build + push). Demais eventos: só build, sem publicar."""
+    if opts.publish:
+        artifacts, reused = await _images(runner, root, [t for w in waves for t in w], opts)
+        return artifacts, reused, []
+    build = enforcement.get(Gate.BUILD, Enforcement.OFF)
+    return [], frozenset(), await build_waves(runner, root, waves, build)
+
+
 async def _run(
     root: Path,
     waves: Sequence[Sequence[Target]],
@@ -206,10 +223,12 @@ async def _run(
         failed = bool(config) or any(
             f is not None and f.severity is Severity.BLOCK for _, f in judged
         )
-        flat = [t for wave in waves for t in wave]
-        artifacts, reused = (
-            ([], frozenset[str]()) if failed else await _images(runner, root, flat, opts)
+        artifacts, reused, built = (
+            ([], frozenset[str](), [])
+            if failed
+            else await _images_or_build(runner, root, waves, enforcement, opts)
         )
+        judged += built
         job = opts.signature_job(enforcement.get(Gate.SIGNATURE, Enforcement.OFF), artifacts)
         artifacts, signed = await run_signature(runner, job)
         judged += signed

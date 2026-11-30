@@ -48,6 +48,7 @@ class Gate(StrEnum):
     SECRETS = "secrets"
     SAST = "sast"
     TEST = "test"
+    BUILD = "build"
     VULNERABILITY = "vulnerability"
     SIGNATURE = "signature"
     SCA = "sca"
@@ -89,6 +90,8 @@ _MATRIX: Mapping[Gate, tuple[Enforcement, Enforcement, Enforcement, Enforcement]
             Gate.SECRETS: (_B, _B, _B, _B),
             Gate.SAST: (_X, _B, _B, _B),
             Gate.TEST: (_X, _B, _B, _B),
+            # Imagem quebrada não pode ser implantada: o build sem publicar bloqueia em todo nível.
+            Gate.BUILD: (_B, _B, _B, _B),
             Gate.VULNERABILITY: (_X, _X, _B, _B),
             Gate.SIGNATURE: (_X, _X, _B, _B),
             Gate.SCA: (_X, _O, _B, _B),

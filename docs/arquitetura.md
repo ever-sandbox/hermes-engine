@@ -69,6 +69,7 @@ Cada nível é um superconjunto do anterior.
 | secrets | block | block | block | block |
 | sast | – | block | block | block |
 | test | – | block | block | block |
+| build | block | block | block | block |
 | vulnerability | – | – | block | block |
 | signature | – | – | block | block |
 | sca | – | observe | block | block |
@@ -80,6 +81,9 @@ Cada nível é um superconjunto do anterior.
 bloqueiam sempre:
 - **`warn`:** a falha vira aviso no resumo do PR (exigência `warn`, achado `warn`).
 - **`observe`:** a falha só fica registrada como informação (exigência `observe`, achado `info`).
+
+O gate `build` constrói a imagem de cada alvo afetado **sem publicar** em PR, fila de merge e
+dispatch. No push da main a imagem é publicada como antes (ADR 0021).
 
 ## Gates que ninguém consegue contornar
 

@@ -21,6 +21,7 @@
 | PRD001 | block | não | PR de promoção para produção sem APPROVED de aprovador permitido (o autor não conta). `aprovadores: []` herda `aprovadores_padrao` da org |
 | ENV001 | block | não | o PR altera overlay (`infra/kubernetes/kustomize/<alvo>/overlays/<env>/`), candidata ou aceite de um ambiente em `ciclo.entrega.pausar` da branch base. Descongele num PR próprio antes. O PR de rollback do Hermes (título `hermes: rollback`, branch `hermes/rollback-`) passa |
 | TST001 | block/warn | sim | build ou testes de um alvo falharam |
+| BLD001 | block/warn | não | em PR, fila de merge ou dispatch, o build da imagem de um alvo afetado (sem publicar) falhou. A mensagem traz o fim do erro e o comando para reproduzir na raiz do repo: `docker build -f <alvo>/Dockerfile .` (ADR 0021) |
 | SEC001 | block | não | gitleaks encontrou segredo |
 | SAS001 | block/warn | sim | Semgrep encontrou achado |
 | ENG001 | info | — | gates do nível ainda não executados por esta versão do engine |
@@ -39,7 +40,7 @@ O waiver ativo (`.hermes/waivers.yml` da branch base, validado por WAI001–WAI0
 igual ao nome de um gate executado (`test`, `sast`, `vulnerability`, `sca`, `sbom`) e `alvo` igual ao caminho de um target, ou nenhum `alvo` para valer no
 repositório inteiro. O achado desse gate nesse target continua no relatório, como `info` e com
 "dispensado por waiver de <dono> até <data>", e o resultado do gate fica `waived`. Achados não
-dispensáveis (coluna acima, incluindo os de `signature`) e vulnerabilidades CRITICAL nunca
+dispensáveis (coluna acima, incluindo os de `signature` e `build`) e vulnerabilidades CRITICAL nunca
 são dispensados.
 
 As regras de PR (CMT001, ENV001, ACE001, PRD001, REL001 e REL002) rodam no evento `pull_request` e, desde a v0.24.0, também na fila de merge (`merge_group`), contra a `main` atual (ADR 0018).

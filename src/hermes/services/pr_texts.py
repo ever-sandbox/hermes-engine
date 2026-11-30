@@ -15,6 +15,7 @@ from hermes.domain.reviewers import mentions
 __all__ = [
     "ImageRow",
     "ManualRequest",
+    "auto_merge_warning",
     "candidate_body",
     "candidate_rows",
     "image_section",
@@ -93,7 +94,9 @@ def promotion_body(
         )
     elif env.automatic:
         gate = alert(
-            Alert.NOTE, "**Auto-merge ligado.** Entra sozinho quando o `Hermes CI` passar."
+            Alert.NOTE,
+            "**Auto-merge pedido.** Entra sozinho quando o `Hermes CI` passar. Se o "
+            "repositório não permitir auto-merge, o log da entrega avisa e o merge é manual.",
         )
     else:
         gate = alert(Alert.NOTE, "**Promoção manual.** Faça o merge para promover.")
@@ -218,4 +221,15 @@ def superseded_comment(brand: Brand, note: str) -> str:
         brand,
         "PR substituído",
         [alert(Alert.NOTE, f"{note} Nada a fazer aqui: acompanhe o PR mais novo.")],
+    )
+
+
+def auto_merge_warning(number: int, error: str) -> str:
+    """Linha de log quando o GitHub recusa o auto-merge: o que houve e o que fazer."""
+    if "not allowed" in error.lower():
+        why = "o repositório não permite auto-merge (Settings → Allow auto-merge)"
+    else:
+        why = f"o GitHub recusou ({error})"
+    return (
+        f"⚠ PR #{number}: auto-merge não ligou: {why}. Faça o merge manual ou rode hermes setup org"
     )

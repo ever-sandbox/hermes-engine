@@ -21,6 +21,7 @@ from hermes.domain.rollback import (
     previous_digest,
     rollback_branch,
 )
+from hermes.services.overlays import try_auto_merge
 from hermes.services.pr_texts import rollback_body
 
 __all__ = [
@@ -125,9 +126,9 @@ def open_rollback(prs: PullRequests, repo: GitRepo, req: RollbackRequest) -> lis
     prs.open_branch_with_files(branch, head, files, title)
     body = rollback_body(req.brand, env, req.reason, files)
     number, node_id, url = prs.create(branch, req.base_branch, title, body)
-    if env.automatic:
-        prs.enable_auto_merge(node_id)
     lines = [f"PR de rollback #{number} aberto: {url}"]
+    if env.automatic:
+        lines += try_auto_merge(prs, number, node_id)
     if env.production and env.approvers:
         request = review_request(env.approvers, prs.repo.split("/")[0])
         if request:

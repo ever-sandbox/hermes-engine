@@ -18,6 +18,7 @@ from hermes.domain.branding import Brand
 from hermes.domain.ci_event import EventFacts, facts_from_event
 from hermes.domain.dev_mode import dev_mode_status
 from hermes.domain.findings import Finding
+from hermes.domain.org_setup import ungoverned_finding
 from hermes.services.approvals import with_org_approvers
 
 __all__ = [
@@ -25,6 +26,7 @@ __all__ = [
     "changed_files",
     "dev_mode",
     "event_facts",
+    "governance_findings",
     "org_text",
     "repo_config",
     "run_url",
@@ -113,6 +115,15 @@ def dev_mode(org_text: str | None, source: str) -> tuple[bool, tuple[Finding, ..
     if dev is None or not dev.autoaprovacao:
         return False, ()
     return dev_mode_status(dev.expira, date.today())
+
+
+def governance_findings(org_text: str | None, source: str, slug: str) -> tuple[Finding, ...]:
+    """GOV002 quando o repo do CI não é governado pela org. Sem hermes-org.yml, nada."""
+    if org_text is None or not os.environ.get("GITHUB_REPOSITORY") or "/" not in slug:
+        return ()
+    org = parse_contract(org_text, source, HermesOrgConfig)
+    found = ungoverned_finding(slug.split("/", 1)[1], org.governanca.repositorios)
+    return (found,) if found else ()
 
 
 ICON_PATH = "assets/hermes-icon.png"

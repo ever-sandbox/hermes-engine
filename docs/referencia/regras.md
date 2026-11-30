@@ -10,6 +10,7 @@
 | POL001 | block | não | `seguranca` abaixo do piso da org |
 | CMT001 | block | não | título do PR (vira o assunto do squash e a versão; o corpo do PR vira o corpo) fora de Conventional Commits; PRs do próprio Hermes (branch `hermes/`) ficam de fora |
 | GOV001 | info | — | adoção: a base não tem `hermes.yml`, então vale o do head |
+| GOV002 | warn | — | `hermes ci` num repositório fora de `governanca.repositorios` do `hermes-org.yml`: sem ruleset com o check obrigatório `Hermes CI`, ambientes, auto-merge e squash com o título do PR. Peça ao time da plataforma para incluir o repositório e rodar `hermes setup org --apply`. Só aparece com o `hermes-org.yml` disponível; nunca bloqueia |
 | GOV008 | block | não | o PR adiciona waiver junto com outras mudanças |
 | GOV009 | block | não | o PR afrouxa `seguranca` em relação à base |
 | WAI001 | warn | não | waiver expirado |

@@ -1,6 +1,7 @@
 """SemVer de cada target a partir das tags e dos commits do git (ADR 0013)."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from hermes.adapters.git import GitError, GitRepo
 from hermes.contracts.report import VersionInfo
@@ -15,9 +16,21 @@ from hermes.domain.versioning import (
     tag_prefix,
 )
 
-__all__ = ["target_paths", "target_versions"]
+__all__ = ["PrPreview", "target_paths", "target_versions"]
 
 _ROOT_EXCLUDES = (".", *(f":(exclude){p}" for p in ROOT_EXCLUDED))
+
+
+@dataclass(frozen=True)
+class PrPreview:
+    """PR em avaliação (pull_request/fila de merge): a base e o título do PR.
+
+    O squash usa o título do PR como mensagem do commit que entra na base. Por isso a prévia
+    da versão conta o título no lugar dos commits da branch.
+    """
+
+    base_sha: str
+    title: str
 
 
 def target_paths(target: Target) -> tuple[str, ...]:
@@ -31,23 +44,47 @@ def target_paths(target: Target) -> tuple[str, ...]:
 
 
 def target_versions(
-    repo: GitRepo, head: str, targets: Sequence[Target], all_ids: Sequence[str]
+    repo: GitRepo,
+    head: str,
+    targets: Sequence[Target],
+    all_ids: Sequence[str],
+    pr: PrPreview | None = None,
 ) -> tuple[VersionInfo, ...]:
-    """Versão de cada target; sem tags ou histórico legível, devolve vazio (só informativo)."""
+    """Versão de cada target; sem tags ou histórico legível, devolve vazio (só informativo).
+
+    Com ``pr``, a prévia é a do squash: commits da base desde a última tag mais o título do PR
+    (se o PR toca o target). Sem ``pr`` (push), valem os commits até ``head``.
+    """
     try:
         tags = repo.tags()
-        return tuple(_version(repo, head, t, tags, all_ids) for t in targets)
+        return tuple(_version(repo, head, t, tags, all_ids, pr) for t in targets)
     except GitError:
         return ()
 
 
+def _messages(
+    repo: GitRepo, head: str, since: str | None, paths: tuple[str, ...], pr: PrPreview | None
+) -> tuple[str, ...]:
+    """Mensagens que versionam o target, como ficarão depois do squash do PR."""
+    if pr is None:
+        return repo.messages(since, head, paths)
+    on_base = repo.messages(since, pr.base_sha, paths)
+    touched = bool(repo.messages(pr.base_sha, head, paths))
+    return (pr.title, *on_base) if touched else on_base
+
+
 def _version(
-    repo: GitRepo, head: str, target: Target, tags: Sequence[str], all_ids: Sequence[str]
+    repo: GitRepo,
+    head: str,
+    target: Target,
+    tags: Sequence[str],
+    all_ids: Sequence[str],
+    pr: PrPreview | None,
 ) -> VersionInfo:
     prefix = tag_prefix(target.id, not target.path)
     last = latest_stable(tags, prefix)
     since = release_tag(prefix, last) if last else None
-    messages = repo.messages(since, head, target_paths(target))
+    messages = _messages(repo, head, since, target_paths(target), pr)
     level = max_level(commit_level(m, target.id, all_ids) for m in messages)
     return VersionInfo(
         target=target.id,

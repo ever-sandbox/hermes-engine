@@ -4,9 +4,11 @@ Puro: recebe dicionários já lidos da API e devolve o que precisa mudar. Quem a
 serviço. Assim o plano do ``--dry-run`` e o que é aplicado são exatamente a mesma coisa.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
+
+from hermes.domain.findings import Finding, FindingClass, Severity
 
 __all__ = [
     "REQUIRED_CHECK",
@@ -15,6 +17,7 @@ __all__ = [
     "contains",
     "desired_ruleset",
     "desired_variables",
+    "ungoverned_finding",
 ]
 
 REQUIRED_CHECK = "Hermes CI"
@@ -113,3 +116,24 @@ def contains(actual: Any, wanted: Any) -> bool:
     if isinstance(wanted, list):
         return isinstance(actual, list) and _list_contains(actual, wanted)
     return bool(actual == wanted)
+
+
+def ungoverned_finding(repo: str, governed: Sequence[str]) -> Finding | None:
+    """GOV002 (aviso) quando ``repo`` não está em ``governanca.repositorios`` da org.
+
+    Sem a governança, o ``hermes setup org`` não aplicou ruleset, ambientes nem auto-merge:
+    o check não é obrigatório e as promoções automáticas não entram sozinhas. Nunca bloqueia.
+    """
+    if repo.lower() in {name.lower() for name in governed}:
+        return None
+    msg = (
+        f"o repositório '{repo}' não está em governanca.repositorios do hermes-org.yml: "
+        f"falta ruleset com o check obrigatório '{REQUIRED_CHECK}', ambientes, auto-merge e "
+        "squash com o título do PR. Sem isso o check não protege a main e as promoções "
+        "automáticas não entram sozinhas."
+    )
+    fix = (
+        "Peça ao time da plataforma para incluir o repositório em governanca.repositorios e "
+        "rodar hermes setup org --apply."
+    )
+    return Finding("GOV002", Severity.WARN, FindingClass.POLICY, msg, fix)

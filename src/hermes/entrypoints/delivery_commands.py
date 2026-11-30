@@ -180,8 +180,16 @@ def _promote(args: argparse.Namespace) -> int:
         _save_report(args.report, report, smoke, ["smoke indisponível: nada promovido"])
         return ExitCode.INFRASTRUCTURE_ERROR
     _save_report(args.report, report, smoke, lines)
-    sys.stdout.write("\n".join(lines) + "\n")
+    _write_lines(lines)
     return ExitCode.PASS
+
+
+def _write_lines(lines: list[str]) -> None:
+    """Uma linha por ação; no Actions, avisos (``⚠``) também viram anotação do run."""
+    annotate = bool(os.environ.get("GITHUB_ACTIONS"))
+    for line in lines:
+        warn = annotate and line.startswith("⚠")
+        sys.stdout.write(f"::warning title=Hermes::{line[1:].strip()}\n" if warn else line + "\n")
 
 
 def _rollback(args: argparse.Namespace) -> int:
@@ -196,7 +204,7 @@ def _rollback(args: argparse.Namespace) -> int:
     repo = GitRepo(args.repo)
     head = repo.resolve("HEAD")
     req = RollbackRequest(env, args.target or [], args.motivo, head, base, _brand(args))
-    sys.stdout.write("\n".join(open_rollback(prs, repo, req)) + "\n")
+    _write_lines(open_rollback(prs, repo, req))
     return ExitCode.PASS
 
 

@@ -7,6 +7,7 @@ numa branch ``hermes/...`` com os arquivos gerados.
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from hermes.adapters.github import GitHubError
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
@@ -20,7 +21,7 @@ from hermes.domain.promotion import (
     with_image_digest,
 )
 from hermes.domain.reviewers import review_request
-from hermes.services.pr_texts import superseded_comment
+from hermes.services.pr_texts import auto_merge_warning, superseded_comment
 
 __all__ = [
     "SUPERSEDED_LABEL",
@@ -31,6 +32,7 @@ __all__ = [
     "origins_in",
     "overlay_files",
     "refresh_promotions",
+    "try_auto_merge",
 ]
 
 Origins = Mapping[str, Origin]
@@ -144,10 +146,18 @@ def open_hermes_pr_numbered(prs: PullRequests, pr: HermesPr) -> tuple[int, list[
         line = f"PR #{number} aberto: {url}"
     note = superseded_comment(pr.brand, f"{pr.superseded_note} por #{number}.")
     closed = prs.close_open_with_prefix(pr.supersede, number, note, SUPERSEDED_LABEL)
-    if pr.automatic and node_id:
-        prs.enable_auto_merge(node_id)
-    lines = [line, *(f"PR #{n} fechado (substituído)" for n in closed)]
+    warning = try_auto_merge(prs, number, node_id) if pr.automatic and node_id else []
+    lines = [line, *warning, *(f"PR #{n} fechado (substituído)" for n in closed)]
     return number, lines + _ask_reviews(prs, number, pr)
+
+
+def try_auto_merge(prs: PullRequests, number: int, node_id: str) -> list[str]:
+    """Liga o auto-merge; se o GitHub recusar, devolve o aviso em vez de quebrar a entrega."""
+    try:
+        prs.enable_auto_merge(node_id)
+    except GitHubError as error:
+        return [auto_merge_warning(number, str(error))]
+    return []
 
 
 def _ask_reviews(prs: PullRequests, number: int, pr: HermesPr) -> list[str]:

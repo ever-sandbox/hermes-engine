@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 from hermes.domain.branding import Alert, Brand, alert, cell, document, table
 from hermes.domain.hotfix import HotfixRecord, record_path
+from hermes.domain.reviewers import mentions
 from hermes.services.pr_texts import ImageRow, image_section
 
 __all__ = ["hotfix_body", "hotfix_superseded_comment"]
@@ -17,13 +18,13 @@ def hotfix_body(
     brand: Brand, record: HotfixRecord, approvers: Sequence[str], frozen: bool = False
 ) -> str:
     """Corpo do PR urgente: o que é, o incidente, quem aprova e o prazo do pós-mortem."""
-    who = ", ".join(approvers)
+    who = mentions(approvers)
     gate = alert(
         Alert.CAUTION,
         f"**Hotfix para {record.environment}.** Leva a correção direto para produção, sem "
         "candidata. O `Hermes CI` só passa com a aprovação de um aprovador de hotfix "
         f"({who}) que não seja o autor deste PR nem quem declarou o hotfix "
-        f"(@{cell(record.declarant)}).",
+        f"({cell(record.declarant)}).",
     )
     facts = table(
         ["Hotfix", "Incidente", "Declarado por", "PR de origem", "Commit"],

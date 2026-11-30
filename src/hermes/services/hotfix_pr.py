@@ -131,6 +131,8 @@ def _open(prs: PullRequests, tree: Worktree, data: HotfixInput, record: HotfixRe
         body=hotfix_body(ctx.brand, record, approvers, env in ctx.paused),
         supersede=branch,
         commit_message=f"chore(hermes): hotfix {record.number} para {env}",
+        approvers=tuple(approvers),
+        not_approvers=(record.declarant,),
         brand=ctx.brand,
     )
     number, lines = open_hermes_pr_numbered(prs, pr)

@@ -15,6 +15,15 @@ CTX = ReleaseContext("a" * 40, "main")
 
 
 class FakePRs:
+    repo = "acme/servico"
+    reviews_asked: list[tuple[int, tuple[str, ...], tuple[str, ...]]]
+
+    def request_reviews(self, number: int, users: Any, teams: Any) -> str:
+        if not hasattr(self, "reviews_asked"):
+            self.reviews_asked = []
+        self.reviews_asked.append((number, tuple(users), tuple(teams)))
+        return f"PR #{number}: revisão pedida"
+
     def __init__(self) -> None:
         self.files: dict[str, str] = {}
         self.titles: list[str] = []
@@ -63,7 +72,11 @@ def test_new_candidate_marks_the_previous_one_as_superseded(tmp_path: Path) -> N
     assert "Candidata substituída pela candidata 1 por #12." in comment
     assert "Hermes · PR substituído" in comment
     assert label == SUPERSEDED_LABEL
-    assert lines[1:] == ["PR #7 fechado (substituído)", "rc.1 gravada em apps-api"]
+    assert lines[1:] == [
+        "PR #7 fechado (substituído)",
+        "PR #12: revisão pedida",
+        "rc.1 gravada em apps-api",
+    ]
     assert tagged[0].digests == {"apps-api": ("ghcr.io/acme/x", D2)}
 
 

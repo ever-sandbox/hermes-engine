@@ -19,6 +19,7 @@ from hermes.domain.promotion import (
     promotion_branch,
     with_image_digest,
 )
+from hermes.domain.reviewers import review_request
 from hermes.services.pr_texts import superseded_comment
 
 __all__ = [
@@ -100,6 +101,10 @@ class HermesPr:
     superseded_note: str = "Substituído"
     """Início do comentário nos PRs fechados por este (completado com `` por #N.``)."""
     brand: Brand = DEFAULT_BRAND
+    approvers: tuple[str, ...] = ()
+    """Quem aprova este PR: recebe o pedido de revisão do GitHub (pessoas e times da org)."""
+    not_approvers: tuple[str, ...] = ()
+    """Quem não pode aprovar (ex.: quem declarou o hotfix): não recebe o pedido."""
     reuse_branch: bool = False
     """Pedido sob demanda: a branch pode já existir (mesmo commit pedido de novo). PR aberto
     nela é atualizado no lugar; branch sem PR aberto é refeita."""
@@ -141,7 +146,16 @@ def open_hermes_pr_numbered(prs: PullRequests, pr: HermesPr) -> tuple[int, list[
     closed = prs.close_open_with_prefix(pr.supersede, number, note, SUPERSEDED_LABEL)
     if pr.automatic and node_id:
         prs.enable_auto_merge(node_id)
-    return number, [line, *(f"PR #{n} fechado (substituído)" for n in closed)]
+    lines = [line, *(f"PR #{n} fechado (substituído)" for n in closed)]
+    return number, lines + _ask_reviews(prs, number, pr)
+
+
+def _ask_reviews(prs: PullRequests, number: int, pr: HermesPr) -> list[str]:
+    """Pede revisão aos aprovadores: é assim que eles ficam sabendo do PR (e-mail/GitHub)."""
+    if not pr.approvers:
+        return []
+    request = review_request(pr.approvers, prs.repo.split("/")[0], pr.not_approvers)
+    return [prs.request_reviews(number, request.users, request.teams)] if request else []
 
 
 def refresh_promotions(prs: PullRequests, env: str, base_sha: str) -> list[str]:

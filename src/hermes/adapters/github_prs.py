@@ -6,7 +6,10 @@ from dataclasses import dataclass
 
 from hermes.adapters.github import GitHubClient, GitHubError
 
-__all__ = ["PrSummary", "PullRequests"]
+__all__ = ["HERMES_BRANCH_PREFIX", "PrSummary", "PullRequests"]
+
+HERMES_BRANCH_PREFIX = "hermes/"
+"""Branches que o Hermes cria e pode apagar sozinho."""
 
 _AUTO_MERGE = """
 mutation($id: ID!) {
@@ -135,7 +138,8 @@ class PullRequests:
     def close_open_with_prefix(
         self, prefix: str, keep: int, comment: str, label: str | None = None
     ) -> list[int]:
-        """Fecha PRs abertos cuja branch começa com ``prefix`` (exceto ``keep``), com a etiqueta."""
+        """Fecha PRs abertos cuja branch começa com ``prefix`` (exceto ``keep``), com a etiqueta,
+        e apaga a branch quando ela é do Hermes."""
         closed: list[int] = []
         for pr in self.gh.get(f"/repos/{self.repo}/pulls?state=open&per_page=100") or []:
             number = int(pr["number"])
@@ -148,8 +152,21 @@ class PullRequests:
                         "POST", f"/repos/{self.repo}/issues/{number}/labels", {"labels": [label]}
                     )
                 self.gh.call("PATCH", f"/repos/{self.repo}/pulls/{number}", {"state": "closed"})
+                self._delete_hermes_branch(str(pr["head"]["ref"]))
                 closed.append(number)
         return closed
+
+    def _delete_hermes_branch(self, branch: str) -> None:
+        """Apaga a branch do PR fechado, só se for do Hermes (GOV-BR-004: sem branch morta).
+
+        Falha (branch já apagada, sem permissão) não interrompe a entrega.
+        """
+        if not branch.startswith(HERMES_BRANCH_PREFIX):
+            return
+        try:
+            self.gh.call("DELETE", f"/repos/{self.repo}/git/refs/heads/{branch}")
+        except GitHubError:
+            return
 
     def upsert_comment(self, number: int, marker: str, body: str) -> None:
         """Cria ou atualiza o comentário do PR que contém ``marker`` (um só por PR)."""

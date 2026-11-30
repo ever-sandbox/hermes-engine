@@ -2,7 +2,7 @@
   "$defs": {
     "DevMode": {
       "additionalProperties": false,
-      "description": "Modo desenvolvimento: temporário, só para validar a plataforma com uma pessoa.\n\nPermite que o próprio autor aprove promoções de produção pela etiqueta\n``hermes:aprovado``. Expira sozinho; toda execução mostra o aviso DEV001.",
+      "description": "Modo desenvolvimento: temporário, para um projeto avançar com uma pessoa só.\n\nPermite que o próprio autor aprove promoções de produção pela etiqueta\n``hermes:aprovado``. Expira sozinho; toda execução mostra o aviso DEV001. Vale na org\ninteira (``governanca.modo_dev``) ou num repo (``modo_dev`` no hermes.yml, ADR 0022).",
       "properties": {
         "autoaprovacao": {
           "default": true,
@@ -94,6 +94,12 @@
             }
           ],
           "default": null
+        },
+        "modo_dev_no_repo": {
+          "default": false,
+          "description": "Repos podem ligar o próprio modo desenvolvimento (modo_dev no hermes.yml).",
+          "title": "Modo Dev No Repo",
+          "type": "boolean"
         },
         "repositorios": {
           "default": [],
@@ -240,6 +246,7 @@
         "code_owners": true,
         "fila_de_merge": false,
         "modo_dev": null,
+        "modo_dev_no_repo": false,
         "repositorios": []
       }
     },

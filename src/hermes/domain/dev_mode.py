@@ -1,25 +1,62 @@
-"""Modo desenvolvimento: ativo só até a data de expiração e nunca por mais de 90 dias."""
+"""Modo desenvolvimento: ativo só até a data de expiração e nunca por mais de 90 dias.
 
+Ligado na org (``governanca.modo_dev``) ou no repo (``modo_dev`` no hermes.yml, ADR 0022). O
+do repo só vale se a org permitir (``governanca.modo_dev_no_repo``).
+"""
+
+from dataclasses import dataclass
 from datetime import date
 
 from hermes.domain.findings import Finding, FindingClass, Severity
 
-__all__ = ["MAX_DAYS", "dev_mode_status"]
+__all__ = ["MAX_DAYS", "DevModeSources", "dev_mode_status", "effective_dev_mode"]
 
 MAX_DAYS = 90
 
+_ORG_FIX = "Desligue governanca.modo_dev no hermes-org.yml antes de ir para produção real."
+_REPO_FIX = "Para sair do modo, apague o bloco modo_dev do hermes.yml num PR."
 
-def dev_mode_status(expires: date | None, today: date) -> tuple[bool, tuple[Finding, ...]]:
+
+def dev_mode_status(
+    expires: date | None, today: date, *, repo: bool = False
+) -> tuple[bool, tuple[Finding, ...]]:
     """(ativo?, avisos). Expirado ou longo demais é ignorado, com aviso explicando."""
     if expires is None:
         return False, ()
-    fix = "Desligue governanca.modo_dev no hermes-org.yml antes de ir para produção real."
+    where = "modo_dev no hermes.yml" if repo else "governanca.modo_dev no hermes-org.yml"
+    scope = "deste repositório " if repo else ""
+    fix = _REPO_FIX if repo else _ORG_FIX
     if expires < today:
-        msg = f"modo desenvolvimento expirou em {expires}; ignorado (aprovação normal vale)."
+        msg = f"modo desenvolvimento {scope}expirou em {expires}; ignorado (aprovação normal vale)."
         return False, (Finding("DEV002", Severity.WARN, FindingClass.POLICY, msg, fix),)
     if (expires - today).days > MAX_DAYS:
-        msg = f"modo desenvolvimento com validade acima de {MAX_DAYS} dias; ignorado."
-        fix = f"Use governanca.modo_dev.expira até {MAX_DAYS} dias a partir de hoje."
+        msg = f"modo desenvolvimento {scope}com validade acima de {MAX_DAYS} dias; ignorado."
+        fix = f"Use {where}.expira até {MAX_DAYS} dias a partir de hoje."
         return False, (Finding("DEV003", Severity.WARN, FindingClass.POLICY, msg, fix),)
-    msg = f"MODO DESENVOLVIMENTO ATIVO até {expires}: o autor pode aprovar a própria promoção."
+    msg = (
+        f"MODO DESENVOLVIMENTO {scope.upper()}ATIVO até {expires}: o autor pode aprovar a "
+        "própria promoção."
+    )
     return True, (Finding("DEV001", Severity.WARN, FindingClass.POLICY, msg, fix),)
+
+
+@dataclass(frozen=True)
+class DevModeSources:
+    """Expirações declaradas (``None`` = não declarado) e se a org deixa o repo ligar o seu."""
+
+    org: date | None = None
+    repo: date | None = None
+    repo_allowed: bool = False
+
+
+def effective_dev_mode(src: DevModeSources, today: date) -> tuple[bool, tuple[Finding, ...]]:
+    """O da org vale primeiro; senão, o do repo, se a org permitir (DEV004 quando não)."""
+    active, findings = dev_mode_status(src.org, today)
+    if active or src.repo is None:
+        return active, findings
+    if not src.repo_allowed:
+        msg = "modo_dev do hermes.yml ignorado: a org não permite modo desenvolvimento por repo."
+        fix = "Peça à plataforma governanca.modo_dev_no_repo: true, ou apague o bloco modo_dev."
+        return False, (*findings, Finding("DEV004", Severity.WARN, FindingClass.POLICY, msg, fix))
+    repo_active, repo_findings = dev_mode_status(src.repo, today, repo=True)
+    return repo_active, (*findings, *repo_findings)

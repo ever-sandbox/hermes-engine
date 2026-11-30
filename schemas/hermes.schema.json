@@ -77,6 +77,35 @@
       "title": "Delivery",
       "type": "object"
     },
+    "DevMode": {
+      "additionalProperties": false,
+      "description": "Modo desenvolvimento: temporário, para um projeto avançar com uma pessoa só.\n\nPermite que o próprio autor aprove promoções de produção pela etiqueta\n``hermes:aprovado``. Expira sozinho; toda execução mostra o aviso DEV001. Vale na org\ninteira (``governanca.modo_dev``) ou num repo (``modo_dev`` no hermes.yml, ADR 0022).",
+      "properties": {
+        "autoaprovacao": {
+          "default": true,
+          "title": "Autoaprovacao",
+          "type": "boolean"
+        },
+        "expira": {
+          "description": "Obrigatório. Depois desta data o modo é ignorado.",
+          "format": "date",
+          "title": "Expira",
+          "type": "string"
+        },
+        "motivo": {
+          "maxLength": 200,
+          "minLength": 10,
+          "title": "Motivo",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expira",
+        "motivo"
+      ],
+      "title": "DevMode",
+      "type": "object"
+    },
     "Engine": {
       "additionalProperties": false,
       "description": "Versão fixa do engine usada por este repositório.",
@@ -376,6 +405,18 @@
     },
     "engine": {
       "$ref": "#/$defs/Engine"
+    },
+    "modo_dev": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DevMode"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Modo desenvolvimento deste repo (ADR 0022). Só vale se a org permitir."
     },
     "produto": {
       "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api).",

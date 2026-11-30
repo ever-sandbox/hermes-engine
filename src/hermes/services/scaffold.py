@@ -3,6 +3,7 @@
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 
 from hermes.adapters.worktree import Worktree, read_template
 from hermes.adapters.yaml_loader import parse_contract
@@ -45,6 +46,8 @@ class InitOptions:
     modo: GateMode = GateMode.OBSERVE
     registry: str | None = None
     """Prefixo das imagens (hermes-org.yml). Sem ele, a base do Kustomize não é gerada."""
+    dev_until: date | None = None
+    """Projeto nasce em modo desenvolvimento até esta data (ADR 0022); ``None`` = sem o modo."""
 
 
 @dataclass(frozen=True)
@@ -66,6 +69,17 @@ def _fill(template: str, values: Mapping[str, str]) -> str:
     return template
 
 
+def _dev_block(until: date | None) -> str:
+    if until is None:
+        return ""
+    return (
+        "\n# Modo desenvolvimento (ADR 0022): o autor pode aprovar a própria ida para\n"
+        "# produção com a etiqueta hermes:aprovado. Vale só se a org permitir\n"
+        "# (governanca.modo_dev_no_repo) e até a data. Para sair, apague este bloco num PR.\n"
+        f"modo_dev:\n  expira: {until.isoformat()}\n  motivo: projeto novo em adoção do Hermes\n"
+    )
+
+
 def render_files(options: InitOptions) -> dict[str, str]:
     """Conteúdo de cada arquivo. O hermes.yml gerado é validado contra o contrato."""
     values = {
@@ -74,6 +88,7 @@ def render_files(options: InitOptions) -> dict[str, str]:
         "ENGINE_REF": options.engine_ref,
         "NIVEL": options.nivel.value,
         "MODO": options.modo.value,
+        "MODO_DEV": _dev_block(options.dev_until),
     }
     rendered = {path: _fill(read_template(tmpl), values) for path, tmpl in _FILES.items()}
     parse_contract(rendered[CONFIG_FILE], CONFIG_FILE, HermesRepoConfig)

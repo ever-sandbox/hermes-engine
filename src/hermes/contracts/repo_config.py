@@ -10,6 +10,7 @@ from typing import Literal, Self
 from pydantic import ConfigDict, Field, model_validator
 
 from hermes.contracts.common import Approver, EngineRef, RelativePath, Slug, StrictModel
+from hermes.contracts.org_config import DevMode
 from hermes.domain.levels import GateMode, SecurityLevel
 
 __all__ = [
@@ -170,3 +171,7 @@ class HermesRepoConfig(StrictModel):
     seguranca: Security
     alvos: Targets = Targets()
     engine: Engine
+    modo_dev: DevMode | None = Field(
+        default=None,
+        description="Modo desenvolvimento deste repo (ADR 0022). Só vale se a org permitir.",
+    )

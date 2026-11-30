@@ -1,0 +1,23 @@
+# Gerado por hermes setup org (ADR 0022). Reaplica o hermes-org.yml todo dia e a cada mudança
+# nele: rulesets, environments e variables. Assim o fim do modo desenvolvimento de um repo
+# volta a exigir aprovação sozinho.
+name: hermes-governanca
+
+on:
+  schedule:
+    - cron: "17 9 * * *"   # todo dia, 06:17 em Brasília
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [hermes-org.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  governanca:
+    uses: @@ENGINE_REPO@@/.github/workflows/org-setup.yml@@@ENGINE_REF@@
+    with:
+      engine-ref: @@ENGINE_REF@@
+    secrets:
+      hermes-token: ${{ secrets.HERMES_PAT }}

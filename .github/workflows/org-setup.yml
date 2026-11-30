@@ -1,0 +1,29 @@
+# Governança reutilizável: reaplica o hermes-org.yml (rulesets, environments, variables).
+# Rodando todo dia, o fim do modo desenvolvimento de um repo (ADR 0022) volta a exigir a
+# aprovação da org sem depender de alguém lembrar.
+name: hermes-governanca
+
+on:
+  workflow_call:
+    inputs:
+      engine-ref:
+        type: string
+        required: true
+    secrets:
+      hermes-token:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    name: setup org
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes setup org "$HERMES_ORG" --config hermes-org.yml --apply
+        env:
+          GH_TOKEN: ${{ secrets.hermes-token }}
+          HERMES_ORG: ${{ github.repository_owner }}

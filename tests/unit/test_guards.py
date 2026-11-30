@@ -59,3 +59,18 @@ def test_verdict_requires_every_job_success() -> None:
     assert verdict({"a": {"result": "success"}}) == []
     assert verdict({"a": {"result": "success"}, "b": {"result": "skipped"}}) == ["b: skipped"]
     assert verdict({}) != []
+
+
+def test_free_text_inputs_never_go_straight_to_the_shell(tmp_path: Path) -> None:
+    (tmp_path / "wf").mkdir()
+    (tmp_path / "wf" / "x.yml").write_text(
+        "jobs:\n"
+        "  a:\n"
+        "    steps:\n"
+        '      - run: hermes rollback --motivo "${{ inputs.motivo }}"\n'
+        '      - run: echo "${{ github.event.pull_request.title }}"\n'
+        '      - run: uvx --from "x@${{ inputs.engine-ref }}" hermes ci\n'
+        '      - run: hermes rollback --motivo "$HERMES_MOTIVO"\n'
+    )
+    found = [v.location.split(":")[1] for v in check_workflows(tmp_path, CONFIG)]
+    assert found == ["a.steps[0]", "a.steps[1]"]

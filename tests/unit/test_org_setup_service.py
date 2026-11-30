@@ -1,6 +1,9 @@
+from datetime import date
+from functools import partial
 from typing import Any
 
 from hermes.adapters.github import GitHubClient
+from hermes.adapters.worktree import read_template
 from hermes.domain.org_setup import GovernanceSpec, desired_ruleset
 from hermes.services.org_setup import apply_steps, plan_setup
 
@@ -79,6 +82,24 @@ def test_fresh_org_plan_and_apply() -> None:
     assert ("POST", "/repos/acme/app/rulesets") in gh.calls  # type: ignore[attr-defined]
 
 
+def _governance_yml() -> str:
+    text = read_template("governance-caller.yml.tmpl")
+    return text.replace("@@ENGINE_REPO@@", "acme/hermes-engine").replace(
+        "@@ENGINE_REF@@", "hermes/v0.3.0"
+    )
+
+
+def test_fresh_org_gets_the_daily_governance_workflow() -> None:
+    gh = FakeGitHub(_state())
+    steps = {s.target: s for s in plan_setup(gh, "acme", ORG_YML)}
+    step = steps["acme/.github:.github/workflows/hermes-governanca.yml"]
+    assert step.status == "criar"
+    assert isinstance(step.apply, partial)
+    text = step.apply.args[2]
+    assert "uses: acme/hermes-engine/.github/workflows/org-setup.yml@hermes/v0.3.0" in text
+    assert "@@" not in text
+
+
 def test_second_run_is_all_ok() -> None:
     wanted = desired_ruleset(GovernanceSpec(0, True, False))
     variables = {
@@ -91,6 +112,7 @@ def test_second_run_is_all_ok() -> None:
         **{f"/orgs/acme/actions/variables/{k}": {"value": v} for k, v in variables.items()},
         **{
             "file:acme/.github:hermes-org.yml": ORG_YML,
+            "file:acme/.github:.github/workflows/hermes-governanca.yml": _governance_yml(),
             "/orgs/acme/actions/secrets/HERMES_PAT": {"name": "HERMES_PAT"},
             "/repos/acme/app/rulesets": [{"id": 1, "name": "hermes-main"}],
             "/repos/acme/app/rulesets/1": {**wanted, "id": 1, "source": "acme/app"},
@@ -115,3 +137,42 @@ def test_squash_defaults_are_corrected_to_pr_title_and_body() -> None:
     assert merge.status == "atualizar"
     assert "squash_merge_commit_message" in merge.detail
     assert "squash_merge_commit_title" in merge.detail
+
+
+TODAY = date(2026, 11, 30)
+ORG_STRICT = ORG_YML.replace(
+    "aprovacoes_minimas: 0", "aprovacoes_minimas: 1\n  modo_dev_no_repo: true"
+)
+HERMES_DEV = HERMES_YML + "modo_dev: {expira: 2027-01-15, motivo: projeto novo em adoção}\n"
+
+
+def _ruleset(org_yml: str, hermes_yml: str, today: date = TODAY) -> tuple[str, int]:
+    """(detalhe do passo, aprovações exigidas no ruleset que seria criado)."""
+    gh = FakeGitHub(_state(**{"file:acme/app:hermes.yml": hermes_yml}))
+    step = next(s for s in plan_setup(gh, "acme", org_yml, today) if s.target == "acme/app ruleset")
+    assert isinstance(step.apply, partial)
+    rules = step.apply.args[2]["rules"]
+    pr_rule = next(r for r in rules if r["type"] == "pull_request")
+    return step.detail, pr_rule["parameters"]["required_approving_review_count"]
+
+
+def test_repo_in_dev_mode_needs_no_github_approval() -> None:
+    detail, approvals = _ruleset(ORG_STRICT, HERMES_DEV)
+    assert approvals == 0
+    assert "modo desenvolvimento até 2027-01-15" in detail
+
+
+def test_repo_dev_mode_expired_restores_org_minimum() -> None:
+    _, approvals = _ruleset(ORG_STRICT, HERMES_DEV, date(2027, 1, 16))
+    assert approvals == 1
+
+
+def test_repo_dev_mode_without_org_permission_keeps_minimum() -> None:
+    no_permission = ORG_STRICT.replace("\n  modo_dev_no_repo: true", "")
+    _, approvals = _ruleset(no_permission, HERMES_DEV)
+    assert approvals == 1
+
+
+def test_repo_without_dev_mode_keeps_minimum() -> None:
+    _, approvals = _ruleset(ORG_STRICT, HERMES_YML)
+    assert approvals == 1

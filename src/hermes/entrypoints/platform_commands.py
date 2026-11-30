@@ -38,6 +38,7 @@ from hermes.entrypoints.event_context import (
     run_url,
     trusted_repo_text,
 )
+from hermes.entrypoints.notify_commands import notify_failure
 from hermes.services.approvals import production_findings
 from hermes.services.ci_run import CiContext, run_ci
 from hermes.services.execute import ExecOptions
@@ -180,6 +181,8 @@ def _status(args: argparse.Namespace) -> int:
     slug = os.environ["GITHUB_REPOSITORY"]
     client_from_env().call("POST", f"/repos/{slug}/statuses/{facts.head_sha}", body)
     sys.stdout.write(f"{REQUIRED_CHECK}: {state} em {facts.head_sha[:7]}\n")
+    if failures and facts.trusted:
+        notify_failure(args, slug, "; ".join(failures))
     return ExitCode.CHECK_FAILED if failures else ExitCode.PASS
 
 

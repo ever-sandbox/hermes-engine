@@ -13,6 +13,9 @@ on:
       hermes-token:
         description: Token de automação (abre PRs de promoção que disparam o CI).
         required: false
+      teams-webhook:
+        description: URL do webhook do Teams (secret HERMES_TEAMS_WEBHOOK). Vazio = sem avisos.
+        required: false
 
 permissions:
   contents: read
@@ -46,6 +49,8 @@ jobs:
         env:
           HERMES_TOKEN: ${{ secrets.hermes-token }}
           GITHUB_TOKEN: ${{ github.token }}
+          # Avisos no Teams (ADR 0024). Nunca no passo "hermes ci", que roda código do PR.
+          HERMES_TEAMS_WEBHOOK: ${{ secrets.teams-webhook }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -76,3 +81,5 @@ jobs:
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           GITHUB_TOKEN: ${{ github.token }}
+          # Aviso "falha" só em push na main (ADR 0024).
+          HERMES_TEAMS_WEBHOOK: ${{ secrets.teams-webhook }}

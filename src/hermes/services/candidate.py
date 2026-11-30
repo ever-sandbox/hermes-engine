@@ -8,12 +8,13 @@
 """
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
 from hermes.domain.branding import DEFAULT_BRAND, Brand
+from hermes.domain.notifications import approval_pending
 from hermes.domain.promotion import EnvSpec, promotion_branch
 from hermes.domain.release import (
     Acceptance,
@@ -28,6 +29,7 @@ from hermes.domain.release import (
 )
 from hermes.domain.reviewers import mentions
 from hermes.services.approvals import approvers_of, dev_hint
+from hermes.services.outbox import Outbox
 from hermes.services.overlays import (
     HermesPr,
     digests_in,
@@ -64,6 +66,8 @@ class ReleaseContext:
     """Promoção sob demanda: quem pediu e o motivo (``None`` na cadeia automática)."""
     targets: tuple[str, ...] = ()
     """Só estes targets (vazio = todos os que diferem)."""
+    outbox: Outbox = field(default_factory=Outbox)
+    """Avisos desta execução (Teams, ADR 0024)."""
 
     def only_requested(self, digests: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:
         """Digests restritos aos targets pedidos (todos, se nenhum foi pedido)."""
@@ -109,6 +113,13 @@ def open_candidate(
         approvers=target.acceptance_approvers,
         brand=ctx.brand,
         reuse_branch=ctx.requested is not None,
+        notice=approval_pending(
+            target.name,
+            f"candidata {number}",
+            target.acceptance_approvers,
+            "Aceite (UAT) da candidata",
+        ),
+        outbox=ctx.outbox,
     )
     lines = open_hermes_pr(prs, pr)
     return lines + (tagger(candidate) if tagger is not None else [])
@@ -160,5 +171,12 @@ def promote_candidate(
         commit_message=f"chore(hermes): promover {target.name} com a candidata {number}",
         approvers=target.approvers,
         brand=ctx.brand,
+        notice=approval_pending(
+            target.name,
+            f"produção com a candidata {number}",
+            target.approvers,
+            f"Promoção para produção (aceite por {', '.join(accepted)})",
+        ),
+        outbox=ctx.outbox,
     )
     return open_hermes_pr(prs, pr)

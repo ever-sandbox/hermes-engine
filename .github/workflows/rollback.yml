@@ -16,6 +16,9 @@ on:
     secrets:
       hermes-token:
         required: true
+      teams-webhook:
+        description: URL do webhook do Teams (secret HERMES_TEAMS_WEBHOOK). Vazio = sem avisos.
+        required: false
 
 permissions:
   contents: read
@@ -32,6 +35,7 @@ jobs:
       - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes rollback --ambiente "$HERMES_AMBIENTE" --motivo "$HERMES_MOTIVO"
         env:
           HERMES_TOKEN: ${{ secrets.hermes-token }}
+          HERMES_TEAMS_WEBHOOK: ${{ secrets.teams-webhook }}
           # Texto livre de quem disparou: só por variável de ambiente, nunca no comando.
           HERMES_AMBIENTE: ${{ inputs.ambiente }}
           HERMES_MOTIVO: ${{ inputs.motivo }}

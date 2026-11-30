@@ -115,3 +115,7 @@ mesmo PR da cadeia, com os mesmos gates (ADR 0019).
 Correção urgente usa o **hotfix** (ADR 0020): PR de branch `hotfix/<nome>` para a `main` e,
 depois do merge, um PR urgente que leva só os targets corrigidos para produção, com aprovação
 de hotfix e pós-mortem obrigatório.
+
+Cada passo pode virar um aviso no canal do time no Microsoft Teams (aprovação pendente,
+promovido, falha, hotfix, rollback, release), por webhook guardado como secret
+`HERMES_TEAMS_WEBHOOK` (ADR 0024).

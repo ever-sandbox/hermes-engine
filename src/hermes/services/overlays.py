@@ -12,6 +12,7 @@ from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
 from hermes.domain.branding import DEFAULT_BRAND, Brand
+from hermes.domain.notifications import Notice
 from hermes.domain.promotion import (
     Origin,
     origin_path,
@@ -21,6 +22,7 @@ from hermes.domain.promotion import (
     with_image_digest,
 )
 from hermes.domain.reviewers import review_request
+from hermes.services.outbox import Outbox
 from hermes.services.pr_texts import auto_merge_warning, superseded_comment
 
 __all__ = [
@@ -110,6 +112,9 @@ class HermesPr:
     reuse_branch: bool = False
     """Pedido sob demanda: a branch pode já existir (mesmo commit pedido de novo). PR aberto
     nela é atualizado no lugar; branch sem PR aberto é refeita."""
+    notice: Notice | None = None
+    """Aviso (Teams) registrado com o link do PR depois de aberto (ADR 0024)."""
+    outbox: Outbox | None = None
 
 
 def _prepare_branch(prs: PullRequests, pr: HermesPr) -> int | None:
@@ -148,6 +153,8 @@ def open_hermes_pr_numbered(prs: PullRequests, pr: HermesPr) -> tuple[int, list[
     closed = prs.close_open_with_prefix(pr.supersede, number, note, SUPERSEDED_LABEL)
     warning = try_auto_merge(prs, number, node_id) if pr.automatic and node_id else []
     lines = [line, *warning, *(f"PR #{n} fechado (substituído)" for n in closed)]
+    if pr.notice is not None and pr.outbox is not None:
+        pr.outbox.add(pr.notice.with_link("Abrir PR", url))
     return number, lines + _ask_reviews(prs, number, pr)
 
 

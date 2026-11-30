@@ -28,3 +28,4 @@ aceito não é editado: é substituído por outro.
 | [0021](0021-build-no-pr.md) | Build da imagem sem publicar no PR | aceito |
 | [0022](0022-modo-dev-no-repo.md) | Modo desenvolvimento no repositório | aceito |
 | [0023](0023-politicas-da-org.md) | Políticas da organização fora do engine (OPA) | aceito |
+| [0024](0024-notificacoes-no-teams.md) | Notificações no Teams | aceito |

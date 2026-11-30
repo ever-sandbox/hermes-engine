@@ -11,6 +11,7 @@ from pydantic import ConfigDict, Field
 
 from hermes.contracts.common import Approver, EngineRef, RepoSlug, Slug, StrictModel
 from hermes.domain.levels import GateMode, SecurityLevel
+from hermes.domain.notifications import NoticeEvent, NoticePrefs
 
 __all__ = [
     "DevMode",
@@ -18,7 +19,9 @@ __all__ = [
     "Governance",
     "HermesOrgConfig",
     "Identity",
+    "Notifications",
     "SecurityFloor",
+    "TeamsNotifications",
     "WaiverPolicy",
 ]
 
@@ -94,6 +97,29 @@ class Identity(StrictModel):
     )
 
 
+class TeamsNotifications(StrictModel):
+    """Avisos no Microsoft Teams (ADR 0024). A URL do webhook NUNCA fica aqui: vem do secret
+    ``HERMES_TEAMS_WEBHOOK``; sem ele, nada é enviado."""
+
+    ligado: bool = Field(default=True, description="false desliga os avisos (na org: em todos).")
+    eventos: tuple[NoticeEvent, ...] | None = Field(
+        default=None,
+        description=(
+            "Eventos avisados. Vazio (omitido) herda: no repo, a lista da org; na org, todos."
+        ),
+    )
+
+    def prefs(self) -> NoticePrefs:
+        """Preferência no formato do domínio."""
+        return NoticePrefs(self.ligado, self.eventos)
+
+
+class Notifications(StrictModel):
+    """Canais de notificação do Hermes."""
+
+    teams: TeamsNotifications = TeamsNotifications()
+
+
 class HermesOrgConfig(StrictModel):
     """Raiz do ``hermes-org.yml``."""
 
@@ -117,3 +143,10 @@ class HermesOrgConfig(StrictModel):
     waivers: WaiverPolicy = WaiverPolicy()
     governanca: Governance = Governance()
     identidade: Identity = Identity()
+    notificacoes: Notifications = Field(
+        default=Notifications(),
+        description=(
+            "Avisos no Teams (ADR 0024). Só adicione depois que os repos usarem um engine que "
+            "conheça o campo (contrato estrito)."
+        ),
+    )

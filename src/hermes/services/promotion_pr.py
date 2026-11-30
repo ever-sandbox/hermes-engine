@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree
 from hermes.contracts.report import HermesReport
+from hermes.domain.notifications import Notice, approval_pending
 from hermes.domain.promotion import EnvSpec, Origin, promotion_branch
 from hermes.services.candidate import ReleaseContext
 from hermes.services.overlays import HermesPr, open_hermes_pr, overlay_files
@@ -71,5 +72,14 @@ def open_promotion(prs: PullRequests, tree: Worktree, ctx: ReleaseContext, move:
         commit_message=f"chore(hermes): promover {move.env.name}",
         brand=ctx.brand,
         reuse_branch=ctx.requested is not None,
+        notice=None if move.env.automatic else _pending(move),
+        outbox=ctx.outbox,
     )
     return open_hermes_pr(prs, pr)
+
+
+def _pending(move: Move) -> Notice:
+    """Promoção que espera alguém: aprovação de produção ou o merge manual do ambiente."""
+    approvers = move.env.approvers if move.env.production else ()
+    kind = "Promoção para produção" if move.env.production else "Promoção manual"
+    return approval_pending(move.env.name, f"promover {move.env.name}", approvers, kind)

@@ -21,3 +21,9 @@ governanca:
   # modo_dev:
   #   expira: 2026-12-31
   #   motivo: validação inicial do sandbox com uma única pessoa
+# Avisos no Teams (ADR 0024). A URL do webhook NUNCA vai aqui: é o secret HERMES_TEAMS_WEBHOOK.
+# Sem este bloco, com o secret criado, todos os eventos são avisados. Só adicione o bloco
+# depois que os repos usarem um engine que o conheça (contrato estrito).
+# notificacoes:
+#   teams:
+#     eventos: [aprovacao_pendente, promovido, falha, hotfix, rollback, release]

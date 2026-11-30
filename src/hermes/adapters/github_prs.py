@@ -1,10 +1,10 @@
 """Operações de PR no GitHub usadas pela promoção e pela aprovação de produção."""
 
 import base64
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from hermes.adapters.github import GitHubClient
+from hermes.adapters.github import GitHubClient, GitHubError
 
 __all__ = ["PrSummary", "PullRequests"]
 
@@ -112,6 +112,21 @@ class PullRequests:
             "PATCH", f"/repos/{self.repo}/pulls/{number}", {"title": title, "body": body}
         )
         return str(pr["html_url"])
+
+    def request_reviews(self, number: int, users: Sequence[str], teams: Sequence[str]) -> str:
+        """Pede revisão (notifica pelo GitHub); o autor do PR é tirado. Falha vira aviso."""
+        pr = self.gh.get(f"/repos/{self.repo}/pulls/{number}") or {}
+        author = str(pr.get("user", {}).get("login", "")).lower()
+        people = [u for u in users if u.lower() != author]
+        if not people and not teams:
+            return f"PR #{number}: nenhum revisor a pedir (só o autor estava na lista)"
+        body = {"reviewers": people, "team_reviewers": list(teams)}
+        try:
+            self.gh.call("POST", f"/repos/{self.repo}/pulls/{number}/requested_reviewers", body)
+        except GitHubError as exc:
+            return f"PR #{number}: não deu para pedir revisão ({exc}); avise os aprovadores"
+        who = ", ".join([*(f"@{u}" for u in people), *(f"time {t}" for t in teams)])
+        return f"PR #{number}: revisão pedida a {who}"
 
     def branch_exists(self, branch: str) -> bool:
         """Se a branch existe no repositório (aberta, fechada ou já mergeada sem apagar)."""

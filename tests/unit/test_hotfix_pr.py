@@ -28,6 +28,15 @@ ORIGIN = PrSummary(
 
 
 class FakePRs:
+    repo = "acme/servico"
+    reviews_asked: list[tuple[int, tuple[str, ...], tuple[str, ...]]]
+
+    def request_reviews(self, number: int, users: Any, teams: Any) -> str:
+        if not hasattr(self, "reviews_asked"):
+            self.reviews_asked = []
+        self.reviews_asked.append((number, tuple(users), tuple(teams)))
+        return f"PR #{number}: revisão pedida"
+
     def __init__(self, origin: PrSummary | None = ORIGIN) -> None:
         self.origin = origin
         self.files: dict[str, str] = {}
@@ -110,7 +119,9 @@ def test_urgent_pr_body_and_superseded_chain(tmp_path: Path) -> None:
     body = prs.bodies[0]
     assert "Hotfix 2 para prod" in body
     assert "`INC-123`" in body and "@dora" in body
-    assert "lia, dora" in body
+    assert "@lia, @dora" in body
+    # dora declarou o hotfix: não pode aprovar, então não recebe o pedido de revisão
+    assert prs.reviews_asked[-1][1:] == (("lia",), ())
     assert "posmortem_url" in body
     prefixes = [(p, keep, label) for p, keep, _, label in prs.closed]
     assert ("hermes/candidata-prod-", 50, SUPERSEDED_LABEL) in prefixes

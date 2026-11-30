@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from hermes.domain.branding import Alert, Brand, alert, cell, details, document, table
 from hermes.domain.promotion import EnvSpec
 from hermes.domain.release import Candidate
+from hermes.domain.reviewers import mentions
 
 __all__ = [
     "ImageRow",
@@ -88,7 +89,7 @@ def promotion_body(
         gate = alert(
             Alert.IMPORTANT,
             "**Produção.** O `Hermes CI` só passa com a aprovação de um aprovador permitido "
-            "que não seja o autor deste PR.",
+            f"({mentions(env.approvers)}) que não seja o autor deste PR.",
         )
     elif env.automatic:
         gate = alert(
@@ -160,7 +161,7 @@ def candidate_body(
 def production_body(
     brand: Brand,
     number: int,
-    target: str,
+    target: EnvSpec,
     accepted: Sequence[str],
     acceptance_pr: int,
     rows: Sequence[ImageRow],
@@ -168,19 +169,20 @@ def production_body(
     """PR de produção a partir da candidata aceita."""
     gate = alert(
         Alert.IMPORTANT,
-        "**Produção.** O `Hermes CI` só passa com a aprovação de um aprovador permitido que "
-        "não seja o autor. Depois do merge, o Hermes grava as tags de versão e o Release.",
+        "**Produção.** O `Hermes CI` só passa com a aprovação de um aprovador permitido "
+        f"({mentions(target.approvers)}) que não seja o autor. Depois do merge, o Hermes grava "
+        "as tags de versão e o Release.",
     )
     facts = _facts(
         [
-            ("Ambiente", f"`{target}`"),
+            ("Ambiente", f"`{target.name}`"),
             ("Candidata", f"**{number}**"),
             ("Aceite", f"{', '.join(accepted)} no PR #{acceptance_pr}"),
         ]
     )
     return document(
         brand,
-        f"Promoção para {target} com a candidata {number}",
+        f"Promoção para {target.name} com a candidata {number}",
         [gate, facts, "#### Imagens", image_section(rows)],
         kicker="liberação para produção",
         note=_DO_NOT_EDIT,
@@ -191,7 +193,7 @@ def rollback_body(brand: Brand, env: EnvSpec, reason: str, files: Mapping[str, s
     """PR de rollback: volta o ambiente ao digest anterior."""
     how = "entra sozinho quando o `Hermes CI` passar" if env.automatic else "faça o merge"
     if env.production:
-        how = "precisa da aprovação de um aprovador permitido"
+        how = f"precisa da aprovação de um aprovador permitido ({mentions(env.approvers)})"
     warn = alert(
         Alert.WARNING,
         f"**Rollback de {env.name}.** Volta o ambiente para o digest anterior; {how}. "

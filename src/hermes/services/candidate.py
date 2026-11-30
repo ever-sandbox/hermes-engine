@@ -26,6 +26,7 @@ from hermes.domain.release import (
     next_candidate_number,
     parse_candidate_path,
 )
+from hermes.domain.reviewers import mentions
 from hermes.services.approvals import approvers_of, dev_hint
 from hermes.services.overlays import (
     HermesPr,
@@ -93,7 +94,7 @@ def open_candidate(
         t: o.version for t, o in origins_in(tree, source.name, changes).items() if o.version
     }
     candidate = Candidate(number, source.name, target.name, sha, changes, versions)
-    who = ", ".join(target.acceptance_approvers) or "qualquer revisor"
+    who = mentions(target.acceptance_approvers)
     acceptance = f"{who}; o autor não conta{dev_hint(ctx.dev_mode)}"
     body = candidate_body(ctx.brand, candidate, acceptance, ctx.requested)
     pr = HermesPr(
@@ -105,6 +106,7 @@ def open_candidate(
         body=body,
         supersede=f"hermes/candidata-{target.name}-",
         superseded_note=f"Candidata substituída pela candidata {number}",
+        approvers=target.acceptance_approvers,
         brand=ctx.brand,
         reuse_branch=ctx.requested is not None,
     )
@@ -146,7 +148,7 @@ def promote_candidate(
     files[acceptance_path(number)] = dump_yaml(acceptance.to_doc())
     sha = ctx.head_sha
     rows = candidate_rows(candidate)
-    body = production_body(ctx.brand, number, target.name, accepted, pr_number, rows)
+    body = production_body(ctx.brand, number, target, accepted, pr_number, rows)
     pr = HermesPr(
         branch=promotion_branch(target.name, sha),
         from_sha=sha,
@@ -156,6 +158,7 @@ def promote_candidate(
         body=body,
         supersede=f"hermes/promover-{target.name}-",
         commit_message=f"chore(hermes): promover {target.name} com a candidata {number}",
+        approvers=target.approvers,
         brand=ctx.brand,
     )
     return open_hermes_pr(prs, pr)

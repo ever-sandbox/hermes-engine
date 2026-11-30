@@ -14,6 +14,7 @@ from hermes.domain.promotion import (
     parse_overlay_path,
     with_image_digest,
 )
+from hermes.domain.reviewers import review_request
 from hermes.domain.rollback import (
     ROLLBACK_PREFIX,
     is_rollback_digest,
@@ -126,4 +127,9 @@ def open_rollback(prs: PullRequests, repo: GitRepo, req: RollbackRequest) -> lis
     number, node_id, url = prs.create(branch, req.base_branch, title, body)
     if env.automatic:
         prs.enable_auto_merge(node_id)
-    return [f"PR de rollback #{number} aberto: {url}"]
+    lines = [f"PR de rollback #{number} aberto: {url}"]
+    if env.production and env.approvers:
+        request = review_request(env.approvers, prs.repo.split("/")[0])
+        if request:
+            lines.append(prs.request_reviews(number, request.users, request.teams))
+    return lines

@@ -83,6 +83,15 @@ CONFIG = HermesRepoConfig.model_validate(
 
 
 class FakePRs:
+    repo = "acme/servico"
+    reviews_asked: list[tuple[int, tuple[str, ...], tuple[str, ...]]]
+
+    def request_reviews(self, number: int, users: Any, teams: Any) -> str:
+        if not hasattr(self, "reviews_asked"):
+            self.reviews_asked = []
+        self.reviews_asked.append((number, tuple(users), tuple(teams)))
+        return f"PR #{number}: revisão pedida"
+
     def __init__(self, reviews: list[tuple[str, str]] | None = None) -> None:
         self.files: dict[str, str] = {}
         self.calls: list[str] = []

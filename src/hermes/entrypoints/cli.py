@@ -23,7 +23,7 @@ from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.dev_mode import MAX_DAYS
 from hermes.domain.findings import ExitCode, exit_code_for
 from hermes.domain.levels import GateMode, SecurityLevel
-from hermes.entrypoints import delivery_commands, platform_commands, render
+from hermes.entrypoints import delivery_commands, platform_commands, politicas_commands, render
 from hermes.services.doctor import run_doctor
 from hermes.services.planning import PlanPolicy, make_plan
 from hermes.services.scaffold import InitOptions, scaffold
@@ -137,6 +137,7 @@ def _parser() -> argparse.ArgumentParser:
     init.add_argument("--dry-run", action="store_true")
     platform_commands.register(sub)
     delivery_commands.register(sub)
+    politicas_commands.register(sub)
     return parser
 
 

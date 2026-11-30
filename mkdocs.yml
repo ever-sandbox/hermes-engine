@@ -33,6 +33,8 @@ nav:
       - 0019 Promoção sob demanda: adr/0019-promocao-sob-demanda.md
       - 0020 Hotfix: adr/0020-hotfix.md
       - 0021 Build sem publicar no PR: adr/0021-build-no-pr.md
+      - 0022 Modo dev no repositório: adr/0022-modo-dev-no-repo.md
+      - 0023 Políticas da org: adr/0023-politicas-da-org.md
 
 plugins:
   - techdocs-core

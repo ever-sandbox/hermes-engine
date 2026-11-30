@@ -22,7 +22,11 @@ from hermes.domain.recipes import SOURCE_MOUNT, Recipe
 from hermes.domain.release import CRANE_IMAGE
 from hermes.domain.signature import COSIGN_IMAGE
 
-__all__ = ["ContainerRunner", "CosignAccess", "RunResult", "session"]
+__all__ = ["OPA_IMAGE", "ContainerRunner", "CosignAccess", "RunResult", "ToolError", "session"]
+
+
+class ToolError(Exception):
+    """Ferramenta em contêiner falhou (a mensagem traz o fim do log)."""
 
 
 @dataclass(frozen=True)
@@ -36,6 +40,10 @@ class CosignAccess:
 _EXCLUDE = [".git", "**/node_modules", "**/bin", "**/obj", "**/target", "**/dist", ".venv"]
 _LOG_TAIL = 20000
 CURL_IMAGE = "curlimages/curl:8.11.1"
+# openpolicyagent/opa:1.23.0-static
+OPA_IMAGE = (
+    "openpolicyagent/opa@sha256:5eda3af02ff7b2c5f12bbf893a5bdebfde3adb8d6338e7fcf1f37d90b819e88d"
+)
 _NONROOT_HOME = "/home/nonroot"  # usuário 65532 das imagens distroless do cosign e do crane
 
 
@@ -140,6 +148,24 @@ class ContainerRunner:
         """Roda o crane (etiquetas no registry) com credencial do registry, sem cache."""
         ctr = _nonroot_tool(CRANE_IMAGE, ref, auth)
         return await _exec_tool(ctr.with_env_variable("HERMES_NONCE", str(time.time_ns())), args)
+
+    async def opa_eval(
+        self, regras: Path, data_file: Path, input_file: Path, args: list[str]
+    ) -> str:
+        """``opa`` com regras em ``/politicas``, catálogo e estado montados; saída inteira."""
+        ctr = (
+            dag.container()
+            .from_(OPA_IMAGE)
+            .with_mounted_directory("/politicas", dag.host().directory(str(regras)))
+            .with_mounted_file("/catalogo.yml", dag.host().file(str(data_file)))
+            .with_mounted_file("/estado.json", dag.host().file(str(input_file)))
+        )
+        try:
+            return await ctr.with_exec(args, use_entrypoint=True).stdout()
+        except dagger.ExecError as exc:
+            raise ToolError(_tail(f"{exc.stdout}\n{exc.stderr}")) from exc
+        except dagger.DaggerError as exc:
+            raise ToolError(_tail(str(exc))) from exc
 
     async def validate_overlay(self, directory: str) -> RunResult:
         """``kustomize build`` do overlay e ``kubeconform -strict`` do resultado."""

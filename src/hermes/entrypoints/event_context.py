@@ -86,9 +86,20 @@ def org_text(args: argparse.Namespace, slug: str) -> tuple[str | None, str]:
     return (found[0] if found else None), f"{owner}/.github:hermes-org.yml"
 
 
-def repo_config(args: argparse.Namespace, org: str | None, source: str) -> HermesRepoConfig:
-    """hermes.yml do repositório com os aprovadores padrão da org aplicados."""
-    config = load_contract(args.repo / "hermes.yml", HermesRepoConfig)
+def repo_config(
+    args: argparse.Namespace, org: str | None, source: str, base_text: str | None = None
+) -> HermesRepoConfig:
+    """hermes.yml com os aprovadores padrão da org aplicados.
+
+    Com ``base_text`` (o ``hermes.yml`` da branch base num PR), vale a base: o PR não troca a
+    própria lista de aprovadores (ADR 0003). Sem ``hermes.yml`` na base (PR de adoção), vale o
+    do checkout.
+    """
+    config = (
+        parse_contract(base_text, "hermes.yml (base)", HermesRepoConfig)
+        if base_text
+        else load_contract(args.repo / "hermes.yml", HermesRepoConfig)
+    )
     defaults = parse_contract(org, source, HermesOrgConfig).aprovadores_padrao if org else ()
     return with_org_approvers(config, defaults)
 

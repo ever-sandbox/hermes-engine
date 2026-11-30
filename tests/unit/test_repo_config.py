@@ -1,9 +1,12 @@
+import argparse
+from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
 from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.entrypoints.event_context import repo_config
 
 
 def _config(**overrides: Any) -> dict[str, Any]:
@@ -80,3 +83,19 @@ def test_pause_must_reference_existing_env() -> None:
 def test_override_path_must_stay_in_repo(path: str) -> None:
     with pytest.raises(ValidationError, match="path"):
         HermesRepoConfig.model_validate(_config(alvos={"overrides": [{"path": path}]}))
+
+
+def test_pr_approvers_come_from_the_base(tmp_path: Path) -> None:
+    """O PR não troca a própria lista de aprovadores: com hermes.yml na base, vale a base."""
+    base = Path("examples/hermes.yml").read_text(encoding="utf-8")
+    head = base.replace("acme*leads", "intruso")
+    (tmp_path / "hermes.yml").write_text(head, encoding="utf-8")
+    args = argparse.Namespace(repo=tmp_path)
+
+    def approvers(config: HermesRepoConfig) -> set[str]:
+        return {a for env in config.ciclo.ambientes for a in env.aprovadores}
+
+    assert "intruso" in approvers(repo_config(args, None, "org"))
+    from_base = approvers(repo_config(args, None, "org", base_text=base))
+    assert "intruso" not in from_base
+    assert "acme*leads" in from_base

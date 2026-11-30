@@ -18,6 +18,7 @@ COMMENT_MARKER = "<!-- hermes:relatorio -->"
 _GATE = {
     "compliance": "Conformidade",
     "test": "Build e testes",
+    "build": "Build da imagem (sem publicar)",
     "secrets": "Segredos",
     "sast": "Análise estática (SAST)",
     "vulnerability": "Vulnerabilidades",

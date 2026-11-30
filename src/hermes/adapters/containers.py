@@ -169,11 +169,27 @@ class ContainerRunner:
             return RunResult(False, exc.exit_code, log, time.monotonic() - started)
         return RunResult(True, 0, _tail(out), time.monotonic() - started)
 
+    def _image(self, dockerfile: str) -> dagger.Container:
+        """Build da imagem do Dockerfile, com contexto = raiz do repo. Único ponto de build."""
+        return self._source().docker_build(dockerfile=dockerfile)
+
+    async def build_image(self, dockerfile: str) -> RunResult:
+        """Build sem publicar (dry run): sem login, sem push, sem tag."""
+        started = time.monotonic()
+        try:
+            await self._image(dockerfile).sync()
+        except dagger.ExecError as exc:
+            log = _tail(f"{exc.stdout}\n{exc.stderr}")
+            return RunResult(False, exc.exit_code, log, time.monotonic() - started)
+        except dagger.DaggerError as exc:
+            return RunResult(False, -1, _tail(str(exc)), time.monotonic() - started)
+        return RunResult(True, 0, "", time.monotonic() - started)
+
     async def publish_image(self, dockerfile: str, address: str, username: str, token: str) -> str:
-        """Build da imagem (contexto = raiz do repo) e push; retorna a referência com digest."""
+        """Build da imagem (o mesmo do dry run) e push; retorna a referência com digest."""
         secret = dag.set_secret("hermes-registry-token", token)
         registry = address.split("/", 1)[0]
-        image = self._source().docker_build(dockerfile=dockerfile)
+        image = self._image(dockerfile)
         return await image.with_registry_auth(registry, username, secret).publish(address)
 
 

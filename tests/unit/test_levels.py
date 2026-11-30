@@ -82,3 +82,10 @@ def test_warn_mode_turns_blocking_gates_into_warnings() -> None:
 
 def test_check_name_is_stable_contract() -> None:
     assert check_name(Gate.SAST) == "Hermes CI / sast"
+
+
+def test_image_build_blocks_at_every_level_but_follows_adoption_mode() -> None:
+    for level in LEVELS:
+        assert gates_for(level)[Gate.BUILD] is Enforcement.BLOCK
+    warn = resolve_security(SecurityLevel.WOOD, GateMode.OBSERVE, SecurityLevel.WOOD, GateMode.WARN)
+    assert warn.effective_gates()[Gate.BUILD] is Enforcement.WARN

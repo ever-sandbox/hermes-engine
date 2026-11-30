@@ -19,6 +19,7 @@ __all__ = ["GATE_RULE", "gate_of", "waive"]
 
 GATE_RULE: Mapping[Gate, tuple[str, ...]] = {
     Gate.TEST: ("TST001",),
+    Gate.BUILD: ("BLD001",),
     Gate.SECRETS: ("SEC001",),
     Gate.SAST: ("SAS001",),
     Gate.VULNERABILITY: ("VUL001",),

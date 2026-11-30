@@ -31,6 +31,7 @@ nav:
       - 0017 Identidade visual nos PRs: adr/0017-identidade-visual-nos-prs.md
       - 0018 Fila de merge: adr/0018-fila-de-merge.md
       - 0019 Promoção sob demanda: adr/0019-promocao-sob-demanda.md
+      - 0021 Build sem publicar no PR: adr/0021-build-no-pr.md
 
 plugins:
   - techdocs-core

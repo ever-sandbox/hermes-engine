@@ -1,7 +1,8 @@
 """Etiquetas no registry no mesmo digest (``crane tag``): candidata e liberação.
 
 Só rótulo: o deploy segue por digest. Falha ao etiquetar não desfaz a candidata nem a
-liberação; vira linha nas ações do relatório.
+liberação; vira linha nas ações do relatório. Etiqueta já existente em outro digest não é
+movida: vira aviso (``vX.Y.Z`` aponta sempre para a mesma imagem).
 """
 
 import asyncio
@@ -9,8 +10,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from hermes.adapters.containers import RunResult, session
-from hermes.domain.release import Candidate, rc_tag_args, rc_tags
+from hermes.adapters.containers import ContainerRunner, RunResult, session
+from hermes.domain.release import (
+    Candidate,
+    existing_tag_digest,
+    rc_tag_args,
+    rc_tags,
+    tag_conflict,
+)
 
 __all__ = ["ImageTag", "tag_candidate", "tag_images"]
 
@@ -32,12 +39,29 @@ def _line(item: ImageTag, result: RunResult) -> str:
     return f"✗ {item.tag} não gravada em {item.target}: {last}"
 
 
+def _moved(item: ImageTag, existing: str) -> str:
+    return (
+        f"⚠ {item.tag} não regravada em {item.target}: já aponta para {existing[:19]}…, "
+        f"não para {item.digest[:19]}…. Etiquetas não são movidas; gere uma versão nova."
+    )
+
+
+async def _tag_one(runner: ContainerRunner, item: ImageTag, auth: tuple[str, str] | None) -> str:
+    address = f"{item.image}:{item.tag}"
+    found = await runner.crane(["digest", address], address, auth)
+    existing = existing_tag_digest(found.log) if found.ok else ""
+    if tag_conflict(existing, item.digest):
+        return _moved(item, existing)
+    if existing:
+        return f"{item.tag} já estava em {item.target}"
+    return _line(
+        item, await runner.crane(rc_tag_args(item.image, item.digest, item.tag), item.image, auth)
+    )
+
+
 async def _tag(root: Path, items: Sequence[ImageTag], auth: tuple[str, str] | None) -> list[str]:
     async with session(root) as runner:
-        results = await asyncio.gather(
-            *(runner.crane(rc_tag_args(i.image, i.digest, i.tag), i.image, auth) for i in items)
-        )
-    return [_line(i, r) for i, r in zip(items, results, strict=True)]
+        return list(await asyncio.gather(*(_tag_one(runner, i, auth) for i in items)))
 
 
 def tag_images(root: Path, items: Sequence[ImageTag], auth: tuple[str, str] | None) -> list[str]:

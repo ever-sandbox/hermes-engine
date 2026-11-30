@@ -132,6 +132,12 @@ def _release(
     return notes + publish_release(Releases(prs.gh, prs.repo), repo, tagger, items, units)
 
 
+def _main_config_text(args: argparse.Namespace) -> str | None:
+    """hermes.yml da main (a entrega roda depois do merge: o checkout é confiável)."""
+    path = Path(args.repo) / "hermes.yml"
+    return path.read_text(encoding="utf-8") if path.is_file() else None
+
+
 def _promote_on_demand(args: argparse.Namespace) -> int:
     """Promoção pedida à mão: abre o mesmo PR da cadeia automática para ``--ambiente``."""
     auto = _automation(args)
@@ -139,7 +145,7 @@ def _promote_on_demand(args: argparse.Namespace) -> int:
         return ExitCode.INFRASTRUCTURE_ERROR
     prs, config, base = auto
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
-    dev, _ = dev_mode(*org_text(args, slug))
+    dev, _ = dev_mode(*org_text(args, slug), _main_config_text(args))
     actor = os.environ.get("GITHUB_ACTOR", "") or "desconhecido"
     ctx = ReleaseContext(
         head_sha=GitRepo(args.repo).resolve("HEAD"),
@@ -169,7 +175,7 @@ def _promote(args: argparse.Namespace) -> int:
     report = _load_report(args.report)
     hooks, smoke = _hooks(args, auto, facts.head_sha)
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
-    dev, _ = dev_mode(*org_text(args, slug))
+    dev, _ = dev_mode(*org_text(args, slug), _main_config_text(args))
     changed = changed_files(args, facts)
     subject = repo.subject(facts.head_sha)
     data = PromoteInput(config, facts, report, changed, base, subject, dev, _brand(args))

@@ -45,10 +45,11 @@ class WaiverPolicy(StrictModel):
 
 
 class DevMode(StrictModel):
-    """Modo desenvolvimento: temporário, só para validar a plataforma com uma pessoa.
+    """Modo desenvolvimento: temporário, para um projeto avançar com uma pessoa só.
 
     Permite que o próprio autor aprove promoções de produção pela etiqueta
-    ``hermes:aprovado``. Expira sozinho; toda execução mostra o aviso DEV001.
+    ``hermes:aprovado``. Expira sozinho; toda execução mostra o aviso DEV001. Vale na org
+    inteira (``governanca.modo_dev``) ou num repo (``modo_dev`` no hermes.yml, ADR 0022).
     """
 
     autoaprovacao: bool = True
@@ -66,6 +67,10 @@ class Governance(StrictModel):
     code_owners: bool = True
     fila_de_merge: bool = False
     modo_dev: DevMode | None = None
+    modo_dev_no_repo: bool = Field(
+        default=False,
+        description="Repos podem ligar o próprio modo desenvolvimento (modo_dev no hermes.yml).",
+    )
 
 
 class Identity(StrictModel):

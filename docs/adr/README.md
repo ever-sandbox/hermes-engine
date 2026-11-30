@@ -26,3 +26,4 @@ aceito não é editado: é substituído por outro.
 | [0019](0019-promocao-sob-demanda.md) | Promoção sob demanda pelo workflow_dispatch | aceito |
 | [0020](0020-hotfix.md) | Hotfix: correção urgente direto para produção | aceito |
 | [0021](0021-build-no-pr.md) | Build da imagem sem publicar no PR | aceito |
+| [0022](0022-modo-dev-no-repo.md) | Modo desenvolvimento no repositório | aceito |

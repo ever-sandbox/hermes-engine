@@ -11,12 +11,12 @@ from typing import Any
 from hermes import __version__
 from hermes.adapters.git import GitRepo
 from hermes.adapters.github import client_from_env
-from hermes.adapters.yaml_loader import load_contract, parse_contract
+from hermes.adapters.yaml_loader import ContractError, load_contract, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig, Identity
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.branding import Brand
 from hermes.domain.ci_event import EventFacts, facts_from_event
-from hermes.domain.dev_mode import dev_mode_status
+from hermes.domain.dev_mode import DevModeSources, effective_dev_mode
 from hermes.domain.findings import Finding
 from hermes.domain.org_setup import ungoverned_finding
 from hermes.services.approvals import with_org_approvers
@@ -30,6 +30,7 @@ __all__ = [
     "org_text",
     "repo_config",
     "run_url",
+    "trusted_repo_text",
 ]
 
 
@@ -106,15 +107,40 @@ def repo_config(
     return with_org_approvers(config, defaults)
 
 
-def dev_mode(org_text: str | None, source: str) -> tuple[bool, tuple[Finding, ...]]:
-    """Modo desenvolvimento ligado e válido? Com os avisos DEV00x."""
-    if org_text is None:
-        return False, ()
-    org = parse_contract(org_text, source, HermesOrgConfig)
-    dev = org.governanca.modo_dev
-    if dev is None or not dev.autoaprovacao:
-        return False, ()
-    return dev_mode_status(dev.expira, date.today())
+def trusted_repo_text(args: argparse.Namespace, facts: EventFacts) -> str | None:
+    """hermes.yml confiável: o da base no PR (e na fila de merge); senão, o do checkout."""
+    if facts.base_sha:
+        return GitRepo(args.repo).read_file(facts.base_sha, "hermes.yml")
+    path = Path(args.repo) / "hermes.yml"
+    return path.read_text(encoding="utf-8") if path.is_file() else None
+
+
+def _repo_dev_until(repo_text: str | None) -> date | None:
+    """Expiração do ``modo_dev`` do hermes.yml; hermes.yml inválido não liga nada."""
+    if not repo_text:
+        return None
+    try:
+        dev = parse_contract(repo_text, "hermes.yml", HermesRepoConfig).modo_dev
+    except ContractError:
+        return None
+    return dev.expira if dev is not None and dev.autoaprovacao else None
+
+
+def dev_mode(
+    org_text: str | None, source: str, repo_text: str | None = None
+) -> tuple[bool, tuple[Finding, ...]]:
+    """Modo desenvolvimento ligado e válido (da org ou do repo, ADR 0022)? Com os DEV00x.
+
+    ``repo_text`` é o hermes.yml confiável: o da base num PR, o da main depois do merge.
+    """
+    org = parse_contract(org_text, source, HermesOrgConfig) if org_text else None
+    dev = org.governanca.modo_dev if org else None
+    sources = DevModeSources(
+        org=dev.expira if dev is not None and dev.autoaprovacao else None,
+        repo=_repo_dev_until(repo_text),
+        repo_allowed=bool(org and org.governanca.modo_dev_no_repo),
+    )
+    return effective_dev_mode(sources, date.today())
 
 
 def governance_findings(org_text: str | None, source: str, slug: str) -> tuple[Finding, ...]:

@@ -36,6 +36,7 @@ from hermes.entrypoints.event_context import (
     org_text,
     repo_config,
     run_url,
+    trusted_repo_text,
 )
 from hermes.services.approvals import production_findings
 from hermes.services.ci_run import CiContext, run_ci
@@ -149,8 +150,8 @@ def _ci(args: argparse.Namespace) -> int:
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     org, org_source = org_text(args, slug)
     floor, policy = load_org(org, org_source)
-    dev, dev_findings = dev_mode(org, org_source)
     facts = event_facts(args)
+    dev, dev_findings = dev_mode(org, org_source, trusted_repo_text(args, facts))
     title = title_finding(facts.pr_title, facts.pr_branch)
     approvals = _approval_findings(args, facts, slug, dev, (org, org_source))
     frozen = [*_freeze_findings(args, facts), *_overdue_findings(args, facts)]

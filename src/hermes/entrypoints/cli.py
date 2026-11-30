@@ -10,7 +10,7 @@ import argparse
 import re
 import sys
 from collections.abc import Callable, Sequence
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from hermes import __version__
@@ -20,6 +20,7 @@ from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig
 from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.domain.dev_mode import MAX_DAYS
 from hermes.domain.findings import ExitCode, exit_code_for
 from hermes.domain.levels import GateMode, SecurityLevel
 from hermes.entrypoints import delivery_commands, platform_commands, render
@@ -78,6 +79,7 @@ def _init_options(args: argparse.Namespace) -> InitOptions:
         SecurityLevel(args.nivel),
         GateMode(args.modo),
         registry,
+        None if args.sem_modo_dev else date.today() + timedelta(days=args.dias_modo_dev),
     )
 
 
@@ -121,6 +123,17 @@ def _parser() -> argparse.ArgumentParser:
     init.add_argument("--nivel", choices=[lv.value for lv in SecurityLevel], default="bronze")
     init.add_argument("--modo", choices=[m.value for m in GateMode], default="observe")
     init.add_argument("--registry", help="prefixo das imagens (padrão: o do hermes-org.yml)")
+    init.add_argument(
+        "--sem-modo-dev", action="store_true", help="não começa em modo desenvolvimento"
+    )
+    init.add_argument(
+        "--dias-modo-dev",
+        type=int,
+        choices=range(1, MAX_DAYS + 1),
+        default=MAX_DAYS,
+        metavar=f"1..{MAX_DAYS}",
+        help=f"validade do modo desenvolvimento do projeto novo (padrão: {MAX_DAYS})",
+    )
     init.add_argument("--dry-run", action="store_true")
     platform_commands.register(sub)
     delivery_commands.register(sub)

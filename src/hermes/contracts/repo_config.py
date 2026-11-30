@@ -5,12 +5,12 @@ hotfix acontecem por PR. Em PRs, o Hermes lê este arquivo da branch base, nunca
 """
 
 from enum import StrEnum
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
 from hermes.contracts.common import Approver, EngineRef, RelativePath, Slug, StrictModel
-from hermes.contracts.org_config import DevMode, Notifications
+from hermes.contracts.org_config import DevMode, TeamsNotifications
 from hermes.domain.levels import GateMode, SecurityLevel
 
 __all__ = [
@@ -21,6 +21,8 @@ __all__ = [
     "Environment",
     "HermesRepoConfig",
     "HotfixPolicy",
+    "RepoNotifications",
+    "RepoTeamsNotifications",
     "Security",
     "SmokeCheck",
     "TargetOverride",
@@ -154,6 +156,31 @@ class Targets(StrictModel):
     )
 
 
+TargetKey = Annotated[
+    str,
+    StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$"),
+    Field(description="ID de um target ou contexto (prefixo do ID antes de '-')."),
+]
+
+
+class RepoTeamsNotifications(TeamsNotifications):
+    """Teams do repositório: sobrescreve a org campo a campo e, por target/contexto, o repo."""
+
+    targets: dict[TargetKey, TeamsNotifications] = Field(
+        default_factory=dict,
+        description=(
+            "Por ID de target ou contexto do monorepo (ex.: 'loja' vale para 'loja-api' e "
+            "'loja-worker'; o ID exato vence). Mesma forma: ligado, canal, eventos."
+        ),
+    )
+
+
+class RepoNotifications(StrictModel):
+    """Notificações deste repositório (ADR 0025)."""
+
+    teams: RepoTeamsNotifications = RepoTeamsNotifications()
+
+
 class Engine(StrictModel):
     """Versão fixa do engine usada por este repositório."""
 
@@ -175,7 +202,10 @@ class HermesRepoConfig(StrictModel):
         default=None,
         description="Modo desenvolvimento deste repo (ADR 0022). Só vale se a org permitir.",
     )
-    notificacoes: Notifications | None = Field(
+    notificacoes: RepoNotifications | None = Field(
         default=None,
-        description="Avisos no Teams deste repo (ADR 0024): troca a lista da org ou desliga.",
+        description=(
+            "Avisos no Teams deste repo (ADR 0024/0025): sobrescreve a org campo a campo e "
+            "pode mandar cada target/contexto para outro canal."
+        ),
     )

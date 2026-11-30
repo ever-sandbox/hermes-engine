@@ -25,8 +25,8 @@ from hermes.services.versioning import target_paths
 __all__ = ["ReleaseItem", "hotfix_release_items", "publish_release", "release_items"]
 
 Tagger = Callable[[Sequence[ImageTag]], list[str]]
-Announce = Callable[[Sequence[tuple[str, str]]], None]
-"""Recebe (nome, URL) de cada Release criado: o aviso ``release`` (ADR 0024)."""
+Announce = Callable[[Sequence[tuple[str, str, str]]], None]
+"""Recebe (target, nome, URL) de cada Release criado: o aviso ``release`` (ADR 0024)."""
 
 
 @dataclass(frozen=True)
@@ -128,12 +128,12 @@ def publish_release(
         ready.append(item)
         lines.append(f"tag {item.tag} {'criada' if outcome == 'created' else 'já existia'}")
     lines += tagger([ImageTag(i.target.id, i.image, i.digest, f"v{i.version}") for i in ready])
-    created: list[tuple[str, str]] = []
+    created: list[tuple[str, str, str]] = []
     for item in ready:
         name = f"{item.target.id} v{item.version}"
         url = releases.create_release(item.tag, name, _notes(repo, item, units))
         lines.append(f"release {name}: {url}")
-        created.append((name, url))
+        created.append((item.target.id, name, url))
     if created and announce is not None:
         announce(created)
     return lines

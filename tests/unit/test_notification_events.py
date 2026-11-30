@@ -37,8 +37,10 @@ def test_merged_promotion_notifies_promoted_and_the_next_pending_pr(tmp_path: Pa
     ]
     done, pending = outbox.notices
     assert dict(done.facts)["Aprovado por"] == "ana"
-    assert dict(done.facts)["Versões"].startswith("apps-api 2222")
+    assert dict(done.shown_facts())["Versões"].startswith("apps-api 2222")
+    assert done.targets == ("apps-api",)
     assert pending.links == (("Abrir PR", "https://example/pr/9"),)
+    assert pending.targets == ("apps-api",)
 
 
 def test_disabled_outbox_records_nothing_and_asks_nothing(tmp_path: Path) -> None:
@@ -63,6 +65,7 @@ def test_candidate_and_production_wait_for_approval(tmp_path: Path) -> None:
     )  # type: ignore[arg-type]
     (candidate,) = outbox.notices
     assert candidate.title == "Aprovação pendente: prod"
+    assert candidate.targets == ("apps-api",)
     assert dict(candidate.facts)["Quem aprova"] == "ana"
     assert "Aceite" in candidate.text
     _candidate_repo(tmp_path)
@@ -95,6 +98,7 @@ def test_smoke_failure_is_a_failure_notice(tmp_path: Path) -> None:
     (notice,) = outbox.notices
     assert (notice.event, notice.title) == (E.FAILURE, "Falha: smoke em dev")
     assert dict(notice.facts)["Detalhe"] == "smoke falhou em dev: apps-api"
+    assert notice.targets == ("apps-api",)
 
 
 def test_rollback_merge_is_a_rollback_notice(tmp_path: Path) -> None:
@@ -110,6 +114,7 @@ def test_rollback_merge_is_a_rollback_notice(tmp_path: Path) -> None:
     )
     promote(FakePRs(), _repo_with(tmp_path, "dev"), data, _hooks(True, []))  # type: ignore[arg-type]
     assert _events(outbox) == [(E.ROLLBACK, "Rollback executado: dev")]
+    assert outbox.notices[0].targets == ("apps-api",)
 
 
 def test_hotfix_opened_and_merged(tmp_path: Path) -> None:
@@ -122,6 +127,7 @@ def test_hotfix_opened_and_merged(tmp_path: Path) -> None:
     assert opened.title == "Hotfix 2 aguardando aprovação"
     assert dict(opened.facts)["Incidente"] == "INC-123"
     assert opened.links == (("Abrir PR", "https://example/pr/50"),)
+    assert opened.targets == ("apps-api",)
     outbox.notices.clear()
     merged_notice(FakePRs(), Worktree(tmp_path), outbox, "prod", (hotfix.SHA, True))  # type: ignore[arg-type]
     assert _events(outbox) == [(E.HOTFIX, "Hotfix em prod")]

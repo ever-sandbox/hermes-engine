@@ -16,6 +16,9 @@ on:
       teams-webhook:
         description: URL do webhook do Teams (secret HERMES_TEAMS_WEBHOOK). Vazio = sem avisos.
         required: false
+      teams-canais:
+        description: Canais nomeados do Teams (secret HERMES_TEAMS_CANAIS, JSON nome -> URL). Opcional.
+        required: false
 
 permissions:
   contents: read
@@ -51,6 +54,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           # Avisos no Teams (ADR 0024). Nunca no passo "hermes ci", que roda código do PR.
           HERMES_TEAMS_WEBHOOK: ${{ secrets.teams-webhook }}
+          HERMES_TEAMS_CANAIS: ${{ secrets.teams-canais }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -83,3 +87,4 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           # Aviso "falha" só em push na main (ADR 0024).
           HERMES_TEAMS_WEBHOOK: ${{ secrets.teams-webhook }}
+          HERMES_TEAMS_CANAIS: ${{ secrets.teams-canais }}

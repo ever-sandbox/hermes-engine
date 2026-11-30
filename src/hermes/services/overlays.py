@@ -154,7 +154,8 @@ def open_hermes_pr_numbered(prs: PullRequests, pr: HermesPr) -> tuple[int, list[
     warning = try_auto_merge(prs, number, node_id) if pr.automatic and node_id else []
     lines = [line, *warning, *(f"PR #{n} fechado (substituído)" for n in closed)]
     if pr.notice is not None and pr.outbox is not None:
-        pr.outbox.add(pr.notice.with_link("Abrir PR", url))
+        touched = [p[0] for p in map(parse_overlay_path, pr.files) if p is not None]
+        pr.outbox.add(pr.notice.with_targets(touched).with_link("Abrir PR", url))
     return number, lines + _ask_reviews(prs, number, pr)
 
 

@@ -11,6 +11,8 @@ from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.governance import WAIVERS_FILE, WaiverEntry, evaluate_waivers
 from hermes.domain.hotfix_rules import config_finding
 from hermes.domain.levels import resolve_security
+from hermes.domain.notification_routing import unknown_target_keys
+from hermes.domain.targets import discover_targets
 from hermes.services.snapshot import CONFIG_FILE
 
 __all__ = ["config_error", "load_org", "validate_worktree"]
@@ -54,7 +56,12 @@ def validate_worktree(tree: Worktree, org_text: str | None, today: date) -> tupl
     security = resolve_security(
         floor.nivel_minimo, floor.modo_minimo, config.seguranca.nivel, config.seguranca.modo
     )
-    return (*security.findings, *findings, *_hotfix_findings(config))
+    return (
+        *security.findings,
+        *findings,
+        *_hotfix_findings(config),
+        *_notification_findings(tree, config),
+    )
 
 
 def _hotfix_findings(config: HermesRepoConfig) -> list[Finding]:
@@ -65,3 +72,23 @@ def _hotfix_findings(config: HermesRepoConfig) -> list[Finding]:
         any(e.producao for e in cycle.ambientes),
     )
     return [found] if found else []
+
+
+def _notification_findings(tree: Worktree, config: HermesRepoConfig) -> list[Finding]:
+    """CFG013: ``notificacoes.teams.targets`` com chave que não é target nem contexto."""
+    teams = config.notificacoes.teams if config.notificacoes else None
+    if teams is None or not teams.targets:
+        return []
+    try:
+        ids = {t.id for t in discover_targets(tree.list_files())}
+    except ValueError:  # ID duplicado: outro achado (plano) já explica
+        return []
+    unknown = unknown_target_keys(teams.targets, ids)
+    if not unknown:
+        return []
+    message = (
+        f"notificacoes.teams.targets: {', '.join(unknown)} não é ID de target nem contexto "
+        "(prefixo do ID antes de '-') deste repositório."
+    )
+    fix = f"Use um dos targets: {', '.join(sorted(ids)) or '(nenhum descoberto)'}."
+    return [config_error("CFG013", message, fix, CONFIG_FILE)]

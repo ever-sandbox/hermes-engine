@@ -185,6 +185,7 @@
         "teams": {
           "$ref": "#/$defs/TeamsNotifications",
           "default": {
+            "canal": null,
             "eventos": null,
             "ligado": true
           }
@@ -222,8 +223,23 @@
     },
     "TeamsNotifications": {
       "additionalProperties": false,
-      "description": "Avisos no Microsoft Teams (ADR 0024). A URL do webhook NUNCA fica aqui: vem do secret\n``HERMES_TEAMS_WEBHOOK``; sem ele, nada é enviado.",
+      "description": "Avisos no Microsoft Teams (ADR 0024/0025). URL de webhook NUNCA fica aqui: o canal\n``padrao`` é o secret ``HERMES_TEAMS_WEBHOOK`` e os canais nomeados vêm do secret\n``HERMES_TEAMS_CANAIS`` (JSON ``{\"nome\": \"https://...\"}``); sem eles, nada é enviado.",
       "properties": {
+        "canal": {
+          "anyOf": [
+            {
+              "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api).",
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Nome do canal (chave do secret HERMES_TEAMS_CANAIS ou 'padrao'). Vazio herda; sem nenhum, 'padrao' (HERMES_TEAMS_WEBHOOK).",
+          "title": "Canal"
+        },
         "eventos": {
           "anyOf": [
             {
@@ -331,11 +347,12 @@
       "$ref": "#/$defs/Notifications",
       "default": {
         "teams": {
+          "canal": null,
           "eventos": null,
           "ligado": true
         }
       },
-      "description": "Avisos no Teams (ADR 0024). Só adicione depois que os repos usarem um engine que conheça o campo (contrato estrito)."
+      "description": "Avisos no Teams (ADR 0024/0025). Só adicione (ou use 'canal') depois que todos os repos usarem um engine que conheça o campo (contrato estrito)."
     },
     "registry": {
       "description": "Prefixo de imagens, ex.: ghcr.io/<org>.",

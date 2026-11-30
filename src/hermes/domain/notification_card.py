@@ -51,7 +51,7 @@ def _footer(brand: Brand, notice: Notice) -> Json:
 
 
 def _actions(brand: Brand, notice: Notice) -> list[Json]:
-    links = list(notice.links)
+    links = list(notice.shown_links())
     if brand.run_url:
         links.append(("Ver execução", brand.run_url))
     if brand.docs:
@@ -65,7 +65,7 @@ def _actions(brand: Brand, notice: Notice) -> list[Json]:
 def adaptive_card(brand: Brand, notice: Notice, repo: str) -> Json:
     """Card com título, texto, fatos (repositório primeiro) e botões."""
     facts = [{"title": "Repositório", "value": repo}] if repo else []
-    facts += [{"title": label, "value": value} for label, value in notice.facts]
+    facts += [{"title": label, "value": value} for label, value in notice.shown_facts()]
     body: list[Json] = [_header(brand, notice)]
     if notice.text:
         body.append(_text(notice.text))

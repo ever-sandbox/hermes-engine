@@ -28,4 +28,5 @@ aceito não é editado: é substituído por outro.
 | [0021](0021-build-no-pr.md) | Build da imagem sem publicar no PR | aceito |
 | [0022](0022-modo-dev-no-repo.md) | Modo desenvolvimento no repositório | aceito |
 | [0023](0023-politicas-da-org.md) | Políticas da organização fora do engine (OPA) | aceito |
-| [0024](0024-notificacoes-no-teams.md) | Notificações no Teams | aceito |
+| [0024](0024-notificacoes-no-teams.md) | Notificações no Teams | aceito (canais e config: 0025) |
+| [0025](0025-canais-do-teams-por-contexto.md) | Canais do Teams por contexto (org → repo → target) | aceito |

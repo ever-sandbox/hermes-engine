@@ -1,5 +1,8 @@
 # 0024 — Notificações no Teams
 
+> Canais nomeados e config por repo/target: ver [ADR 0025](0025-canais-do-teams-por-contexto.md),
+> que estende as seções **Segredo** e **Config** abaixo.
+
 **Contexto.** Quem aprova produção, aceita uma candidata ou acompanha um hotfix só fica sabendo
 pelo e-mail do GitHub (pedido de revisão). Falhas na `main` e rollbacks passam despercebidos
 até alguém abrir o Actions. Os times já conversam num canal do Microsoft Teams.

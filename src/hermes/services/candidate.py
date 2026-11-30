@@ -118,6 +118,7 @@ def open_candidate(
             f"candidata {number}",
             target.acceptance_approvers,
             "Aceite (UAT) da candidata",
+            tuple(candidate.digests),
         ),
         outbox=ctx.outbox,
     )

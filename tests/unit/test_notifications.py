@@ -9,13 +9,13 @@ from hermes.contracts.org_config import HermesOrgConfig
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.branding import Brand
 from hermes.domain.notification_card import CARD_CONTENT_TYPE, adaptive_card, teams_message
+from hermes.domain.notification_routing import Routing
 from hermes.domain.notifications import (
     ALL_EVENTS,
     Notice,
     NoticeEvent,
     NoticePrefs,
     approval_pending,
-    enabled_events,
     failure,
     hotfix_merged,
     hotfix_opened,
@@ -44,6 +44,10 @@ P = NoticeEvent.PROMOTED
 F = NoticeEvent.FAILURE
 
 
+def enabled_events(org: NoticePrefs, repo: NoticePrefs | None) -> frozenset[NoticeEvent]:
+    return Routing(org, repo).route().events
+
+
 def test_enabled_events_inherit_override_and_switch_off() -> None:
     assert enabled_events(NoticePrefs(), None) == ALL_EVENTS
     assert enabled_events(NoticePrefs(events=(P,)), None) == {P}
@@ -56,13 +60,13 @@ def test_enabled_events_inherit_override_and_switch_off() -> None:
 
 ALL_NOTICES = [
     approval_pending("prod", "promover prod", ["ana", "acme*sre"], "Promoção para produção"),
-    promoted("homolog", ["apps-api v1.2.0"], ["ana"]),
+    promoted("homolog", [("apps-api", "apps-api v1.2.0")], ["ana"]),
     failure("build e gates na main", "plan: failure"),
     hotfix_opened(3, "prod", "INC-1", "bia", ["ana"]),
-    hotfix_merged("prod", ["apps-api v1.2.1"]),
+    hotfix_merged("prod", [("apps-api", "apps-api v1.2.1")]),
     rollback_opened("dev", "smoke falhou", ["apps-api"]),
     rollback_done("dev"),
-    released("prod", [("apps-api v1.2.0", "https://gh/rel/1")]),
+    released("prod", [("apps-api", "apps-api v1.2.0", "https://gh/rel/1")]),
     sample(),
 ]
 
@@ -91,10 +95,10 @@ def test_card_for_every_event(notice: Notice) -> None:
 
 
 def test_card_facts_skip_empty_and_cut_long_values() -> None:
-    notice = promoted("dev", ["x" * 500], [])
-    labels = [label for label, _ in notice.facts]
-    assert "Aprovado por" not in labels
-    assert len(dict(notice.facts)["Versões"]) == 300
+    notice = promoted("dev", [("x", "x" * 500)], [])
+    labels = [label for label, _ in notice.shown_facts()]
+    assert labels == ["Ambiente", "Versões"]
+    assert len(dict(notice.shown_facts())["Versões"]) == 300
 
 
 def test_card_without_icon_or_links() -> None:
@@ -105,10 +109,10 @@ def test_card_without_icon_or_links() -> None:
 
 
 def test_release_buttons_are_limited() -> None:
-    many = [(f"t{i} v1.0.0", f"https://gh/rel/{i}") for i in range(9)]
+    many = [(f"t{i}", f"t{i} v1.0.0", f"https://gh/rel/{i}") for i in range(9)]
     notice = released("prod", many)
-    assert len(notice.links) == 4
-    assert "t8 v1.0.0" in dict(notice.facts)["Versões"]
+    assert len(notice.shown_links()) == 4
+    assert "t8 v1.0.0" in dict(notice.shown_facts())["Versões"]
 
 
 def test_org_and_repo_contracts() -> None:
@@ -149,9 +153,10 @@ def _repo(teams: dict[str, Any] | None) -> HermesRepoConfig:
 def test_without_secret_notifications_are_off_with_a_log_line() -> None:
     outbox, notes = prepare_outbox({}, ORG, "org", _repo(None))
     assert outbox.events == frozenset()
-    assert outbox.send is None
+    assert not outbox.channels
     assert notes == [
-        "notificações do Teams desligadas: secret HERMES_TEAMS_WEBHOOK não configurado"
+        "notificações do Teams desligadas: secret HERMES_TEAMS_WEBHOOK (ou HERMES_TEAMS_CANAIS)"
+        " não configurado"
     ]
     outbox.add(sample())
     assert outbox.notices == []
@@ -160,18 +165,19 @@ def test_without_secret_notifications_are_off_with_a_log_line() -> None:
 
 def test_secret_must_be_https_and_is_never_shown() -> None:
     outbox, notes = prepare_outbox({"HERMES_TEAMS_WEBHOOK": "http://x/segredo"}, None, "org", None)
-    assert outbox.send is None
-    assert "segredo" not in notes[0]
+    assert not outbox.channels
+    assert notes[0].startswith("⚠ HERMES_TEAMS_WEBHOOK não é uma URL https")
+    assert all("segredo" not in note for note in notes)
 
 
 def test_with_secret_repo_list_wins_and_switch_off_is_silent() -> None:
     env = {"HERMES_TEAMS_WEBHOOK": URL}
     outbox, notes = prepare_outbox(env, ORG, "org", _repo({"eventos": ["falha"]}))
     assert outbox.events == {F}
-    assert outbox.send is not None
+    assert set(outbox.channels) == {"padrao"}
     assert notes == []
     off, notes = prepare_outbox(env, ORG, "org", _repo({"ligado": False}))
-    assert (off.events, off.send, notes) == (frozenset(), None, [])
+    assert (off.events, off.channels, notes) == (frozenset(), {}, [])
     org_off = ORG + "notificacoes:\n  teams:\n    ligado: false\n"
     off, notes = prepare_outbox({}, org_off, "org", _repo({"eventos": ["falha"]}))
     assert (off.events, notes) == (frozenset(), [])
@@ -184,7 +190,7 @@ def test_deliver_reports_each_notice_and_failure_is_a_warning() -> None:
         sent.append(message)
         return None if len(sent) == 1 else "webhook do Teams respondeu HTTP 500"
 
-    outbox = Outbox(ALL_EVENTS, send)
+    outbox = Outbox(ALL_EVENTS, {"padrao": send})
     outbox.add(sample())
     outbox.add(failure("main", "plan: failure"))
     lines = deliver(outbox, BRAND, "acme/loja")

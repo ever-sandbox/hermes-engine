@@ -5,7 +5,7 @@ eventos são estáveis: entram no ``hermes-org.yml`` e no ``hermes.yml``. Aqui n
 do Teams é montado em ``notification_card`` e enviado por ``adapters/teams``.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
@@ -14,8 +14,8 @@ __all__ = [
     "Notice",
     "NoticeEvent",
     "NoticePrefs",
+    "TargetItem",
     "approval_pending",
-    "enabled_events",
     "failure",
     "hotfix_merged",
     "hotfix_opened",
@@ -46,37 +46,75 @@ ALL_EVENTS = frozenset(NoticeEvent)
 
 @dataclass(frozen=True)
 class NoticePrefs:
-    """Preferência de um nível (org ou repo). ``events=None`` = não escolheu (herda/todos)."""
+    """Preferência de um nível (org, repo ou target). ``None`` = não escolheu (herda)."""
 
     on: bool = True
     events: tuple[NoticeEvent, ...] | None = None
-
-
-def enabled_events(org: NoticePrefs, repo: NoticePrefs | None) -> frozenset[NoticeEvent]:
-    """Eventos ligados: a org pode desligar tudo; a lista do repo, se houver, vale sobre a da
-    org; sem lista em nenhum dos dois, todos os eventos."""
-    if not org.on or (repo is not None and not repo.on):
-        return frozenset()
-    chosen = repo.events if repo is not None and repo.events is not None else org.events
-    return ALL_EVENTS if chosen is None else frozenset(chosen)
+    channel: str | None = None
 
 
 Pair = tuple[str, str]
 
+_MAX_TARGET_LINKS = 4
+"""O Teams mostra poucos botões; o resto dos targets fica nos fatos."""
+
+
+@dataclass(frozen=True)
+class TargetItem:
+    """O que o aviso diz de um target (ex.: ``loja-api v1.2.3``) e, se houver, o botão dele."""
+
+    target: str
+    text: str
+    link: Pair | None = None
+
 
 @dataclass(frozen=True)
 class Notice:
-    """Um aviso: evento, título, texto curto, fatos (rótulo, valor) e links (rótulo, URL)."""
+    """Um aviso: evento, título, texto curto, fatos (rótulo, valor), links (rótulo, URL) e os
+    targets que ele toca (``items``, mostrados como um fato ``items_label``).
+
+    Sem ``items`` o aviso é do repositório inteiro. Com ``items``, o roteamento pode dividi-lo
+    por canal (``only``): cada card mostra só os targets do seu canal.
+    """
 
     event: NoticeEvent
     title: str
     text: str = ""
     facts: tuple[Pair, ...] = ()
     links: tuple[Pair, ...] = ()
+    items: tuple[TargetItem, ...] = ()
+    items_label: str = "Targets"
+
+    @property
+    def targets(self) -> tuple[str, ...]:
+        """Targets que o aviso toca (vazio = repositório inteiro)."""
+        return tuple(item.target for item in self.items)
 
     def with_link(self, label: str, url: str) -> "Notice":
         """O mesmo aviso com mais um botão (ex.: o PR que acabou de ser aberto)."""
         return replace(self, links=(*self.links, (label, url)))
+
+    def with_targets(self, targets: Sequence[str]) -> "Notice":
+        """O mesmo aviso tocando ``targets`` (se ainda não sabia quais)."""
+        if self.items or not targets:
+            return self
+        return replace(self, items=tuple(TargetItem(t, t) for t in sorted(set(targets))))
+
+    def only(self, targets: Collection[str]) -> "Notice":
+        """O mesmo aviso só com os targets dados (um card por canal)."""
+        return replace(self, items=tuple(i for i in self.items if i.target in targets))
+
+    def shown_facts(self) -> tuple[Pair, ...]:
+        """Fatos do card: o primeiro (ambiente/onde), os targets e o resto."""
+        if not self.items:
+            return self.facts
+        joined = (self.items_label, _short(_names([i.text for i in self.items])))
+        return (*self.facts[:1], joined, *self.facts[1:])
+
+    def shown_links(self) -> tuple[Pair, ...]:
+        """Botões do card: os do aviso e os dos primeiros targets."""
+        own = [i.link for i in self.items if i.link is not None][:_MAX_TARGET_LINKS]
+        return (*self.links, *own)
 
 
 def _short(value: str) -> str:
@@ -93,7 +131,18 @@ def _names(names: Sequence[str]) -> str:
     return ", ".join(names)
 
 
-def approval_pending(env: str, title: str, approvers: Sequence[str], kind: str) -> Notice:
+def _items(targets: Sequence[str]) -> tuple[TargetItem, ...]:
+    return tuple(TargetItem(t, t) for t in sorted(set(targets)))
+
+
+def _versions(versions: Sequence[Pair]) -> tuple[TargetItem, ...]:
+    """(target, texto) de cada versão, ex.: ``("loja-api", "loja-api v1.2.3")``."""
+    return tuple(TargetItem(target, text) for target, text in versions)
+
+
+def approval_pending(
+    env: str, title: str, approvers: Sequence[str], kind: str, targets: Sequence[str] = ()
+) -> Notice:
     """PR do Hermes esperando alguém: promoção, produção ou aceite da candidata."""
     who = _names(approvers) or "qualquer revisor (exceto o autor)"
     return Notice(
@@ -101,37 +150,37 @@ def approval_pending(env: str, title: str, approvers: Sequence[str], kind: str) 
         f"Aprovação pendente: {env}",
         f"{kind} esperando revisão.",
         _facts(("Ambiente", env), ("PR", title), ("Quem aprova", who)),
+        items=_items(targets),
     )
 
 
-def promoted(env: str, versions: Sequence[str], approved_by: Sequence[str]) -> Notice:
-    """Merge de uma promoção: o ambiente recebeu os digests do PR."""
+def promoted(env: str, versions: Sequence[Pair], approved_by: Sequence[str]) -> Notice:
+    """Merge de uma promoção: o ambiente recebeu os digests do PR (``versions``: target, texto)."""
     return Notice(
         NoticeEvent.PROMOTED,
         f"Promovido para {env}",
         "O merge da promoção entrou; o ambiente aponta para os digests novos.",
-        _facts(
-            ("Ambiente", env),
-            ("Versões", _names(versions)),
-            ("Aprovado por", _names(approved_by) or None),
-        ),
+        _facts(("Ambiente", env), ("Aprovado por", _names(approved_by) or None)),
+        items=_versions(versions),
+        items_label="Versões",
     )
 
 
-def failure(where: str, detail: str) -> Notice:
+def failure(where: str, detail: str, targets: Sequence[str] = ()) -> Notice:
     """Algo falhou na entrega (build/gates na main, smoke depois da promoção)."""
     return Notice(
         NoticeEvent.FAILURE,
         f"Falha: {where}",
         "A entrega parou aqui. Veja a execução para o detalhe.",
         _facts(("Onde", where), ("Detalhe", detail)),
+        items=_items(targets),
     )
 
 
 def hotfix_opened(
     number: int, env: str, incident: str, declarant: str, approvers: Sequence[str]
 ) -> Notice:
-    """PR urgente do hotfix aberto (ADR 0020)."""
+    """PR urgente do hotfix aberto (ADR 0020). Os targets vêm dos overlays do PR."""
     return Notice(
         NoticeEvent.HOTFIX,
         f"Hotfix {number} aguardando aprovação",
@@ -145,13 +194,15 @@ def hotfix_opened(
     )
 
 
-def hotfix_merged(env: str, versions: Sequence[str]) -> Notice:
+def hotfix_merged(env: str, versions: Sequence[Pair]) -> Notice:
     """Merge do PR urgente: o hotfix entrou em produção."""
     return Notice(
         NoticeEvent.HOTFIX,
         f"Hotfix em {env}",
         "O PR urgente entrou; lembre do pós-mortem no prazo.",
-        _facts(("Ambiente", env), ("Versões", _names(versions))),
+        _facts(("Ambiente", env)),
+        items=_versions(versions),
+        items_label="Versões",
     )
 
 
@@ -161,11 +212,12 @@ def rollback_opened(env: str, reason: str, targets: Sequence[str]) -> Notice:
         NoticeEvent.ROLLBACK,
         f"Rollback aberto: {env}",
         "PR que devolve o ambiente ao digest anterior.",
-        _facts(("Ambiente", env), ("Motivo", reason), ("Targets", _names(targets))),
+        _facts(("Ambiente", env), ("Motivo", reason)),
+        items=_items(targets),
     )
 
 
-def rollback_done(env: str) -> Notice:
+def rollback_done(env: str, targets: Sequence[str] = ()) -> Notice:
     """Merge do PR de rollback: a cadeia fica suspensa até o próximo build."""
     return Notice(
         NoticeEvent.ROLLBACK,
@@ -173,28 +225,29 @@ def rollback_done(env: str) -> Notice:
         "O ambiente voltou ao digest anterior; a cadeia de promoção fica suspensa até o "
         "próximo build.",
         _facts(("Ambiente", env)),
+        items=_items(targets),
     )
 
 
-def released(env: str, releases: Sequence[Pair]) -> Notice:
-    """Tags e GitHub Releases criados depois da produção (``releases``: nome, URL)."""
-    names = [name for name, _ in releases]
-    notice = Notice(
+def released(env: str, releases: Sequence[tuple[str, str, str]]) -> Notice:
+    """Tags e GitHub Releases criados depois da produção (``releases``: target, nome, URL)."""
+    return Notice(
         NoticeEvent.RELEASE,
         f"Release em {env}",
         "Versões liberadas com tag e GitHub Release.",
-        _facts(("Ambiente", env), ("Versões", _names(names))),
+        _facts(("Ambiente", env)),
+        items=tuple(TargetItem(t, name, (f"Release {name}", url)) for t, name, url in releases),
+        items_label="Versões",
     )
-    for name, url in releases[:4]:  # o Teams mostra poucos botões; o resto fica nos fatos
-        notice = notice.with_link(f"Release {name}", url)
-    return notice
 
 
-def sample() -> Notice:
+def sample(target: str = "apps-api") -> Notice:
     """Aviso de teste (``hermes notificar teste``)."""
     return Notice(
         NoticeEvent.PROMOTED,
         "Teste de notificação",
         "Se você está lendo isto, o webhook do Teams está funcionando.",
-        _facts(("Ambiente", "dev"), ("Versões", "apps-api v1.2.3"), ("Aprovado por", "acme")),
+        _facts(("Ambiente", "dev"), ("Aprovado por", "acme")),
+        items=_versions([(target, f"{target} v1.2.3")]),
+        items_label="Versões",
     )

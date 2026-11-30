@@ -91,6 +91,17 @@ def rc_tag_args(image: str, digest: str, tag: str) -> list[str]:
     return ["tag", f"{image}@{digest}", tag]
 
 
+def existing_tag_digest(log: str) -> str:
+    """Digest que ``crane digest <imagem>:<tag>`` devolveu; vazio se a etiqueta não existe."""
+    last = (log.strip().splitlines() or [""])[-1].strip()
+    return last if last.startswith("sha256:") else ""
+
+
+def tag_conflict(existing: str, digest: str) -> bool:
+    """Etiqueta já aponta para outro digest: regravar a moveria (etiquetas são imutáveis)."""
+    return bool(existing) and existing != digest
+
+
 def manifest_hash(text: str) -> str:
     """sha256 do manifesto como está no repositório."""
     return hashlib.sha256(text.encode()).hexdigest()

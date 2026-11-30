@@ -16,6 +16,7 @@ __all__ = [
     "ManualRequest",
     "candidate_body",
     "candidate_rows",
+    "image_section",
     "production_body",
     "promotion_body",
     "rollback_body",
@@ -59,7 +60,7 @@ def _short(digest: str) -> str:
     return f"`{digest.removeprefix('sha256:')[:12]}`"
 
 
-def _images(rows: Sequence[ImageRow]) -> str:
+def image_section(rows: Sequence[ImageRow]) -> str:
     ordered = sorted(rows, key=lambda r: r.target)
     summary = table(
         ["Target", "Versão", "Digest"],
@@ -99,7 +100,7 @@ def promotion_body(
     return document(
         brand,
         f"Promoção para {env.name}",
-        [gate, _requested(requested), facts, "#### Imagens", _images(rows)],
+        [gate, _requested(requested), facts, "#### Imagens", image_section(rows)],
         kicker="mesma imagem do build, sem reconstruir",
         note=_DO_NOT_EDIT,
     )
@@ -149,7 +150,7 @@ def candidate_body(
             "#### Como dar o aceite",
             steps,
             "#### Imagens",
-            _images(candidate_rows(candidate)),
+            image_section(candidate_rows(candidate)),
         ],
         kicker="foto congelada do que vai para produção",
         note=_DO_NOT_EDIT,
@@ -180,7 +181,7 @@ def production_body(
     return document(
         brand,
         f"Promoção para {target} com a candidata {number}",
-        [gate, facts, "#### Imagens", _images(rows)],
+        [gate, facts, "#### Imagens", image_section(rows)],
         kicker="liberação para produção",
         note=_DO_NOT_EDIT,
     )

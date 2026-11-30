@@ -4,16 +4,18 @@ Usado pela cadeia automática (``services/promote``) e pela promoção sob deman
 (``services/on_demand``), para que as duas abram exatamente o mesmo PR.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree
+from hermes.contracts.report import HermesReport
 from hermes.domain.promotion import EnvSpec, Origin, promotion_branch
 from hermes.services.candidate import ReleaseContext
 from hermes.services.overlays import HermesPr, open_hermes_pr, overlay_files
 from hermes.services.pr_texts import ImageRow, promotion_body
 
-__all__ = ["Move", "open_promotion"]
+__all__ = ["Move", "open_promotion", "report_origins"]
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,23 @@ class Move:
     digests: dict[str, tuple[str, str]]  # alvo -> (imagem, digest)
     origin: str
     origins: dict[str, Origin] = field(default_factory=dict)
+
+
+def report_origins(report: HermesReport, digests: Mapping[str, object]) -> dict[str, Origin]:
+    """Origem de cada imagem construída neste build (só dos targets em ``digests``)."""
+    return {
+        a.target: Origin(
+            a.target,
+            a.image,
+            a.digest,
+            report.run.sha,
+            report.run.url,
+            a.signed,
+            version=a.version,
+        )
+        for a in report.artifacts
+        if a.target in digests
+    }
 
 
 def _body(move: Move, ctx: ReleaseContext) -> str:

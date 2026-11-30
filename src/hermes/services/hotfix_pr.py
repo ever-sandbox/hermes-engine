@@ -1,0 +1,152 @@
+"""PR urgente do hotfix, aberto no push da ``main`` que veio de um PR ``hotfix/`` (ADR 0020).
+
+O PR leva para o primeiro ambiente de produção os digests **deste build**, só dos targets que o
+plano selecionou (o que o hotfix mudou e quem depende disso) e que diferem da produção. Junto,
+grava o registro ``.hermes/hotfix/<N>.yml`` e fecha a candidata e a promoção de produção
+abertas: a cadeia normal recomeça no próximo merge, já com a correção.
+"""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from hermes.adapters.github_prs import PrSummary, PullRequests
+from hermes.adapters.worktree import Worktree
+from hermes.adapters.yaml_loader import dump_yaml
+from hermes.contracts.repo_config import Channel, HermesRepoConfig, HotfixPolicy
+from hermes.contracts.report import HermesReport
+from hermes.domain.hotfix import (
+    HOTFIX_PR_BRANCH_PREFIX,
+    HotfixRecord,
+    HotfixTarget,
+    hotfix_branch,
+    incident_key,
+    is_hotfix_branch,
+    next_hotfix_number,
+    parse_time,
+    record_path,
+)
+from hermes.domain.promotion import promotion_branch
+from hermes.domain.release import candidate_branch, differing_digests
+from hermes.services.candidate import ReleaseContext
+from hermes.services.hotfix_texts import hotfix_body, hotfix_superseded_comment
+from hermes.services.overlays import (
+    SUPERSEDED_LABEL,
+    HermesPr,
+    digests_in,
+    open_hermes_pr_numbered,
+    overlay_files,
+)
+from hermes.services.promotion_pr import report_origins
+
+__all__ = ["HotfixInput", "open_hotfix"]
+
+_HEADER = "# Registro de hotfix gerado pelo Hermes. Só posmortem_url pode ser preenchido.\n"
+
+
+@dataclass(frozen=True)
+class HotfixInput:
+    """O build do push, a configuração do repositório e o contexto da entrega."""
+
+    config: HermesRepoConfig
+    report: HermesReport
+    ctx: ReleaseContext
+
+
+def _policy(config: HermesRepoConfig) -> tuple[HotfixPolicy, str] | None:
+    """Política e ambiente de produção, se o hotfix está ligado."""
+    cycle = config.ciclo
+    prod = next((e.nome for e in cycle.ambientes if e.producao), None)
+    if cycle.hotfix is None or Channel.HOTFIX_PR not in cycle.canais or prod is None:
+        return None
+    return cycle.hotfix, prod
+
+
+def _origin_pr(prs: PullRequests, sha: str) -> PrSummary | None:
+    """PR mergeado que gerou o commit, se ele veio de uma branch ``hotfix/``."""
+    number = prs.pr_for_commit(sha)
+    found = prs.summary(number) if number is not None else None
+    return found if found is not None and is_hotfix_branch(found.head_ref) else None
+
+
+def _targets(report: HermesReport, tree: Worktree, env: str) -> dict[str, HotfixTarget]:
+    selected = {t.id for t in report.plan.targets if t.selected}
+    built = {a.target: (a.image, a.digest) for a in report.artifacts if a.target in selected}
+    changes = differing_digests(built, digests_in(tree, env))
+    versions = {a.target: a.version for a in report.artifacts}
+    return {t: HotfixTarget(i, d, versions.get(t)) for t, (i, d) in changes.items()}
+
+
+def _taken(prs: PullRequests) -> list[int]:
+    """Números já usados por PRs urgentes abertos (dois hotfixes ao mesmo tempo)."""
+    heads = (
+        branch.removeprefix(HOTFIX_PR_BRANCH_PREFIX).split("-", 1)[0]
+        for _, branch in prs.open_prs_with_prefix(HOTFIX_PR_BRANCH_PREFIX)
+    )
+    return [int(h) for h in heads if h.isdigit()]
+
+
+def _record(
+    prs: PullRequests, tree: Worktree, data: HotfixInput, origin: PrSummary, env: str
+) -> HotfixRecord:
+    policy = data.config.ciclo.hotfix
+    hours = policy.posmortem_horas if policy is not None else 48
+    merged = parse_time(origin.merged_at) if origin.merged_at else datetime.now(UTC)
+    return HotfixRecord.create(
+        next_hotfix_number(tree.list_files(), _taken(prs)),
+        merged,
+        hours,
+        incident=incident_key(origin.title) or "sem-incidente",
+        declarant=origin.author,
+        pr=origin.number,
+        reason=origin.title,
+        environment=env,
+        commit=data.ctx.head_sha,
+        targets=_targets(data.report, tree, env),
+    )
+
+
+def _close_chain(prs: PullRequests, data: HotfixInput, record: HotfixRecord, pr: int) -> list[str]:
+    """Fecha candidata e promoção de produção abertas, explicando o motivo."""
+    env = record.environment
+    note = hotfix_superseded_comment(data.ctx.brand, record.number, pr)
+    closed: list[int] = []
+    for prefix in (candidate_branch(env, ""), promotion_branch(env, "")):
+        closed += prs.close_open_with_prefix(prefix, pr, note, SUPERSEDED_LABEL)
+    return [f"PR #{n} fechado (substituído pelo hotfix {record.number})" for n in closed]
+
+
+def _open(prs: PullRequests, tree: Worktree, data: HotfixInput, record: HotfixRecord) -> list[str]:
+    ctx, env = data.ctx, record.environment
+    policy = data.config.ciclo.hotfix
+    approvers = policy.aprovadores if policy is not None else ()
+    files = overlay_files(tree, env, record.digests, report_origins(data.report, record.digests))
+    files[record_path(record.number)] = _HEADER + dump_yaml(record.to_doc())
+    branch = hotfix_branch(record.number, ctx.head_sha)
+    pr = HermesPr(
+        branch=branch,
+        from_sha=ctx.head_sha,
+        base=ctx.base_branch,
+        files=files,
+        title=f"hermes: hotfix {record.number} para {env} ({ctx.head_sha[:7]})",
+        body=hotfix_body(ctx.brand, record, approvers, env in ctx.paused),
+        supersede=branch,
+        commit_message=f"chore(hermes): hotfix {record.number} para {env}",
+        brand=ctx.brand,
+    )
+    number, lines = open_hermes_pr_numbered(prs, pr)
+    return lines + _close_chain(prs, data, record, number)
+
+
+def open_hotfix(prs: PullRequests, tree: Worktree, data: HotfixInput) -> list[str]:
+    """Abre o PR urgente se o commit veio de um PR ``hotfix/`` mergeado (senão, nada)."""
+    found = _policy(data.config)
+    if found is None or not data.report.artifacts:
+        return []
+    origin = _origin_pr(prs, data.ctx.head_sha)
+    if origin is None:
+        return []
+    record = _record(prs, tree, data, origin, found[1])
+    if not record.targets:
+        return [f"hotfix do PR #{origin.number}: imagens iguais às de {found[1]}; nada a levar"]
+    intro = f"hotfix {record.number} (PR #{origin.number}, {record.incident})"
+    return [intro, *_open(prs, tree, data, record)]

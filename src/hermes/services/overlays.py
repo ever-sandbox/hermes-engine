@@ -26,6 +26,7 @@ __all__ = [
     "HermesPr",
     "digests_in",
     "open_hermes_pr",
+    "open_hermes_pr_numbered",
     "origins_in",
     "overlay_files",
     "refresh_promotions",
@@ -123,6 +124,11 @@ def open_hermes_pr(prs: PullRequests, pr: HermesPr) -> list[str]:
 
     Com ``reuse_branch``, um PR já aberto na mesma branch é atualizado em vez de duplicado.
     """
+    return open_hermes_pr_numbered(prs, pr)[1]
+
+
+def open_hermes_pr_numbered(prs: PullRequests, pr: HermesPr) -> tuple[int, list[str]]:
+    """Como ``open_hermes_pr``, devolvendo também o número do PR."""
     existing = _prepare_branch(prs, pr)
     if existing is not None:
         number, node_id = existing, ""
@@ -135,7 +141,7 @@ def open_hermes_pr(prs: PullRequests, pr: HermesPr) -> list[str]:
     closed = prs.close_open_with_prefix(pr.supersede, number, note, SUPERSEDED_LABEL)
     if pr.automatic and node_id:
         prs.enable_auto_merge(node_id)
-    return [line, *(f"PR #{n} fechado (substituído)" for n in closed)]
+    return number, [line, *(f"PR #{n} fechado (substituído)" for n in closed)]
 
 
 def refresh_promotions(prs: PullRequests, env: str, base_sha: str) -> list[str]:

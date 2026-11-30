@@ -3,7 +3,8 @@
 - REL001: arquivo de ``infra/releases/`` que já existe na base não muda nem some.
 - ACE001: PR que adiciona uma candidata espera o aceite (UAT) de quem pode aceitar.
 - REL002: digest novo num overlay de produção precisa estar numa candidata aceita; o aceite é
-  reconferido na API (PR mergeado, com o manifesto e com aprovação válida).
+  reconferido na API (PR mergeado, com o manifesto e com aprovação válida). O PR urgente de
+  hotfix conferido pelo HOT008 também libera os digests do seu registro (ADR 0020).
 """
 
 from collections.abc import Callable, Sequence
@@ -42,6 +43,8 @@ class ReleaseCheck:
     read_base: Reader
     read_head: Reader
     dev_mode: bool = False
+    hotfix_digests: frozenset[tuple[str, str]] = frozenset()
+    """(target, digest) liberados por um PR urgente de hotfix válido (HOT008, ADR 0020)."""
     _verified: dict[int, bool] = field(default_factory=dict, compare=False)
 
 
@@ -131,7 +134,7 @@ def _production_digests(prs: PullRequests, check: ReleaseCheck) -> list[Finding]
         if parsed is None or parsed[1] not in prod or path not in check.head_files:
             continue
         target, env = parsed
-        allowed = _accepted_digests(prs, check, env)
+        allowed = _accepted_digests(prs, check, env) | check.hotfix_digests
         findings += [
             _block(
                 "REL002",

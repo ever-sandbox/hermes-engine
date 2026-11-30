@@ -17,6 +17,13 @@ ciclo:
       producao: true          # exige candidata aceita (UAT) e aprovação de outra pessoa
       aprovadores: []         # vazio = aprovadores padrão da org
       aceite: []              # quem aceita a candidata (UAT); vazio = aprovadores
+  # Hotfix (correção urgente direto para produção, ADR 0020). Para ligar, descomente e
+  # acrescente hotfix_pr em canais: [pull_request, merge_main, hotfix_pr].
+  # hotfix:
+  #   declarantes: [acme*plantao]   # quem pode abrir PR de branch hotfix/<nome>
+  #   aprovadores: [acme*lideres]   # quem aprova o PR urgente (nem o autor, nem o declarante)
+  #   posmortem_horas: 48           # prazo do pós-mortem depois do merge
+  #   exigir_incidente: true        # título com a chave do incidente, ex.: [INC-123]
 
 seguranca:
   nivel: @@NIVEL@@            # wood | bronze | silver | gold

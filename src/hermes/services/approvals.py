@@ -15,6 +15,7 @@ __all__ = [
     "APPROVAL_LABEL",
     "approvers_of",
     "dev_hint",
+    "is_allowed",
     "production_findings",
     "with_org_approvers",
 ]
@@ -30,6 +31,12 @@ def _allowed(prs: PullRequests, approvers: Sequence[str], reviewers: set[str]) -
         org, team = entry.split("*", 1)
         allowed |= {u for u in reviewers if prs.is_team_member(org, team, u)}
     return allowed
+
+
+def is_allowed(prs: PullRequests, entries: Sequence[str], user: str) -> bool:
+    """O usuário está na lista (por login ou como membro de um time ``<org>*<time>``)?"""
+    allowed = _allowed(prs, entries, {user})
+    return allowed is not None and user in allowed
 
 
 def with_org_approvers(config: HermesRepoConfig, defaults: Sequence[str]) -> HermesRepoConfig:

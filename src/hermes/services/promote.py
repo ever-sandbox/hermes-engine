@@ -4,6 +4,7 @@
 - Merge de uma promoção para X: PR para o ambiente seguinte com os digests de X; se o
   seguinte é produção, abre a candidata (aceite UAT) em vez da promoção direta.
 - Merge da candidata: PR de produção com os digests congelados e o registro do aceite.
+- Build vindo de um PR ``hotfix/``: também abre o PR urgente do hotfix (ADR 0020).
 Ambiente automático ganha auto-merge; congelado (``entrega.pausar``) é pulado.
 """
 
@@ -16,9 +17,9 @@ from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import HermesReport
 from hermes.domain.branding import DEFAULT_BRAND, Brand
 from hermes.domain.ci_event import EventFacts
+from hermes.domain.hotfix import HOTFIX_DIR, is_hotfix_commit, parse_record_path
 from hermes.domain.promotion import (
     EnvSpec,
-    Origin,
     first_environment,
     next_environment,
     promoted_environment,
@@ -32,8 +33,9 @@ from hermes.services.candidate import (
     open_candidate,
     promote_candidate,
 )
+from hermes.services.hotfix_pr import HotfixInput, open_hotfix
 from hermes.services.overlays import digests_in, origins_in, refresh_promotions
-from hermes.services.promotion_pr import Move, open_promotion
+from hermes.services.promotion_pr import Move, open_promotion, report_origins
 from hermes.services.smoke import SmokeResult
 
 __all__ = ["PromoteHooks", "PromoteInput", "SmokeUnavailableError", "env_specs", "promote"]
@@ -75,6 +77,8 @@ class PromoteHooks:
     tag_candidate: Tagger | None = None
     release: Callable[[str, int], list[str]] | None = None
     """Liberação (tags, Release) da candidata ``N`` que entrou no ambiente de produção."""
+    release_hotfix: Callable[[str, int], list[str]] | None = None
+    """Liberação do hotfix ``N`` que entrou no ambiente de produção (ADR 0020)."""
 
 
 def env_specs(config: HermesRepoConfig) -> list[EnvSpec]:
@@ -126,10 +130,16 @@ def _after_promotion(
 
 
 def _release(data: PromoteInput, hooks: PromoteHooks | None, env: EnvSpec) -> list[str]:
-    numbers = [n for n in map(parse_acceptance_path, data.changed) if n is not None]
-    if not env.production or hooks is None or hooks.release is None or len(numbers) != 1:
+    if not env.production or hooks is None:
         return []
-    return hooks.release(env.name, numbers[0])
+    numbers = [n for n in map(parse_acceptance_path, data.changed) if n is not None]
+    if hooks.release is not None and len(numbers) == 1:
+        return hooks.release(env.name, numbers[0])
+    hotfixes = [n for n in map(parse_record_path, data.changed) if n is not None]
+    hotfix = is_hotfix_commit(data.head_subject) and len(hotfixes) == 1
+    if hooks.release_hotfix is not None and hotfix:
+        return hooks.release_hotfix(env.name, hotfixes[0])
+    return []
 
 
 def promote(
@@ -147,7 +157,10 @@ def promote(
     candidate = merged_candidate(data.changed)
     if candidate is not None:
         return promote_candidate(prs, tree, data.release, envs, candidate)
-    return _from_overlays(prs, tree, data, hooks, envs)
+    lines = _from_overlays(prs, tree, data, hooks, envs)
+    if data.report is None:
+        return lines
+    return lines + open_hotfix(prs, tree, HotfixInput(config, data.report, data.release))
 
 
 def _from_overlays(
@@ -157,7 +170,8 @@ def _from_overlays(
     hooks: PromoteHooks | None,
     envs: list[EnvSpec],
 ) -> list[str]:
-    overlays = [p for p in data.changed if not p.startswith(RELEASES_DIR + "/")]
+    records = (RELEASES_DIR + "/", HOTFIX_DIR + "/")
+    overlays = [p for p in data.changed if not p.startswith(records)]
     current = promoted_environment(overlays, envs)
     # Merge de promoção nunca é "build novo", mesmo que algo tenha sido construído.
     if current is None and data.report is not None and data.report.artifacts:
@@ -167,24 +181,13 @@ def _from_overlays(
         digests = differing_digests(built, digests_in(tree, first.name))
         if not digests:
             return [f"imagens iguais às de {first.name} (cache de conteúdo): nada a promover"]
-        origins = {
-            a.target: Origin(
-                a.target,
-                a.image,
-                a.digest,
-                report.run.sha,
-                report.run.url,
-                a.signed,
-                version=a.version,
-            )
-            for a in report.artifacts
-            if a.target in digests
-        }
+        origins = report_origins(report, digests)
         move = Move(first, digests, "build novo", origins)
         return _open(prs, tree, move, data)
     if current is None:
         return ["nada a promover neste commit"]
-    promotion = is_promotion_commit(data.head_subject)
+    subject = data.head_subject
+    promotion = is_promotion_commit(subject) or is_hotfix_commit(subject)
     if hooks is not None and not promotion and hooks.was_rolled_back(current):
         return [f"{current} voltou a um digest anterior (rollback): cadeia suspensa"]
     env = next(e for e in envs if e.name == current)

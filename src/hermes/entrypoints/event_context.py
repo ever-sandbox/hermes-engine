@@ -46,12 +46,17 @@ def event_facts(args: argparse.Namespace) -> EventFacts:
 def _with_queued_pr(facts: EventFacts) -> EventFacts:
     """Na fila de merge, título e branch do PR vêm da API (o evento não os traz).
 
-    Sem eles, as regras de PR (CMT001, ENV001) seriam avaliadas sem a identidade do PR. Se a API
-    falhar, o erro sobe como infraestrutura: a fila não aprova às cegas.
+    Sem eles, as regras de PR (CMT001, ENV001, HOT001...) seriam avaliadas sem a identidade do
+    PR. Se a API falhar, o erro sobe como infraestrutura: a fila não aprova às cegas.
     """
     slug = os.environ["GITHUB_REPOSITORY"]
     pr = client_from_env().get(f"/repos/{slug}/pulls/{facts.pr_number}") or {}
-    return replace(facts, pr_title=pr.get("title"), pr_branch=pr.get("head", {}).get("ref"))
+    return replace(
+        facts,
+        pr_title=pr.get("title"),
+        pr_branch=pr.get("head", {}).get("ref"),
+        pr_author=(pr.get("user") or {}).get("login"),
+    )
 
 
 def run_url() -> str | None:

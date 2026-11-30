@@ -6,13 +6,14 @@ GitHub Release com as notas (o CHANGELOG do alvo). Tag já existente em outro co
 alvo sem gravar nada. Falhas viram linhas nas ações do relatório; produção já está no ar.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from hermes.adapters.git import GitRepo
 from hermes.adapters.github_releases import Releases
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import load_yaml
+from hermes.domain.hotfix import HotfixRecord, record_path
 from hermes.domain.release import Candidate, candidate_path
 from hermes.domain.targets import Target, discover_targets
 from hermes.domain.versioning import latest_stable, release_notes, release_tag, tag_prefix
@@ -20,7 +21,7 @@ from hermes.services.overlays import origins_in
 from hermes.services.release_tags import ImageTag
 from hermes.services.versioning import target_paths
 
-__all__ = ["ReleaseItem", "publish_release", "release_items"]
+__all__ = ["ReleaseItem", "hotfix_release_items", "publish_release", "release_items"]
 
 Tagger = Callable[[Sequence[ImageTag]], list[str]]
 
@@ -35,6 +36,8 @@ class ReleaseItem:
     version: str
     commit: str
     candidate: int
+    label: str = ""
+    """De onde veio a liberação, no rodapé das notas (vazio = ``Candidata <N>``)."""
 
     @property
     def tag(self) -> str:
@@ -46,17 +49,34 @@ def release_items(tree: Worktree, env: str, number: int) -> tuple[list[ReleaseIt
     """Alvos da candidata ``number`` em ``env`` com versão e commit na origem; e avisos."""
     path = candidate_path(number)
     candidate = Candidate.from_doc(load_yaml(tree.read(path) or "", path) or {})
-    origins = origins_in(tree, env, candidate.digests)
+    return _items(tree, env, candidate.digests, number, "")
+
+
+def hotfix_release_items(
+    tree: Worktree, env: str, number: int
+) -> tuple[list[ReleaseItem], list[str]]:
+    """Alvos do hotfix ``number`` em ``env``, como numa candidata (ADR 0020)."""
+    path = record_path(number)
+    record = HotfixRecord.from_doc(load_yaml(tree.read(path) or "", path) or {})
+    return _items(tree, env, record.digests, number, f"Hotfix {number}")
+
+
+def _items(
+    tree: Worktree, env: str, digests: Mapping[str, tuple[str, str]], number: int, label: str
+) -> tuple[list[ReleaseItem], list[str]]:
+    origins = origins_in(tree, env, digests)
     by_id = {t.id: t for t in discover_targets(tree.list_files())}
     items: list[ReleaseItem] = []
     notes: list[str] = []
-    for target_id, (image, digest) in sorted(candidate.digests.items()):
+    for target_id, (image, digest) in sorted(digests.items()):
         origin = origins.get(target_id)
         target = by_id.get(target_id)
         if origin is None or not origin.version or target is None:
             notes.append(f"{target_id}: sem versão na origem do digest; liberado sem tag")
             continue
-        items.append(ReleaseItem(target, image, digest, origin.version, origin.commit, number))
+        items.append(
+            ReleaseItem(target, image, digest, origin.version, origin.commit, number, label)
+        )
     return items, notes
 
 
@@ -67,8 +87,9 @@ def _notes(repo: GitRepo, item: ReleaseItem, units: Sequence[str]) -> str:
     since = release_tag(prefix, last) if last else None
     messages = repo.messages(since, item.commit, target_paths(item.target))
     previous = f"desde `{since}`" if since else "primeira versão"
+    source = item.label or f"Candidata {item.candidate}"
     footer = (
-        f"\n\n---\nCandidata {item.candidate} · imagem `{item.image}@{item.digest}` · "
+        f"\n\n---\n{source} · imagem `{item.image}@{item.digest}` · "
         f"commit `{item.commit[:7]}` · {previous}\n\n_Liberado pelo Hermes._"
     )
     return release_notes(item.target.id, units, messages) + footer

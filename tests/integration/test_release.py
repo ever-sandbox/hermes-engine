@@ -72,7 +72,9 @@ def test_release_tags_commit_image_and_publishes_notes(repo: Path) -> None:
         ["apps-api", "apps-web", "libs-core"],
         announced.append,
     )
-    assert announced == [[("apps-api v0.1.0", "https://example/releases/apps-api/v0.1.0")]]
+    assert announced == [
+        [("apps-api", "apps-api v0.1.0", "https://example/releases/apps-api/v0.1.0")]
+    ]
     assert releases.tags["apps-api/v0.1.0"] == build
     assert tagged == ["v0.1.0"]
     name, body = releases.releases["apps-api/v0.1.0"]

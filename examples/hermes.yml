@@ -33,7 +33,13 @@ alvos:
 engine:
   ref: hermes/v0.1.0
 
-# Opcional (ADR 0024): troca a lista de avisos da org neste repo ou desliga (ligado: false).
+# Opcional (ADR 0024/0025): sobrescreve a org campo a campo (canal, eventos, ligado) e manda
+# cada target ou contexto (prefixo do ID antes de "-") para o canal do squad. Canais são
+# nomes do secret HERMES_TEAMS_CANAIS; "padrao" é o HERMES_TEAMS_WEBHOOK.
 # notificacoes:
 #   teams:
+#     canal: pagamentos
 #     eventos: [aprovacao_pendente, falha, rollback]
+#     targets:
+#       pagamentos-api: {canal: squad-api, eventos: [falha, promovido]}
+#       legado-api: {ligado: false}

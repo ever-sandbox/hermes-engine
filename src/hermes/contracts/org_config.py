@@ -98,10 +98,18 @@ class Identity(StrictModel):
 
 
 class TeamsNotifications(StrictModel):
-    """Avisos no Microsoft Teams (ADR 0024). A URL do webhook NUNCA fica aqui: vem do secret
-    ``HERMES_TEAMS_WEBHOOK``; sem ele, nada é enviado."""
+    """Avisos no Microsoft Teams (ADR 0024/0025). URL de webhook NUNCA fica aqui: o canal
+    ``padrao`` é o secret ``HERMES_TEAMS_WEBHOOK`` e os canais nomeados vêm do secret
+    ``HERMES_TEAMS_CANAIS`` (JSON ``{"nome": "https://..."}``); sem eles, nada é enviado."""
 
     ligado: bool = Field(default=True, description="false desliga os avisos (na org: em todos).")
+    canal: Slug | None = Field(
+        default=None,
+        description=(
+            "Nome do canal (chave do secret HERMES_TEAMS_CANAIS ou 'padrao'). Vazio herda; "
+            "sem nenhum, 'padrao' (HERMES_TEAMS_WEBHOOK)."
+        ),
+    )
     eventos: tuple[NoticeEvent, ...] | None = Field(
         default=None,
         description=(
@@ -111,7 +119,7 @@ class TeamsNotifications(StrictModel):
 
     def prefs(self) -> NoticePrefs:
         """Preferência no formato do domínio."""
-        return NoticePrefs(self.ligado, self.eventos)
+        return NoticePrefs(self.ligado, self.eventos, self.canal)
 
 
 class Notifications(StrictModel):
@@ -146,7 +154,7 @@ class HermesOrgConfig(StrictModel):
     notificacoes: Notifications = Field(
         default=Notifications(),
         description=(
-            "Avisos no Teams (ADR 0024). Só adicione depois que os repos usarem um engine que "
-            "conheça o campo (contrato estrito)."
+            "Avisos no Teams (ADR 0024/0025). Só adicione (ou use 'canal') depois que todos os "
+            "repos usarem um engine que conheça o campo (contrato estrito)."
         ),
     )

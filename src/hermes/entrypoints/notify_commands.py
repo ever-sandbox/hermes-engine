@@ -1,7 +1,8 @@
-"""Notificações no Teams (ADR 0024): caixa de saída dos comandos e ``hermes notificar teste``.
+"""Notificações no Teams (ADR 0024/0025): caixa de saída dos comandos e ``hermes notificar
+teste``.
 
-A URL do webhook vem só do ambiente (``HERMES_TEAMS_WEBHOOK``, secret no Actions) e nunca é
-impressa. Notificar nunca muda o código de saída da entrega.
+As URLs vêm só do ambiente (``HERMES_TEAMS_WEBHOOK`` e ``HERMES_TEAMS_CANAIS``, secrets no
+Actions) e nunca são impressas. Notificar nunca muda o código de saída da entrega.
 """
 
 import argparse
@@ -11,13 +12,19 @@ from pathlib import Path
 from typing import Any
 
 from hermes.adapters.github import GitHubError
-from hermes.adapters.teams import WEBHOOK_ENV, webhook_from_env
+from hermes.adapters.teams import CHANNELS_ENV, WEBHOOK_ENV, channels_from_env
 from hermes.adapters.yaml_loader import ContractError
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.findings import ExitCode
-from hermes.domain.notifications import ALL_EVENTS, failure, sample
+from hermes.domain.notification_routing import DEFAULT_CHANNEL, Routing
+from hermes.domain.notifications import ALL_EVENTS, NoticePrefs, failure, sample
 from hermes.entrypoints.event_context import brand, org_text
-from hermes.services.notifications import deliver, prepare_outbox, repo_text_config
+from hermes.services.notifications import (
+    deliver,
+    prepare_outbox,
+    repo_text_config,
+    routing_for,
+)
 from hermes.services.outbox import Outbox
 
 __all__ = ["flush", "notify_failure", "outbox_for", "register"]
@@ -51,14 +58,33 @@ def notify_failure(args: argparse.Namespace, slug: str, detail: str) -> None:
     sys.stdout.write("".join(f"{line}\n" for line in lines))
 
 
+def _channel(args: argparse.Namespace, slug: str) -> str:
+    """Canal pedido (``--canal``) ou o do target (``--target``) pelo hermes.yml e pela org."""
+    if args.canal:
+        return str(args.canal)
+    if not args.target:
+        return DEFAULT_CHANNEL
+    path = Path(args.hermes_yml)
+    text = path.read_text(encoding="utf-8") if path.is_file() else None
+    routing = routing_for(*org_text(args, slug), repo_text_config(text))
+    return routing.route(args.target).channel
+
+
 def _test(args: argparse.Namespace) -> int:
-    webhook, reason = webhook_from_env()
-    if webhook is None:
-        sys.stderr.write(f"✗ config: {reason}. Defina {WEBHOOK_ENV} sem ecoar o valor.\n")
-        return ExitCode.CONFIG_ERROR
+    webhooks, notes = channels_from_env()
+    sys.stderr.write("".join(f"{note}\n" for note in notes))
     slug = args.repositorio or os.environ.get("GITHUB_REPOSITORY", "acme/exemplo")
-    outbox = Outbox(ALL_EVENTS, webhook.send)
-    outbox.add(sample())
+    channel = _channel(args, slug)
+    webhook = webhooks.get(channel)
+    if webhook is None:
+        where = WEBHOOK_ENV if channel == DEFAULT_CHANNEL else f"{CHANNELS_ENV} (chave {channel})"
+        sys.stderr.write(
+            f"✗ config: canal {channel} sem webhook. Defina {where} sem ecoar o valor.\n"
+        )
+        return ExitCode.CONFIG_ERROR
+    sys.stdout.write(f"canal {channel}" + (f" (target {args.target})\n" if args.target else "\n"))
+    outbox = Outbox(ALL_EVENTS, {channel: webhook.send}, Routing(NoticePrefs(channel=channel)))
+    outbox.add(sample(args.target or "apps-api"))
     lines = deliver(outbox, brand(*org_text(args, slug), slug), slug)
     failed = any(line.startswith("⚠") for line in lines)
     (sys.stderr if failed else sys.stdout).write("".join(f"{line}\n" for line in lines))
@@ -67,9 +93,14 @@ def _test(args: argparse.Namespace) -> int:
 
 def register(sub: Any) -> None:
     """Adiciona ``hermes notificar teste``."""
-    notify = sub.add_parser("notificar", help="notificações no Teams (ADR 0024)")
+    notify = sub.add_parser("notificar", help="notificações no Teams (ADR 0024/0025)")
     actions = notify.add_subparsers(dest="acao", required=True)
-    test = actions.add_parser("teste", help=f"envia um card de exemplo ao {WEBHOOK_ENV}")
+    test = actions.add_parser("teste", help="envia um card de exemplo a um canal do Teams")
     test.set_defaults(handler=_test)
-    test.add_argument("--org", help="hermes-org.yml local (identidade no card)")
+    test.add_argument("--org", help="hermes-org.yml local (identidade e canal da org)")
     test.add_argument("--repositorio", help="owner/repo mostrado no card (padrão: acme/exemplo)")
+    test.add_argument(
+        "--canal", help=f"canal a testar (chave de {CHANNELS_ENV}; padrão: {DEFAULT_CHANNEL})"
+    )
+    test.add_argument("--target", help="testa o canal que este target usa (pelo hermes.yml)")
+    test.add_argument("--hermes-yml", default="hermes.yml", help="hermes.yml usado com --target")

@@ -1,11 +1,14 @@
 """Envio ao webhook do Microsoft Teams (Workflows/Power Automate), com urllib.
 
-A URL do webhook é segredo (secret ``HERMES_TEAMS_WEBHOOK``): nunca aparece em log, erro ou
-``repr``. Notificação nunca quebra a entrega: falha vira texto de aviso para quem chamou.
+As URLs dos webhooks são segredo: o canal ``padrao`` vem de ``HERMES_TEAMS_WEBHOOK`` e os
+canais nomeados de ``HERMES_TEAMS_CANAIS`` (JSON ``{"nome": "https://..."}``). Nenhuma URL
+aparece em log, erro ou ``repr``. Notificação nunca quebra a entrega: falha vira texto de
+aviso para quem chamou.
 """
 
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -13,9 +16,21 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-__all__ = ["WEBHOOK_ENV", "TeamsWebhook", "Transport", "webhook_from_env"]
+from hermes.domain.notification_routing import DEFAULT_CHANNEL
+
+__all__ = [
+    "CHANNELS_ENV",
+    "DEFAULT_CHANNEL",
+    "WEBHOOK_ENV",
+    "TeamsWebhook",
+    "Transport",
+    "channels_from_env",
+    "webhook_from_env",
+]
 
 WEBHOOK_ENV = "HERMES_TEAMS_WEBHOOK"
+CHANNELS_ENV = "HERMES_TEAMS_CANAIS"
+_CHANNEL_NAME = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 _TIMEOUT_SECONDS = 10.0
 _RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
 _DEFAULT_WAIT = 2.0
@@ -88,3 +103,41 @@ def webhook_from_env(env: Mapping[str, str] | None = None) -> tuple[TeamsWebhook
     if not url.startswith("https://"):
         return None, f"{WEBHOOK_ENV} não é uma URL https"
     return TeamsWebhook(url), ""
+
+
+def _named(raw: str) -> tuple[dict[str, TeamsWebhook], list[str]]:
+    """Canais do JSON de ``HERMES_TEAMS_CANAIS``; entradas ruins viram aviso (sem o valor)."""
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        return {}, [f'⚠ {CHANNELS_ENV} não é um JSON {{"canal": "https://..."}}; canais ignorados']
+    found: dict[str, TeamsWebhook] = {}
+    notes: list[str] = []
+    for name, url in data.items():
+        if not _CHANNEL_NAME.match(str(name)):
+            notes.append(f"⚠ {CHANNELS_ENV}: nome de canal inválido (use minúsculas e hífens)")
+        elif not isinstance(url, str) or not url.strip().startswith("https://"):
+            notes.append(f"⚠ {CHANNELS_ENV}: canal {name} não tem uma URL https; ignorado")
+        else:
+            found[name] = TeamsWebhook(url.strip())
+    return found, notes
+
+
+def channels_from_env(
+    env: Mapping[str, str] | None = None,
+) -> tuple[dict[str, TeamsWebhook], list[str]]:
+    """Webhook de cada canal (``padrao`` + nomeados) e avisos de configuração, sem valores.
+
+    ``HERMES_TEAMS_WEBHOOK`` é o ``padrao``; se faltar, vale um ``padrao`` do JSON.
+    """
+    env = os.environ if env is None else env
+    raw = env.get(CHANNELS_ENV, "").strip()
+    channels, notes = _named(raw) if raw else ({}, [])
+    default, reason = webhook_from_env(env)
+    if default is not None:
+        channels[DEFAULT_CHANNEL] = default
+    elif env.get(WEBHOOK_ENV, "").strip():
+        notes.append(f"⚠ {reason}; canal {DEFAULT_CHANNEL} ignorado")
+    return channels, notes

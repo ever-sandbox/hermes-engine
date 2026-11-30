@@ -17,7 +17,7 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes comment [--report hermes-report.json]` | Cria ou atualiza o comentário do Hermes no PR com o relatório (em `pull_request` e `pull_request_review`, para refletir aprovações; exige `HERMES_TOKEN`; nunca reprova) | não |
 | `hermes setup org ORG --config hermes-org.yml [--apply]` | Aplica arquivo da org, variables, rulesets e Environments. Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
 | `hermes politicas auditar --org ORG --catalogo catalogo.yml --regras policy/ --saida DIR [--apenas-coletar] [--opa container\|local]` | Coleta o estado da org (só leitura) e avalia as políticas no OPA (ADR 0023). Sai com 0 mesmo com regras não conformes. Requer `GH_TOKEN` | não |
-| `hermes notificar teste [--org F] [--repositorio O/R]` | Manda um card de exemplo ao webhook do Teams (`HERMES_TEAMS_WEBHOOK`) para validar a configuração (ADR 0024). Sem a variável sai com 2; falha no envio sai com 4 | não |
+| `hermes notificar teste [--org F] [--repositorio O/R] [--canal C \| --target ID [--hermes-yml F]]` | Manda um card de exemplo a um canal do Teams para validar a configuração (ADR 0024/0025): `padrao` (`HERMES_TEAMS_WEBHOOK`), o canal `--canal` (`HERMES_TEAMS_CANAIS`) ou o canal que o target `--target` usa pelo `hermes.yml`. Canal sem webhook sai com 2; falha no envio sai com 4 | não |
 | `hermes-schemas export\|check\|validate` | Gera, confere e valida os contratos | não |
 
 ## `hermes plan`
@@ -125,46 +125,88 @@ catálogo e as checagens Rego vêm do repositório de políticas (ADR 0023).
 
 ## Notificações no Teams
 
-O Hermes avisa num canal do Teams o que acontece na entrega (ADR 0024). Eventos:
-`aprovacao_pendente`, `promovido`, `falha`, `hotfix`, `rollback` e `release`.
+O Hermes avisa no Teams o que acontece na entrega (ADR 0024). Eventos:
+`aprovacao_pendente`, `promovido`, `falha`, `hotfix`, `rollback` e `release`. Cada squad pode
+receber no próprio canal os avisos dos seus targets (ADR 0025).
 
-1. No canal, crie um webhook (Workflows → "Post to a channel when a webhook request is
+### Canais (secrets)
+
+| Secret | Conteúdo | Canal |
+|---|---|---|
+| `HERMES_TEAMS_WEBHOOK` | URL do webhook | `padrao` |
+| `HERMES_TEAMS_CANAIS` (opcional) | JSON `{"<canal>": "https://...", ...}` | um por chave (minúsculas e hífens) |
+
+1. Em cada canal, crie um webhook (Workflows → "Post to a channel when a webhook request is
    received") e copie a URL.
-2. Guarde a URL como secret **da org** `HERMES_TEAMS_WEBHOOK` (um secret do repo com o mesmo
-   nome manda aquele repo para outro canal). A URL nunca vai para YAML nem para o log.
-3. Confira o webhook sem expor o valor no histórico do shell:
+2. Guarde as URLs como secrets **da org** (um secret do repo com o mesmo nome vale sobre o da
+   org naquele repo). Nenhuma URL vai para YAML nem para o log.
+
+   ```bash
+   gh secret set HERMES_TEAMS_WEBHOOK --org acme --visibility all     # cola a URL
+   gh secret set HERMES_TEAMS_CANAIS --org acme --visibility all < canais.json
+   ```
+
+3. Confira cada canal sem expor o valor no histórico do shell:
 
    ```bash
    read -rs HERMES_TEAMS_WEBHOOK && export HERMES_TEAMS_WEBHOOK
-   hermes notificar teste --repositorio acme/loja
+   read -rs HERMES_TEAMS_CANAIS && export HERMES_TEAMS_CANAIS
+   hermes notificar teste --repositorio acme/loja                 # canal padrao
+   hermes notificar teste --canal squad-loja                      # um canal nomeado
+   hermes notificar teste --target loja-api --org hermes-org.yml  # o canal que o target usa
    ```
 
-4. Os callers (`hermes init`) passam o secret aos workflows reutilizáveis:
+4. Os callers (`hermes init`) passam os secrets aos workflows reutilizáveis:
 
    ```yaml
    secrets:
      hermes-token: ${{ secrets.HERMES_PAT }}
      teams-webhook: ${{ secrets.HERMES_TEAMS_WEBHOOK }}
+     teams-canais: ${{ secrets.HERMES_TEAMS_CANAIS }}   # só para canais nomeados
    ```
 
-   Repos com callers antigos continuam funcionando, só sem avisos.
+   Callers antigos continuam funcionando: sem `teams-webhook`, sem avisos; sem
+   `teams-canais`, tudo vai para o `padrao`.
 
-Sem bloco no YAML, todos os eventos são avisados. Para escolher (org) ou trocar/desligar (repo):
+### Quem recebe o quê (YAML)
+
+Mesma forma na org e no repo; o nível mais específico vence, campo a campo
+(**org → repo → target/contexto**). Sem bloco, todos os eventos vão para o `padrao`.
 
 ```yaml
-# hermes-org.yml (só depois que os repos usarem um engine que conheça o campo)
+# hermes-org.yml: o padrão de todos os repos
 notificacoes:
   teams:
-    eventos: [aprovacao_pendente, falha, hotfix, rollback, release]
+    canal: plataforma                 # chave do HERMES_TEAMS_CANAIS (ou padrao)
+    eventos: [aprovacao_pendente, promovido, falha, hotfix, rollback, release]
 
-# hermes.yml de um repo
+# hermes.yml de um monorepo
 notificacoes:
   teams:
-    ligado: false        # ou: eventos: [falha]
+    canal: loja                       # o repo inteiro vai para "loja"...
+    eventos: [aprovacao_pendente, falha, rollback]
+    targets:                          # ...e cada target/contexto pode ir para outro canal
+      pagamentos: {canal: squad-pagamentos}                  # contexto: pagamentos-*
+      loja-api: {canal: squad-api, eventos: [falha, promovido]}
+      loja-legado: {ligado: false}
 ```
 
-Notificar nunca muda o resultado da entrega: sem secret, uma linha no log; falha no envio
-(depois de uma nova tentativa em 429/5xx) vira aviso `⚠` na execução.
+- `ligado: false` desliga dali para baixo (na org: todos os repos; no repo: ele todo; no
+  target: só ele). `canal` e `eventos` omitidos herdam do nível acima.
+- A chave de `targets` é o **ID** de um target ou um **contexto** (prefixo do ID antes de
+  `-`, ex.: `pagamentos` para `pagamentos-api` e `pagamentos-worker`). O ID exato vence. Chave
+  que não casa com nenhum target do repositório é erro **CFG013**.
+- Um aviso que toca vários targets (ex.: promoção de `loja-api` e `pagamentos-api`) vira um
+  card por canal, cada um só com os seus targets. Mesmo canal = um card só.
+- A falha do build/gates na `main` não tem target: vai para o canal do repositório.
+- Contrato estrito: `notificacoes` (e o campo `canal`) só entram no `hermes-org.yml` depois que
+  **todos** os repos usarem um engine que os conheça; no `hermes.yml`, depois que o
+  `engine.ref` do repo for essa versão.
+
+Notificar nunca muda o resultado da entrega: sem secret, uma linha no log; canal sem webhook
+vira `⚠ canal X sem webhook em HERMES_TEAMS_CANAIS` e o card vai para o `padrao` (se houver);
+JSON inválido vira `⚠` (sem mostrar o valor); falha no envio (depois de uma nova tentativa em
+429/5xx) vira aviso `⚠` na execução.
 
 ## `hermes setup org`
 

@@ -23,6 +23,7 @@ from hermes.domain.promotion import (
     EnvSpec,
     first_environment,
     next_environment,
+    parse_overlay_path,
     promoted_environment,
 )
 from hermes.domain.release import RELEASES_DIR, differing_digests, parse_acceptance_path
@@ -120,7 +121,7 @@ def _after_promotion(
         failed = [r.target for r in results if not r.ok]
         if failed:
             reason = f"smoke falhou em {current.name}: {', '.join(failed)}"
-            data.outbox.add(failure(f"smoke em {current.name}", reason))
+            data.outbox.add(failure(f"smoke em {current.name}", reason, failed))
             return lines + hooks.rollback(current, failed, reason)
     nxt = next_environment(envs, current.name)
     if nxt is None:
@@ -164,7 +165,8 @@ def promote(
         lines = ["merge de rollback: cadeia de promoção suspensa até o próximo build"]
         env = promoted_environment(data.changed, envs)
         if env:
-            data.outbox.add(rollback_done(env))
+            touched = [p[0] for p in map(parse_overlay_path, data.changed) if p is not None]
+            data.outbox.add(rollback_done(env, touched))
         return lines + (refresh_promotions(prs, env, facts.head_sha) if env else [])
     candidate = merged_candidate(data.changed)
     if candidate is not None:

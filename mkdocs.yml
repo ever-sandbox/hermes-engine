@@ -35,6 +35,8 @@ nav:
       - 0021 Build sem publicar no PR: adr/0021-build-no-pr.md
       - 0022 Modo dev no repositório: adr/0022-modo-dev-no-repo.md
       - 0023 Políticas da org: adr/0023-politicas-da-org.md
+      - 0024 Notificações no Teams: adr/0024-notificacoes-no-teams.md
+      - 0025 Canais do Teams por contexto: adr/0025-canais-do-teams-por-contexto.md
 
 plugins:
   - techdocs-core

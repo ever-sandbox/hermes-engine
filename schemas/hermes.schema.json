@@ -264,19 +264,79 @@
       "title": "NoticeEvent",
       "type": "string"
     },
-    "Notifications": {
+    "RepoNotifications": {
       "additionalProperties": false,
-      "description": "Canais de notificação do Hermes.",
+      "description": "Notificações deste repositório (ADR 0025).",
       "properties": {
         "teams": {
-          "$ref": "#/$defs/TeamsNotifications",
+          "$ref": "#/$defs/RepoTeamsNotifications",
           "default": {
+            "canal": null,
             "eventos": null,
-            "ligado": true
+            "ligado": true,
+            "targets": {}
           }
         }
       },
-      "title": "Notifications",
+      "title": "RepoNotifications",
+      "type": "object"
+    },
+    "RepoTeamsNotifications": {
+      "additionalProperties": false,
+      "description": "Teams do repositório: sobrescreve a org campo a campo e, por target/contexto, o repo.",
+      "properties": {
+        "canal": {
+          "anyOf": [
+            {
+              "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api).",
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Nome do canal (chave do secret HERMES_TEAMS_CANAIS ou 'padrao'). Vazio herda; sem nenhum, 'padrao' (HERMES_TEAMS_WEBHOOK).",
+          "title": "Canal"
+        },
+        "eventos": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/NoticeEvent"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Eventos avisados. Vazio (omitido) herda: no repo, a lista da org; na org, todos.",
+          "title": "Eventos"
+        },
+        "ligado": {
+          "default": true,
+          "description": "false desliga os avisos (na org: em todos).",
+          "title": "Ligado",
+          "type": "boolean"
+        },
+        "targets": {
+          "description": "Por ID de target ou contexto do monorepo (ex.: 'loja' vale para 'loja-api' e 'loja-worker'; o ID exato vence). Mesma forma: ligado, canal, eventos.",
+          "patternProperties": {
+            "^[A-Za-z0-9][A-Za-z0-9._-]*$": {
+              "$ref": "#/$defs/TeamsNotifications"
+            }
+          },
+          "propertyNames": {
+            "description": "ID de um target ou contexto (prefixo do ID antes de '-')."
+          },
+          "title": "Targets",
+          "type": "object"
+        }
+      },
+      "title": "RepoTeamsNotifications",
       "type": "object"
     },
     "Security": {
@@ -417,8 +477,23 @@
     },
     "TeamsNotifications": {
       "additionalProperties": false,
-      "description": "Avisos no Microsoft Teams (ADR 0024). A URL do webhook NUNCA fica aqui: vem do secret\n``HERMES_TEAMS_WEBHOOK``; sem ele, nada é enviado.",
+      "description": "Avisos no Microsoft Teams (ADR 0024/0025). URL de webhook NUNCA fica aqui: o canal\n``padrao`` é o secret ``HERMES_TEAMS_WEBHOOK`` e os canais nomeados vêm do secret\n``HERMES_TEAMS_CANAIS`` (JSON ``{\"nome\": \"https://...\"}``); sem eles, nada é enviado.",
       "properties": {
+        "canal": {
+          "anyOf": [
+            {
+              "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api).",
+              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Nome do canal (chave do secret HERMES_TEAMS_CANAIS ou 'padrao'). Vazio herda; sem nenhum, 'padrao' (HERMES_TEAMS_WEBHOOK).",
+          "title": "Canal"
+        },
         "eventos": {
           "anyOf": [
             {
@@ -479,14 +554,14 @@
     "notificacoes": {
       "anyOf": [
         {
-          "$ref": "#/$defs/Notifications"
+          "$ref": "#/$defs/RepoNotifications"
         },
         {
           "type": "null"
         }
       ],
       "default": null,
-      "description": "Avisos no Teams deste repo (ADR 0024): troca a lista da org ou desliga."
+      "description": "Avisos no Teams deste repo (ADR 0024/0025): sobrescreve a org campo a campo e pode mandar cada target/contexto para outro canal."
     },
     "produto": {
       "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api).",

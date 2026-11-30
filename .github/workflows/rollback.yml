@@ -19,6 +19,9 @@ on:
       teams-webhook:
         description: URL do webhook do Teams (secret HERMES_TEAMS_WEBHOOK). Vazio = sem avisos.
         required: false
+      teams-canais:
+        description: Canais nomeados do Teams (secret HERMES_TEAMS_CANAIS, JSON nome -> URL). Opcional.
+        required: false
 
 permissions:
   contents: read
@@ -36,6 +39,7 @@ jobs:
         env:
           HERMES_TOKEN: ${{ secrets.hermes-token }}
           HERMES_TEAMS_WEBHOOK: ${{ secrets.teams-webhook }}
+          HERMES_TEAMS_CANAIS: ${{ secrets.teams-canais }}
           # Texto livre de quem disparou: só por variável de ambiente, nunca no comando.
           HERMES_AMBIENTE: ${{ inputs.ambiente }}
           HERMES_MOTIVO: ${{ inputs.motivo }}

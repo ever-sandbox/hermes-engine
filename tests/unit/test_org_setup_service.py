@@ -57,6 +57,10 @@ def _state(**extra: Any) -> dict[str, Any]:
             "delete_branch_on_merge": True,
             "squash_merge_commit_title": "PR_TITLE",
             "squash_merge_commit_message": "PR_BODY",
+            "security_and_analysis": {
+                "secret_scanning": {"status": "enabled"},
+                "secret_scanning_push_protection": {"status": "enabled"},
+            },
         },
         "/repos/acme/app/branches": [{"name": "main"}],
         "file:acme/app:hermes.yml": HERMES_YML,
@@ -176,3 +180,14 @@ def test_repo_dev_mode_without_org_permission_keeps_minimum() -> None:
 def test_repo_without_dev_mode_keeps_minimum() -> None:
     _, approvals = _ruleset(ORG_STRICT, HERMES_YML)
     assert approvals == 1
+
+
+def test_secret_scanning_is_turned_on() -> None:
+    state = _state()
+    state["/repos/acme/app"] = {**state["/repos/acme/app"], "security_and_analysis": None}
+    steps = {s.target: s for s in plan_setup(FakeGitHub(state), "acme", ORG_YML, TODAY)}
+    step = steps["acme/app segredos"]
+    assert step.status == "atualizar"
+    assert "secret_scanning_push_protection" in step.detail
+    assert isinstance(step.apply, partial)
+    assert step.apply.args[:2] == ("PATCH", "/repos/acme/app")

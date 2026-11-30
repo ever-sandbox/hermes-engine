@@ -107,6 +107,12 @@ class HermesOrgConfig(StrictModel):
     )
     runner: str = Field(default="ubuntu-latest", min_length=1)
     aprovadores_padrao: tuple[Approver, ...] = Field(min_length=1)
+    administradores: tuple[Approver, ...] = Field(
+        default=(),
+        description=(
+            "Admins do Hermes: veem as políticas da organização no portal (usuários ou org*time)"
+        ),
+    )
     seguranca: SecurityFloor = SecurityFloor()
     waivers: WaiverPolicy = WaiverPolicy()
     governanca: Governance = Governance()

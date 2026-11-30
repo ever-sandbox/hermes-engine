@@ -16,10 +16,16 @@ __all__ = ["GitHubClient", "GitHubError", "client_from_env"]
 
 API = "https://api.github.com"
 _TIMEOUT_SECONDS = 30
+_PAGE_SIZE = 100
+_MAX_PAGES = 100
 
 
 class GitHubError(Exception):
-    """Falha de infraestrutura ao falar com o GitHub."""
+    """Falha de infraestrutura ao falar com o GitHub (``status``: código HTTP, se houver)."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -56,7 +62,7 @@ class GitHubClient:
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode(errors="ignore")[:300]
             msg = f"GitHub {method} {path}: HTTP {exc.code} {detail}"
-            raise GitHubError(msg) from exc
+            raise GitHubError(msg, exc.code) from exc
         except (urllib.error.URLError, TimeoutError) as exc:
             msg = f"GitHub {method} {path}: {exc}"
             raise GitHubError(msg) from exc
@@ -69,10 +75,34 @@ class GitHubClient:
             if exc.code == 404:
                 return None
             msg = f"GitHub GET {path}: HTTP {exc.code}"
-            raise GitHubError(msg) from exc
+            raise GitHubError(msg, exc.code) from exc
         except (urllib.error.URLError, TimeoutError) as exc:
             msg = f"GitHub GET {path}: {exc}"
             raise GitHubError(msg) from exc
+
+    def get_all(self, path: str) -> list[Any] | None:
+        """GET paginado (``per_page=100``) de uma lista; ``None`` em 404."""
+        items: list[Any] = []
+        sep = "&" if "?" in path else "?"
+        for page in range(1, _MAX_PAGES + 1):
+            found = self.get(f"{path}{sep}per_page={_PAGE_SIZE}&page={page}")
+            if found is None:
+                return None if page == 1 else items
+            items.extend(found)
+            if len(found) < _PAGE_SIZE:
+                break
+        return items
+
+    def probe(self, path: str) -> int:
+        """Código HTTP de um GET, sem tratar o corpo (ex.: 204 ligado, 404 desligado)."""
+        try:
+            self._request("GET", path, None)
+        except urllib.error.HTTPError as exc:
+            return exc.code
+        except (urllib.error.URLError, TimeoutError) as exc:
+            msg = f"GitHub GET {path}: {exc}"
+            raise GitHubError(msg) from exc
+        return 200
 
     def read_file(self, repo: str, path: str) -> tuple[str, str] | None:
         """Conteúdo e sha de um arquivo do branch padrão, ou ``None``."""

@@ -226,6 +226,17 @@
   "additionalProperties": false,
   "description": "Raiz do ``hermes-org.yml``.",
   "properties": {
+    "administradores": {
+      "default": [],
+      "description": "Admins do Hermes: veem as políticas da organização no portal (usuários ou org*time)",
+      "items": {
+        "description": "Usuário do GitHub ou time no formato <org>*<time>.",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*(\\*[A-Za-z0-9][A-Za-z0-9._-]*)?$",
+        "type": "string"
+      },
+      "title": "Administradores",
+      "type": "array"
+    },
     "aprovadores_padrao": {
       "items": {
         "description": "Usuário do GitHub ou time no formato <org>*<time>.",

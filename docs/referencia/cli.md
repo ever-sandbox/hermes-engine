@@ -16,6 +16,7 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes status` | Publica o commit status `Hermes CI` a partir de `NEEDS_JSON` (job pulado = falha) | não |
 | `hermes comment [--report hermes-report.json]` | Cria ou atualiza o comentário do Hermes no PR com o relatório (em `pull_request` e `pull_request_review`, para refletir aprovações; exige `HERMES_TOKEN`; nunca reprova) | não |
 | `hermes setup org ORG --config hermes-org.yml [--apply]` | Aplica arquivo da org, variables, rulesets e Environments. Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
+| `hermes politicas auditar --org ORG --catalogo catalogo.yml --regras policy/ --saida DIR [--apenas-coletar] [--opa container\|local]` | Coleta o estado da org (só leitura) e avalia as políticas no OPA (ADR 0023). Sai com 0 mesmo com regras não conformes. Requer `GH_TOKEN` | não |
 | `hermes-schemas export\|check\|validate` | Gera, confere e valida os contratos | não |
 
 ## `hermes plan`
@@ -101,6 +102,25 @@ inputs chegam ao comando por variável de ambiente, nunca colados no shell.
 ## Códigos de saída
 
 0 passou · 1 check falhou · 2 config inválida · 3 bloqueado por política · 4 infraestrutura.
+
+## `hermes politicas auditar`
+
+```bash
+export GH_TOKEN=$(gh auth token)
+hermes politicas auditar --org acme --catalogo catalogo.yml \
+  --regras ../hermes-politicas/policy --saida auditoria/
+```
+
+Só faz chamadas GET. Grava `auditoria/estado.json` (o estado da org, contrato v1) e
+`auditoria/conformidade.json` (o relatório do OPA, como veio) e mostra um resumo: quantas
+regras em cada status e, por domínio, as não conformes. Nenhuma regra mora no Hermes: o
+catálogo e as checagens Rego vêm do repositório de políticas (ADR 0023).
+
+- `--apenas-coletar`: só grava o `estado.json`.
+- `--opa container` (padrão): OPA 1.x numa imagem fixada por digest, via Dagger.
+  `--opa local`: usa o `opa` do PATH (offline).
+- O que o token não consegue ler vira `null` no estado ("não foi possível verificar").
+- Sai com 0 mesmo com regras não conformes; falha do GitHub ou do OPA sai com 4.
 
 ## `hermes setup org`
 

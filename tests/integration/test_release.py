@@ -78,4 +78,36 @@ def test_release_tags_commit_image_and_publishes_notes(repo: Path) -> None:
     assert lines[0] == "tag apps-api/v0.1.0 criada"
     conflict = FakeReleases({"apps-api/v0.1.0": "f" * 40})
     out = publish_release(conflict, GitRepo(repo), lambda _: [], items, ["apps-api"])  # type: ignore[arg-type]
-    assert out[0].startswith("! apps-api/v0.1.0 já foi liberada em outro commit")
+    assert out[0].startswith("⚠ apps-api: a versão 0.1.0 já existe (tag apps-api/v0.1.0")
+    assert "com outro digest" in out[0]
+    assert "título fix: (patch) ou feat: (minor)" in out[0]
+
+
+def test_pr_version_preview_uses_the_pr_title(repo: Path) -> None:
+    from hermes.adapters.git import GitRepo  # noqa: PLC0415
+    from hermes.domain.targets import discover_targets  # noqa: PLC0415
+    from hermes.services.versioning import PrPreview, target_versions  # noqa: PLC0415
+
+    write(repo, "apps/api/A.cs")
+    commit(repo, "feat(api): primeira")
+    git(repo, "tag", "apps-api/v1.2.0")
+    git(repo, "tag", "apps-web/v2.0.0")
+    write(repo, "apps/web/x.ts")
+    base = commit(repo, "fix(web): na base")
+    git(repo, "checkout", "-q", "-b", "feature")
+    write(repo, "apps/api/B.cs")
+    head = commit(repo, "fix(api): commit da branch")
+    gitrepo = GitRepo(repo)
+    targets = discover_targets(gitrepo.list_files(head))
+    ids = [t.id for t in targets]
+
+    def preview(title: str | None) -> dict[str, str]:
+        pr = PrPreview(base, title) if title else None
+        return {v.target: v.version for v in target_versions(gitrepo, head, targets, ids, pr)}
+
+    assert preview(None)["apps-api"] == "1.2.1"
+    assert preview("fix: ajuste")["apps-api"] == "1.2.1"
+    assert preview("feat: tela nova")["apps-api"] == "1.3.0"
+    # Alvo que o PR não toca não ganha o título; os commits da base continuam contando.
+    assert preview("feat: tela nova")["apps-web"] == "2.0.1"
+    assert preview("chore: arruma")["apps-api"] == "1.2.0"

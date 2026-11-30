@@ -3,7 +3,8 @@
 Para cada alvo da candidata aceita que entrou em produção, com versão na origem do digest:
 tag Git ``<alvo>/vX.Y.Z`` no commit do build, ``vX.Y.Z`` na imagem (mesmo digest) e um
 GitHub Release com as notas (o CHANGELOG do alvo). Tag já existente em outro commit pula o
-alvo sem gravar nada. Falhas viram linhas nas ações do relatório; produção já está no ar.
+alvo sem gravar nada, com um aviso explicando como gerar uma versão nova. Falhas viram
+linhas nas ações do relatório; produção já está no ar.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -95,6 +96,17 @@ def _notes(repo: GitRepo, item: ReleaseItem, units: Sequence[str]) -> str:
     return release_notes(item.target.id, units, messages) + footer
 
 
+def _version_taken(item: ReleaseItem) -> str:
+    """Aviso: a versão já existe (outro commit, outro digest); esta entrega fica sem release."""
+    return (
+        f"⚠ {item.target.id}: a versão {item.version} já existe (tag {item.tag} em outro "
+        f"commit, com outro digest). Esta entrega ({item.digest[:19]}…, commit "
+        f"{item.commit[:7]}) está em produção, mas sem tag nem release. Para gerar uma versão "
+        "nova, use no próximo PR um título fix: (patch) ou feat: (minor); chore:, docs: e "
+        "ci: não sobem a versão."
+    )
+
+
 def publish_release(
     releases: Releases,
     repo: GitRepo,
@@ -108,10 +120,7 @@ def publish_release(
     for item in items:
         outcome = releases.tag_commit(item.tag, item.commit)
         if outcome == "conflict":
-            lines.append(
-                f"! {item.tag} já foi liberada em outro commit: {item.target.id} não etiquetado "
-                "(rebuild sem mudança versionável; a versão só sobe com feat/fix/breaking)"
-            )
+            lines.append(_version_taken(item))
             continue
         ready.append(item)
         lines.append(f"tag {item.tag} {'criada' if outcome == 'created' else 'já existia'}")

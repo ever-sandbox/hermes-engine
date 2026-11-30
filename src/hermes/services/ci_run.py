@@ -42,7 +42,7 @@ from hermes.services.execute import EXECUTED_GATES, ExecOptions, execute_plan
 from hermes.services.planning import PlanPolicy, make_plan
 from hermes.services.signature import promoted_refs
 from hermes.services.validation import validate_worktree
-from hermes.services.versioning import target_versions
+from hermes.services.versioning import PrPreview, target_versions
 
 __all__ = ["SBOM_ARTIFACT", "CiContext", "run_ci"]
 
@@ -99,12 +99,25 @@ def _waves(tree: Worktree, plan: Plan) -> list[list[Target]]:
     return [[by_id[i] for i in wave if i in by_id] for wave in plan.waves]
 
 
-def _versions(repo: GitRepo, tree: Worktree, plan: Plan, head: str) -> tuple[VersionInfo, ...]:
+_PR_EVENTS = frozenset({"pull_request", "merge_group"})
+
+
+def _pr_preview(facts: EventFacts) -> PrPreview | None:
+    """Em PR e na fila de merge, a versão vem do título do PR (vira o commit do squash)."""
+    if facts.event not in _PR_EVENTS or not facts.pr_title or not facts.base_sha:
+        return None
+    return PrPreview(facts.base_sha, facts.pr_title)
+
+
+def _versions(
+    repo: GitRepo, tree: Worktree, plan: Plan, facts: EventFacts
+) -> tuple[VersionInfo, ...]:
     """SemVer dos targets selecionados no plano."""
     every = discover_targets(tree.list_files())
     selected = {t.id for t in plan.targets if t.selected}
     chosen = [t for t in every if t.id in selected]
-    return target_versions(repo, head, chosen, [t.id for t in every])
+    ids = [t.id for t in every]
+    return target_versions(repo, facts.head_sha, chosen, ids, _pr_preview(facts))
 
 
 def _paths(plan: Plan) -> dict[str, str]:
@@ -176,7 +189,7 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
     overlays = overlays_to_validate(files if changed is None else changed, files)
     findings += overlay_image_findings(tree, overlays)
     findings += _missing_bases(tree, outcome.plan, files)
-    versions = _versions(repo, tree, outcome.plan, facts.head_sha)
+    versions = _versions(repo, tree, outcome.plan, facts)
     opts = _with_overlays(tree, ctx, changed, overlays)
     plan = outcome.plan
     if opts is not None:

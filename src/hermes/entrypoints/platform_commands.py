@@ -32,6 +32,7 @@ from hermes.entrypoints.event_context import (
     changed_files,
     dev_mode,
     event_facts,
+    governance_findings,
     org_text,
     repo_config,
     run_url,
@@ -153,7 +154,8 @@ def _ci(args: argparse.Namespace) -> int:
     title = title_finding(facts.pr_title, facts.pr_branch)
     approvals = _approval_findings(args, facts, slug, dev, (org, org_source))
     frozen = [*_freeze_findings(args, facts), *_overdue_findings(args, facts)]
-    extra = (*dev_findings, *approvals, *frozen, *((title,) if title else ()))
+    governed = governance_findings(org, org_source, slug)
+    extra = (*dev_findings, *governed, *approvals, *frozen, *((title,) if title else ()))
     exec_options = _exec_options(args, facts, _engine_repo(org, org_source))
     ctx = CiContext(slug, facts, args.engine_ref, run_url(), floor, policy, exec_options, extra)
     report = run_ci(GitRepo(args.repo), Worktree(args.repo), ctx, date.today())

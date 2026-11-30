@@ -20,7 +20,9 @@ já tinha a regra (Conventional Commits por unidade do monorepo), validada com o
   O squash com `COMMIT_MESSAGES` conta cada `* tipo(escopo): ...` do corpo como um commit.
 - **Onde aparece:**
   - `versions` no `hermes-report.json` e "Versões" no resumo. No PR é a versão prevista, que
-    nunca reprova.
+    nunca reprova. No PR e na fila de merge, a prévia usa o título do PR (que vira a mensagem
+    do squash) no lugar dos commits da branch, somado aos commits da base desde a última tag.
+    Trocar o título de `fix:` para `feat:` muda a prévia. No push nada muda.
   - No push da main, cada imagem publicada ganha a tag `X.Y.Z-build.<run>.<sha7>` no mesmo
     digest (OCI não aceita o `+` do SemVer) e `version` no artefato.
 - **Liberação:**
@@ -31,7 +33,9 @@ já tinha a regra (Conventional Commits por unidade do monorepo), validada com o
     - `vX.Y.Z` na imagem, no mesmo digest;
     - um GitHub Release `<alvo> vX.Y.Z` com as notas, agrupadas em quebras, novidades e
       correções, desde a versão anterior.
-  - Tag já existente em outro commit pula o alvo sem gravar nada. Reexecutar é seguro.
+  - Tag já existente em outro commit pula o alvo sem gravar nada, com um aviso (`⚠`) no log
+    explicando que a versão já existe com outro digest e que um PR `fix:` ou `feat:` gera a
+    versão nova. Reexecutar é seguro.
   - O CHANGELOG são as notas dos Releases, não um arquivo no target. Commitar um arquivo
     mudaria o hash e reconstruiria a imagem.
 

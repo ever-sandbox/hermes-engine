@@ -162,8 +162,18 @@ class PullRequests:
         self.gh.call("POST", path, {"body": body})
 
     def enable_auto_merge(self, node_id: str) -> None:
-        """Liga o auto-merge (squash): o PR entra quando o ``Hermes CI`` passar."""
-        self.gh.call("POST", "/graphql", {"query": _AUTO_MERGE, "variables": {"id": node_id}})
+        """Liga o auto-merge (squash): o PR entra quando o ``Hermes CI`` passar.
+
+        O GraphQL responde HTTP 200 mesmo quando recusa (ex.: auto-merge desligado no repo);
+        a recusa vem em ``errors`` e vira ``GitHubError`` com a mensagem do GitHub.
+        """
+        body = {"query": _AUTO_MERGE, "variables": {"id": node_id}}
+        answer = self.gh.call("POST", "/graphql", body)
+        errors = answer.get("errors") if isinstance(answer, dict) else None
+        if errors:
+            detail = "; ".join(str(e.get("message", e)) for e in errors if isinstance(e, dict))
+            msg = f"GitHub recusou o auto-merge: {detail or errors}"
+            raise GitHubError(msg)
 
     def author_and_reviews(self, number: int) -> tuple[str, list[tuple[str, str]]]:
         """Autor do PR e revisões (usuário, estado) em ordem cronológica."""

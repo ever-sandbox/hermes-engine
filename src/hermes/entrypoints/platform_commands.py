@@ -7,7 +7,7 @@ import argparse
 import json
 import os
 import sys
-from datetime import date
+from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -24,6 +24,7 @@ from hermes.domain.ci_event import EventFacts, needs_verdict
 from hermes.domain.commits import title_finding
 from hermes.domain.findings import ExitCode, Finding
 from hermes.domain.freeze import PrIdentity
+from hermes.domain.hotfix import is_hermes_hotfix
 from hermes.domain.org_setup import REQUIRED_CHECK
 from hermes.domain.signature import SignerIdentity
 from hermes.entrypoints.event_context import (
@@ -39,6 +40,7 @@ from hermes.services.approvals import production_findings
 from hermes.services.ci_run import CiContext, run_ci
 from hermes.services.execute import ExecOptions
 from hermes.services.freeze import FreezeCheck, frozen_environment_findings
+from hermes.services.hotfix_rules import HotfixCheck, hotfix_findings, overdue_warning
 from hermes.services.org_setup import apply_steps, plan_setup
 from hermes.services.release_policy import ReleaseCheck, release_findings
 from hermes.services.report_markdown import COMMENT_MARKER, report_markdown
@@ -92,20 +94,41 @@ def _approval_findings(
     prs = PullRequests(client_from_env(), slug)
     changed, repo, tree = changed_files(args, facts), GitRepo(args.repo), Worktree(args.repo)
     base = facts.base_sha or facts.head_sha
+    pr = PrIdentity(facts.pr_number, facts.pr_title, facts.pr_branch)
+    base_files, read_base = frozenset(repo.list_files(base)), partial(repo.read_file, base)
+    author = facts.pr_author or prs.author_and_reviews(facts.pr_number)[0]
+    hotfix = hotfix_findings(
+        prs,
+        HotfixCheck(
+            pr, author, changed, base_files, read_base, tree.read, datetime.now(UTC), dev_mode
+        ),
+    )
     check = ReleaseCheck(
         config=config,
         pr_number=facts.pr_number,
         changed=changed,
-        base_files=frozenset(repo.list_files(base)),
+        base_files=base_files,
         head_files=frozenset(tree.list_files()),
-        read_base=partial(repo.read_file, base),
+        read_base=read_base,
         read_head=tree.read,
         dev_mode=dev_mode,
+        hotfix_digests=hotfix.allowed,
     )
-    return [
-        *production_findings(prs, config, facts.pr_number, changed, dev_mode),
-        *release_findings(prs, check),
-    ]
+    # O PR urgente de hotfix troca a aprovação de produção (PRD001) pela de hotfix (HOT006).
+    production = (
+        []
+        if is_hermes_hotfix(pr)
+        else production_findings(prs, config, facts.pr_number, changed, dev_mode)
+    )
+    return [*hotfix.findings, *production, *release_findings(prs, check)]
+
+
+def _overdue_findings(args: argparse.Namespace, facts: EventFacts) -> list[Finding]:
+    """Fora de PR (push, agendado), o pós-mortem vencido aparece como aviso (HOT005)."""
+    if facts.pr_number is not None:
+        return []
+    tree = Worktree(args.repo)
+    return overdue_warning(tree.read, tree.list_files(), datetime.now(UTC))
 
 
 def _freeze_findings(args: argparse.Namespace, facts: EventFacts) -> list[Finding]:
@@ -128,7 +151,7 @@ def _ci(args: argparse.Namespace) -> int:
     facts = event_facts(args)
     title = title_finding(facts.pr_title, facts.pr_branch)
     approvals = _approval_findings(args, facts, slug, dev, (org, org_source))
-    frozen = _freeze_findings(args, facts)
+    frozen = [*_freeze_findings(args, facts), *_overdue_findings(args, facts)]
     extra = (*dev_findings, *approvals, *frozen, *((title,) if title else ()))
     exec_options = _exec_options(args, facts, _engine_repo(org, org_source))
     ctx = CiContext(slug, facts, args.engine_ref, run_url(), floor, policy, exec_options, extra)

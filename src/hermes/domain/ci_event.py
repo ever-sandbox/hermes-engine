@@ -34,6 +34,7 @@ class EventFacts:
     """Só push no branch padrão é confiável (pode publicar imagem e abrir promoção)."""
     pr_title: str | None = None
     pr_branch: str | None = None
+    pr_author: str | None = None
 
 
 def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: str) -> EventFacts:
@@ -47,6 +48,7 @@ def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: st
             int(pr["number"]),
             pr_title=pr.get("title"),
             pr_branch=pr["head"].get("ref"),
+            pr_author=(pr.get("user") or {}).get("login"),
         )
     if event_name == "merge_group":
         group = payload["merge_group"]

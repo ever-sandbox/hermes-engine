@@ -5,10 +5,11 @@ from datetime import date
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig, SecurityFloor, WaiverPolicy
-from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.contracts.repo_config import Channel, HermesRepoConfig
 from hermes.contracts.waivers import WaiversFile
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.governance import WAIVERS_FILE, WaiverEntry, evaluate_waivers
+from hermes.domain.hotfix_rules import config_finding
 from hermes.domain.levels import resolve_security
 from hermes.services.snapshot import CONFIG_FILE
 
@@ -53,4 +54,14 @@ def validate_worktree(tree: Worktree, org_text: str | None, today: date) -> tupl
     security = resolve_security(
         floor.nivel_minimo, floor.modo_minimo, config.seguranca.nivel, config.seguranca.modo
     )
-    return (*security.findings, *findings)
+    return (*security.findings, *findings, *_hotfix_findings(config))
+
+
+def _hotfix_findings(config: HermesRepoConfig) -> list[Finding]:
+    cycle = config.ciclo
+    found = config_finding(
+        cycle.hotfix is not None,
+        Channel.HOTFIX_PR in cycle.canais,
+        any(e.producao for e in cycle.ambientes),
+    )
+    return [found] if found else []

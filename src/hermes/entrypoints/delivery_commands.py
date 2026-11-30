@@ -40,7 +40,12 @@ from hermes.services.promote import (
     env_specs,
     promote,
 )
-from hermes.services.release import publish_release, release_items
+from hermes.services.release import (
+    ReleaseItem,
+    hotfix_release_items,
+    publish_release,
+    release_items,
+)
 from hermes.services.release_tags import tag_candidate, tag_images
 from hermes.services.rollback import RollbackRequest, open_rollback, was_rolled_back
 from hermes.services.smoke import SmokeResult, run_smoke
@@ -106,15 +111,22 @@ def _hooks(
         ),
         was_rolled_back=lambda env: was_rolled_back(repo, head, env),
         tag_candidate=lambda candidate: tag_candidate(args.repo, candidate, _registry_auth()),
-        release=lambda env, number: _release(args.repo, prs, env, number),
+        release=lambda env, number: _release(
+            args.repo, prs, release_items(Worktree(args.repo), env, number)
+        ),
+        release_hotfix=lambda env, number: _release(
+            args.repo, prs, hotfix_release_items(Worktree(args.repo), env, number)
+        ),
     )
     return hooks, collected
 
 
-def _release(root: Path, prs: PullRequests, env: str, number: int) -> list[str]:
-    """Liberação da candidata que entrou em produção (tags Git e de imagem, Release)."""
+def _release(
+    root: Path, prs: PullRequests, found: tuple[list[ReleaseItem], list[str]]
+) -> list[str]:
+    """Liberação da candidata ou do hotfix que entrou em produção (tags e Release)."""
     tree, repo = Worktree(root), GitRepo(root)
-    items, notes = release_items(tree, env, number)
+    items, notes = found
     units = [t.id for t in discover_targets(tree.list_files())]
     tagger = partial(tag_images, root, auth=_registry_auth())
     return notes + publish_release(Releases(prs.gh, prs.repo), repo, tagger, items, units)

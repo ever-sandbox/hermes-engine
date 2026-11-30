@@ -111,3 +111,7 @@ prod ─► liberar (tag vX.Y.Z, release) │ falha ─► PR de rollback (diges
 As tags nunca são reescritas, e o mesmo digest atravessa todos os ambientes. A promoção também
 pode ser pedida à mão (workflow `hermes-promover`, pelo Actions ou pelo portal): ela abre o
 mesmo PR da cadeia, com os mesmos gates (ADR 0019).
+
+Correção urgente usa o **hotfix** (ADR 0020): PR de branch `hotfix/<nome>` para a `main` e,
+depois do merge, um PR urgente que leva só os targets corrigidos para produção, com aprovação
+de hotfix e pós-mortem obrigatório.

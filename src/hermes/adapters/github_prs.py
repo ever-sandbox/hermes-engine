@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from hermes.adapters.github import GitHubClient
 
-__all__ = ["PullRequests"]
+__all__ = ["PrSummary", "PullRequests"]
 
 _AUTO_MERGE = """
 mutation($id: ID!) {
@@ -15,6 +15,18 @@ mutation($id: ID!) {
   }
 }
 """
+
+
+@dataclass(frozen=True)
+class PrSummary:
+    """O que o Hermes precisa saber de um PR: título, autor, branch e o merge."""
+
+    number: int
+    title: str
+    author: str
+    head_ref: str
+    merged: bool
+    merged_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -151,6 +163,20 @@ class PullRequests:
             if pr.get("merge_commit_sha") == sha:
                 return int(pr["number"])
         return None
+
+    def summary(self, number: int) -> PrSummary | None:
+        """Título, autor, branch e merge do PR; ``None`` se ele não existe."""
+        pr = self.gh.get(f"/repos/{self.repo}/pulls/{number}")
+        if not isinstance(pr, dict):
+            return None
+        return PrSummary(
+            number=int(pr["number"]),
+            title=str(pr.get("title", "")),
+            author=str((pr.get("user") or {}).get("login", "")),
+            head_ref=str((pr.get("head") or {}).get("ref", "")),
+            merged=bool(pr.get("merged")),
+            merged_at=pr.get("merged_at"),
+        )
 
     def merged_files(self, number: int) -> tuple[str, ...] | None:
         """Arquivos de um PR mergeado; ``None`` se o PR não existe ou não foi mergeado."""

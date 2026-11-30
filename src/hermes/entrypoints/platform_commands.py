@@ -90,12 +90,13 @@ def _approval_findings(
 ) -> list[Finding]:
     if facts.pr_number is None or not os.environ.get("GITHUB_TOKEN"):
         return []
-    config = repo_config(args, *org)
     prs = PullRequests(client_from_env(), slug)
     changed, repo, tree = changed_files(args, facts), GitRepo(args.repo), Worktree(args.repo)
     base = facts.base_sha or facts.head_sha
     pr = PrIdentity(facts.pr_number, facts.pr_title, facts.pr_branch)
     base_files, read_base = frozenset(repo.list_files(base)), partial(repo.read_file, base)
+    # Aprovadores e ambientes vêm da base: o PR não aprova a si mesmo trocando o hermes.yml.
+    config = repo_config(args, *org, base_text=read_base("hermes.yml"))
     author = facts.pr_author or prs.author_and_reviews(facts.pr_number)[0]
     hotfix = hotfix_findings(
         prs,

@@ -251,6 +251,34 @@
       "title": "HotfixPolicy",
       "type": "object"
     },
+    "NoticeEvent": {
+      "description": "Eventos que podem ser notificados (nomes estáveis, usados nos YAML).",
+      "enum": [
+        "aprovacao_pendente",
+        "promovido",
+        "falha",
+        "hotfix",
+        "rollback",
+        "release"
+      ],
+      "title": "NoticeEvent",
+      "type": "string"
+    },
+    "Notifications": {
+      "additionalProperties": false,
+      "description": "Canais de notificação do Hermes.",
+      "properties": {
+        "teams": {
+          "$ref": "#/$defs/TeamsNotifications",
+          "default": {
+            "eventos": null,
+            "ligado": true
+          }
+        }
+      },
+      "title": "Notifications",
+      "type": "object"
+    },
     "Security": {
       "additionalProperties": false,
       "description": "Nível de segurança e modo de adoção. Nunca pode ficar abaixo do mínimo da org.",
@@ -386,6 +414,36 @@
       },
       "title": "Targets",
       "type": "object"
+    },
+    "TeamsNotifications": {
+      "additionalProperties": false,
+      "description": "Avisos no Microsoft Teams (ADR 0024). A URL do webhook NUNCA fica aqui: vem do secret\n``HERMES_TEAMS_WEBHOOK``; sem ele, nada é enviado.",
+      "properties": {
+        "eventos": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/NoticeEvent"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Eventos avisados. Vazio (omitido) herda: no repo, a lista da org; na org, todos.",
+          "title": "Eventos"
+        },
+        "ligado": {
+          "default": true,
+          "description": "false desliga os avisos (na org: em todos).",
+          "title": "Ligado",
+          "type": "boolean"
+        }
+      },
+      "title": "TeamsNotifications",
+      "type": "object"
     }
   },
   "$id": "https://hermes.schemas/hermes.schema.json",
@@ -417,6 +475,18 @@
       ],
       "default": null,
       "description": "Modo desenvolvimento deste repo (ADR 0022). Só vale se a org permitir."
+    },
+    "notificacoes": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Notifications"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Avisos no Teams deste repo (ADR 0024): troca a lista da org ou desliga."
     },
     "produto": {
       "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api).",

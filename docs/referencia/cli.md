@@ -17,6 +17,7 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes comment [--report hermes-report.json]` | Cria ou atualiza o comentário do Hermes no PR com o relatório (em `pull_request` e `pull_request_review`, para refletir aprovações; exige `HERMES_TOKEN`; nunca reprova) | não |
 | `hermes setup org ORG --config hermes-org.yml [--apply]` | Aplica arquivo da org, variables, rulesets e Environments. Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
 | `hermes politicas auditar --org ORG --catalogo catalogo.yml --regras policy/ --saida DIR [--apenas-coletar] [--opa container\|local]` | Coleta o estado da org (só leitura) e avalia as políticas no OPA (ADR 0023). Sai com 0 mesmo com regras não conformes. Requer `GH_TOKEN` | não |
+| `hermes notificar teste [--org F] [--repositorio O/R]` | Manda um card de exemplo ao webhook do Teams (`HERMES_TEAMS_WEBHOOK`) para validar a configuração (ADR 0024). Sem a variável sai com 2; falha no envio sai com 4 | não |
 | `hermes-schemas export\|check\|validate` | Gera, confere e valida os contratos | não |
 
 ## `hermes plan`
@@ -121,6 +122,49 @@ catálogo e as checagens Rego vêm do repositório de políticas (ADR 0023).
   `--opa local`: usa o `opa` do PATH (offline).
 - O que o token não consegue ler vira `null` no estado ("não foi possível verificar").
 - Sai com 0 mesmo com regras não conformes; falha do GitHub ou do OPA sai com 4.
+
+## Notificações no Teams
+
+O Hermes avisa num canal do Teams o que acontece na entrega (ADR 0024). Eventos:
+`aprovacao_pendente`, `promovido`, `falha`, `hotfix`, `rollback` e `release`.
+
+1. No canal, crie um webhook (Workflows → "Post to a channel when a webhook request is
+   received") e copie a URL.
+2. Guarde a URL como secret **da org** `HERMES_TEAMS_WEBHOOK` (um secret do repo com o mesmo
+   nome manda aquele repo para outro canal). A URL nunca vai para YAML nem para o log.
+3. Confira o webhook sem expor o valor no histórico do shell:
+
+   ```bash
+   read -rs HERMES_TEAMS_WEBHOOK && export HERMES_TEAMS_WEBHOOK
+   hermes notificar teste --repositorio acme/loja
+   ```
+
+4. Os callers (`hermes init`) passam o secret aos workflows reutilizáveis:
+
+   ```yaml
+   secrets:
+     hermes-token: ${{ secrets.HERMES_PAT }}
+     teams-webhook: ${{ secrets.HERMES_TEAMS_WEBHOOK }}
+   ```
+
+   Repos com callers antigos continuam funcionando, só sem avisos.
+
+Sem bloco no YAML, todos os eventos são avisados. Para escolher (org) ou trocar/desligar (repo):
+
+```yaml
+# hermes-org.yml (só depois que os repos usarem um engine que conheça o campo)
+notificacoes:
+  teams:
+    eventos: [aprovacao_pendente, falha, hotfix, rollback, release]
+
+# hermes.yml de um repo
+notificacoes:
+  teams:
+    ligado: false        # ou: eventos: [falha]
+```
+
+Notificar nunca muda o resultado da entrega: sem secret, uma linha no log; falha no envio
+(depois de uma nova tentativa em 429/5xx) vira aviso `⚠` na execução.
 
 ## `hermes setup org`
 

@@ -25,6 +25,9 @@ on:
     secrets:
       hermes-token:
         required: true
+      teams-webhook:
+        description: URL do webhook do Teams (secret HERMES_TEAMS_WEBHOOK). Vazio = sem avisos.
+        required: false
 
 permissions:
   contents: read
@@ -48,4 +51,5 @@ jobs:
           HERMES_TARGET: ${{ inputs.target }}
           HERMES_MOTIVO: ${{ inputs.motivo }}
           HERMES_TOKEN: ${{ secrets.hermes-token }}
+          HERMES_TEAMS_WEBHOOK: ${{ secrets.teams-webhook }}
           GITHUB_TOKEN: ${{ github.token }}

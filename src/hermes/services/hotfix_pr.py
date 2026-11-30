@@ -25,6 +25,7 @@ from hermes.domain.hotfix import (
     parse_time,
     record_path,
 )
+from hermes.domain.notifications import hotfix_opened
 from hermes.domain.promotion import promotion_branch
 from hermes.domain.release import candidate_branch, differing_digests
 from hermes.services.candidate import ReleaseContext
@@ -134,6 +135,8 @@ def _open(prs: PullRequests, tree: Worktree, data: HotfixInput, record: HotfixRe
         approvers=tuple(approvers),
         not_approvers=(record.declarant,),
         brand=ctx.brand,
+        notice=hotfix_opened(record.number, env, record.incident, record.declarant, approvers),
+        outbox=ctx.outbox,
     )
     number, lines = open_hermes_pr_numbered(prs, pr)
     return lines + _close_chain(prs, data, record, number)

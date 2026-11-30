@@ -7,6 +7,7 @@ from hermes.adapters.git import GitRepo
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
 from hermes.domain.branding import DEFAULT_BRAND, Brand
+from hermes.domain.notifications import rollback_opened
 from hermes.domain.promotion import (
     EnvSpec,
     origin_path,
@@ -21,6 +22,7 @@ from hermes.domain.rollback import (
     previous_digest,
     rollback_branch,
 )
+from hermes.services.outbox import Outbox
 from hermes.services.overlays import try_auto_merge
 from hermes.services.pr_texts import rollback_body
 
@@ -43,6 +45,8 @@ class RollbackRequest:
     head: str
     base_branch: str
     brand: Brand = DEFAULT_BRAND
+    outbox: Outbox | None = None
+    """Avisos desta execução (Teams, ADR 0024)."""
 
 
 def _image_of(repo: GitRepo, rev: str, path: str) -> tuple[str, str] | None:
@@ -127,6 +131,9 @@ def open_rollback(prs: PullRequests, repo: GitRepo, req: RollbackRequest) -> lis
     body = rollback_body(req.brand, env, req.reason, files)
     number, node_id, url = prs.create(branch, req.base_branch, title, body)
     lines = [f"PR de rollback #{number} aberto: {url}"]
+    if req.outbox is not None:
+        targets = sorted(p[0] for p in map(parse_overlay_path, files) if p is not None)
+        req.outbox.add(rollback_opened(env.name, req.reason, targets).with_link("Abrir PR", url))
     if env.automatic:
         lines += try_auto_merge(prs, number, node_id)
     if env.production and env.approvers:

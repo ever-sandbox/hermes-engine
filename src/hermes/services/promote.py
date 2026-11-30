@@ -9,7 +9,7 @@ Ambiente automático ganha auto-merge; congelado (``entrega.pausar``) é pulado.
 """
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree
@@ -18,6 +18,7 @@ from hermes.contracts.report import HermesReport
 from hermes.domain.branding import DEFAULT_BRAND, Brand
 from hermes.domain.ci_event import EventFacts
 from hermes.domain.hotfix import HOTFIX_DIR, is_hotfix_commit, parse_record_path
+from hermes.domain.notifications import failure, rollback_done
 from hermes.domain.promotion import (
     EnvSpec,
     first_environment,
@@ -34,6 +35,8 @@ from hermes.services.candidate import (
     promote_candidate,
 )
 from hermes.services.hotfix_pr import HotfixInput, open_hotfix
+from hermes.services.notifications import merged_notice
+from hermes.services.outbox import Outbox
 from hermes.services.overlays import digests_in, origins_in, refresh_promotions
 from hermes.services.promotion_pr import Move, open_promotion, report_origins
 from hermes.services.smoke import SmokeResult
@@ -57,13 +60,19 @@ class PromoteInput:
     head_subject: str = ""
     dev_mode: bool = False
     brand: Brand = DEFAULT_BRAND
+    outbox: Outbox = field(default_factory=Outbox)
 
     @property
     def release(self) -> ReleaseContext:
         """Contexto para candidata e aceite."""
         paused = tuple(self.config.ciclo.entrega.pausar)
         return ReleaseContext(
-            self.facts.head_sha, self.base_branch, self.dev_mode, paused, self.brand
+            self.facts.head_sha,
+            self.base_branch,
+            self.dev_mode,
+            paused,
+            self.brand,
+            outbox=self.outbox,
         )
 
 
@@ -111,6 +120,7 @@ def _after_promotion(
         failed = [r.target for r in results if not r.ok]
         if failed:
             reason = f"smoke falhou em {current.name}: {', '.join(failed)}"
+            data.outbox.add(failure(f"smoke em {current.name}", reason))
             return lines + hooks.rollback(current, failed, reason)
     nxt = next_environment(envs, current.name)
     if nxt is None:
@@ -153,6 +163,8 @@ def promote(
     if is_rollback_commit(data.head_subject):
         lines = ["merge de rollback: cadeia de promoção suspensa até o próximo build"]
         env = promoted_environment(data.changed, envs)
+        if env:
+            data.outbox.add(rollback_done(env))
         return lines + (refresh_promotions(prs, env, facts.head_sha) if env else [])
     candidate = merged_candidate(data.changed)
     if candidate is not None:
@@ -191,6 +203,10 @@ def _from_overlays(
     if hooks is not None and not promotion and hooks.was_rolled_back(current):
         return [f"{current} voltou a um digest anterior (rollback): cadeia suspensa"]
     env = next(e for e in envs if e.name == current)
+    if promotion:
+        merged_notice(
+            prs, tree, data.outbox, current, (data.facts.head_sha, is_hotfix_commit(subject))
+        )
     stale = prs.close_open_with_prefix(
         rollback_branch(current, ""),
         0,

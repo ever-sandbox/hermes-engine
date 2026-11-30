@@ -21,6 +21,7 @@ from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import HermesReport, SmokeEntry
 from hermes.domain.branding import Brand
 from hermes.domain.findings import ExitCode
+from hermes.domain.notifications import released
 from hermes.domain.targets import discover_targets
 from hermes.entrypoints.event_context import (
     brand,
@@ -30,8 +31,10 @@ from hermes.entrypoints.event_context import (
     org_text,
     repo_config,
 )
+from hermes.entrypoints.notify_commands import flush, outbox_for
 from hermes.services.candidate import ReleaseContext
 from hermes.services.on_demand import promote_on_demand, requested_targets
+from hermes.services.outbox import Outbox
 from hermes.services.pr_texts import ManualRequest
 from hermes.services.promote import (
     PromoteHooks,
@@ -41,6 +44,7 @@ from hermes.services.promote import (
     promote,
 )
 from hermes.services.release import (
+    Announce,
     ReleaseItem,
     hotfix_release_items,
     publish_release,
@@ -91,11 +95,17 @@ def _save_report(
 
 
 def _hooks(
-    args: argparse.Namespace, auto: tuple[PullRequests, HermesRepoConfig, str], head: str
+    args: argparse.Namespace,
+    auto: tuple[PullRequests, HermesRepoConfig, str],
+    head: str,
+    outbox: Outbox,
 ) -> tuple[PromoteHooks, list[SmokeEntry]]:
     prs, config, base = auto
     repo, identity = GitRepo(args.repo), _brand(args)
     collected: list[SmokeEntry] = []
+
+    def announce(env: str) -> Announce:
+        return lambda found: outbox.add(released(env, found))
 
     def smoke(env: str, digests: dict[str, tuple[str, str]]) -> list[SmokeResult]:
         results = run_smoke(args.repo, env, digests, config.alvos.smoke, _registry_auth())
@@ -107,29 +117,33 @@ def _hooks(
     hooks = PromoteHooks(
         smoke=smoke,
         rollback=lambda env, targets, reason: open_rollback(
-            prs, repo, RollbackRequest(env, targets, reason, head, base, identity)
+            prs, repo, RollbackRequest(env, targets, reason, head, base, identity, outbox)
         ),
         was_rolled_back=lambda env: was_rolled_back(repo, head, env),
         tag_candidate=lambda candidate: tag_candidate(args.repo, candidate, _registry_auth()),
         release=lambda env, number: _release(
-            args.repo, prs, release_items(Worktree(args.repo), env, number)
+            args.repo, prs, release_items(Worktree(args.repo), env, number), announce(env)
         ),
         release_hotfix=lambda env, number: _release(
-            args.repo, prs, hotfix_release_items(Worktree(args.repo), env, number)
+            args.repo, prs, hotfix_release_items(Worktree(args.repo), env, number), announce(env)
         ),
     )
     return hooks, collected
 
 
 def _release(
-    root: Path, prs: PullRequests, found: tuple[list[ReleaseItem], list[str]]
+    root: Path,
+    prs: PullRequests,
+    found: tuple[list[ReleaseItem], list[str]],
+    announce: Announce | None = None,
 ) -> list[str]:
     """Liberação da candidata ou do hotfix que entrou em produção (tags e Release)."""
     tree, repo = Worktree(root), GitRepo(root)
     items, notes = found
     units = [t.id for t in discover_targets(tree.list_files())]
     tagger = partial(tag_images, root, auth=_registry_auth())
-    return notes + publish_release(Releases(prs.gh, prs.repo), repo, tagger, items, units)
+    releases = Releases(prs.gh, prs.repo)
+    return notes + publish_release(releases, repo, tagger, items, units, announce)
 
 
 def _main_config_text(args: argparse.Namespace) -> str | None:
@@ -147,6 +161,7 @@ def _promote_on_demand(args: argparse.Namespace) -> int:
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     dev, _ = dev_mode(*org_text(args, slug), _main_config_text(args))
     actor = os.environ.get("GITHUB_ACTOR", "") or "desconhecido"
+    outbox = outbox_for(args, slug, config)
     ctx = ReleaseContext(
         head_sha=GitRepo(args.repo).resolve("HEAD"),
         base_branch=base,
@@ -155,12 +170,14 @@ def _promote_on_demand(args: argparse.Namespace) -> int:
         brand=_brand(args),
         requested=ManualRequest(actor, args.motivo or ""),
         targets=requested_targets(args.target),
+        outbox=outbox,
     )
     tagger = partial(tag_candidate, args.repo, auth=_registry_auth())
     result = promote_on_demand(prs, Worktree(args.repo), config, ctx, args.ambiente, tagger)
     out = sys.stdout if result.code is ExitCode.PASS else sys.stderr
     prefix = "" if result.code is ExitCode.PASS else "✗ "
     out.write("".join(f"{prefix}{line}\n" for line in result.lines))
+    _write_lines(flush(args, outbox, slug))
     return result.code
 
 
@@ -173,18 +190,22 @@ def _promote(args: argparse.Namespace) -> int:
     prs, config, base = auto
     facts, repo = event_facts(args), GitRepo(args.repo)
     report = _load_report(args.report)
-    hooks, smoke = _hooks(args, auto, facts.head_sha)
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
+    outbox = outbox_for(args, slug, config)
+    hooks, smoke = _hooks(args, auto, facts.head_sha, outbox)
     dev, _ = dev_mode(*org_text(args, slug), _main_config_text(args))
     changed = changed_files(args, facts)
     subject = repo.subject(facts.head_sha)
-    data = PromoteInput(config, facts, report, changed, base, subject, dev, _brand(args))
+    data = PromoteInput(config, facts, report, changed, base, subject, dev, _brand(args), outbox)
     try:
         lines = promote(prs, Worktree(args.repo), data, hooks)
     except SmokeUnavailableError as exc:
+        # A falha do job vira o aviso "falha" no hermes status; aqui só o que já aconteceu.
         sys.stderr.write(f"✗ infraestrutura: smoke não pôde rodar; nada promovido.\n{exc}\n")
+        _write_lines(flush(args, outbox, slug))
         _save_report(args.report, report, smoke, ["smoke indisponível: nada promovido"])
         return ExitCode.INFRASTRUCTURE_ERROR
+    lines += flush(args, outbox, slug)
     _save_report(args.report, report, smoke, lines)
     _write_lines(lines)
     return ExitCode.PASS
@@ -209,8 +230,11 @@ def _rollback(args: argparse.Namespace) -> int:
         return ExitCode.CONFIG_ERROR
     repo = GitRepo(args.repo)
     head = repo.resolve("HEAD")
-    req = RollbackRequest(env, args.target or [], args.motivo, head, base, _brand(args))
-    _write_lines(open_rollback(prs, repo, req))
+    slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
+    outbox = outbox_for(args, slug, config)
+    req = RollbackRequest(env, args.target or [], args.motivo, head, base, _brand(args), outbox)
+    lines = open_rollback(prs, repo, req)
+    _write_lines(lines + flush(args, outbox, slug))
     return ExitCode.PASS
 
 

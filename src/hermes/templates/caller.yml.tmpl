@@ -24,3 +24,5 @@ jobs:
       engine-ref: @@ENGINE_REF@@
     secrets:
       hermes-token: ${{ secrets.HERMES_PAT }}
+      # Opcional: avisos no Teams (ADR 0024). Sem o secret, nada é enviado.
+      teams-webhook: ${{ secrets.HERMES_TEAMS_WEBHOOK }}

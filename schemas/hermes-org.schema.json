@@ -165,6 +165,34 @@
       "title": "Identity",
       "type": "object"
     },
+    "NoticeEvent": {
+      "description": "Eventos que podem ser notificados (nomes estáveis, usados nos YAML).",
+      "enum": [
+        "aprovacao_pendente",
+        "promovido",
+        "falha",
+        "hotfix",
+        "rollback",
+        "release"
+      ],
+      "title": "NoticeEvent",
+      "type": "string"
+    },
+    "Notifications": {
+      "additionalProperties": false,
+      "description": "Canais de notificação do Hermes.",
+      "properties": {
+        "teams": {
+          "$ref": "#/$defs/TeamsNotifications",
+          "default": {
+            "eventos": null,
+            "ligado": true
+          }
+        }
+      },
+      "title": "Notifications",
+      "type": "object"
+    },
     "SecurityFloor": {
       "additionalProperties": false,
       "description": "Pisos de segurança: os repositórios podem subir, nunca descer.",
@@ -191,6 +219,36 @@
       ],
       "title": "SecurityLevel",
       "type": "string"
+    },
+    "TeamsNotifications": {
+      "additionalProperties": false,
+      "description": "Avisos no Microsoft Teams (ADR 0024). A URL do webhook NUNCA fica aqui: vem do secret\n``HERMES_TEAMS_WEBHOOK``; sem ele, nada é enviado.",
+      "properties": {
+        "eventos": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/NoticeEvent"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Eventos avisados. Vazio (omitido) herda: no repo, a lista da org; na org, todos.",
+          "title": "Eventos"
+        },
+        "ligado": {
+          "default": true,
+          "description": "false desliga os avisos (na org: em todos).",
+          "title": "Ligado",
+          "type": "boolean"
+        }
+      },
+      "title": "TeamsNotifications",
+      "type": "object"
     },
     "WaiverPolicy": {
       "additionalProperties": false,
@@ -268,6 +326,16 @@
         "icone": null,
         "nome": null
       }
+    },
+    "notificacoes": {
+      "$ref": "#/$defs/Notifications",
+      "default": {
+        "teams": {
+          "eventos": null,
+          "ligado": true
+        }
+      },
+      "description": "Avisos no Teams (ADR 0024). Só adicione depois que os repos usarem um engine que conheça o campo (contrato estrito)."
     },
     "registry": {
       "description": "Prefixo de imagens, ex.: ghcr.io/<org>.",

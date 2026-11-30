@@ -62,6 +62,7 @@ def test_release_tags_commit_image_and_publishes_notes(repo: Path) -> None:
     items, notes = release_items(Worktree(repo), "prod", 1)
     assert notes == []
     tagged: list[str] = []
+    announced: list[object] = []
     releases = FakeReleases()
     lines = publish_release(
         releases,  # type: ignore[arg-type]
@@ -69,7 +70,9 @@ def test_release_tags_commit_image_and_publishes_notes(repo: Path) -> None:
         lambda tags: [f"{t.tag} gravada em {t.target}" for t in tags if not tagged.append(t.tag)],
         items,
         ["apps-api", "apps-web", "libs-core"],
+        announced.append,
     )
+    assert announced == [[("apps-api v0.1.0", "https://example/releases/apps-api/v0.1.0")]]
     assert releases.tags["apps-api/v0.1.0"] == build
     assert tagged == ["v0.1.0"]
     name, body = releases.releases["apps-api/v0.1.0"]
@@ -77,7 +80,10 @@ def test_release_tags_commit_image_and_publishes_notes(repo: Path) -> None:
     assert "### Novidades\n\n- filtro por data" in body
     assert lines[0] == "tag apps-api/v0.1.0 criada"
     conflict = FakeReleases({"apps-api/v0.1.0": "f" * 40})
-    out = publish_release(conflict, GitRepo(repo), lambda _: [], items, ["apps-api"])  # type: ignore[arg-type]
+    out = publish_release(
+        conflict, GitRepo(repo), lambda _: [], items, ["apps-api"], announced.append
+    )  # type: ignore[arg-type]
+    assert len(announced) == 1  # nada criado: nenhum aviso novo
     assert out[0].startswith("⚠ apps-api: a versão 0.1.0 já existe (tag apps-api/v0.1.0")
     assert "com outro digest" in out[0]
     assert "título fix: (patch) ou feat: (minor)" in out[0]

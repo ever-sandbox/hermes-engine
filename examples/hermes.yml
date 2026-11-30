@@ -32,3 +32,8 @@ alvos:
 
 engine:
   ref: hermes/v0.1.0
+
+# Opcional (ADR 0024): troca a lista de avisos da org neste repo ou desliga (ligado: false).
+# notificacoes:
+#   teams:
+#     eventos: [aprovacao_pendente, falha, rollback]

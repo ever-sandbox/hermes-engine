@@ -1,0 +1,232 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Estado coletado (estado.json)",
+  "description": "Retrato da org, só leitura. Campo que a API não devolve vem null (nunca inventado).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "coletado_em", "org", "times", "pacotes", "repos"],
+  "properties": {
+    "version": {"const": 1},
+    "coletado_em": {"type": "string", "format": "date-time"},
+    "org": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "login",
+        "default_repository_permission",
+        "members_can_create_repositories",
+        "members_can_create_private_repositories",
+        "members_can_create_internal_repositories",
+        "members_can_create_public_repositories",
+        "members_can_fork_private_repositories",
+        "owners",
+        "actions"
+      ],
+      "properties": {
+        "login": {"type": "string", "minLength": 1},
+        "default_repository_permission": {"enum": ["read", "write", "admin", "none", null]},
+        "members_can_create_repositories": {"$ref": "#/$defs/bool_ou_null"},
+        "members_can_create_private_repositories": {"$ref": "#/$defs/bool_ou_null"},
+        "members_can_create_internal_repositories": {"$ref": "#/$defs/bool_ou_null"},
+        "members_can_create_public_repositories": {"$ref": "#/$defs/bool_ou_null"},
+        "members_can_fork_private_repositories": {"$ref": "#/$defs/bool_ou_null"},
+        "owners": {"$ref": "#/$defs/lista_texto_ou_null"},
+        "actions": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["default_workflow_permissions", "can_approve_pull_request_reviews", "allowed_actions", "sha_pinning_required"],
+              "properties": {
+                "default_workflow_permissions": {"enum": ["read", "write", null]},
+                "can_approve_pull_request_reviews": {"$ref": "#/$defs/bool_ou_null"},
+                "allowed_actions": {"enum": ["all", "local_only", "selected", null]},
+                "sha_pinning_required": {"$ref": "#/$defs/bool_ou_null"}
+              }
+            }
+          ]
+        }
+      }
+    },
+    "times": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["slug", "nome"],
+            "properties": {
+              "slug": {"type": "string", "minLength": 1},
+              "nome": {"type": "string"}
+            }
+          }
+        }
+      ]
+    },
+    "pacotes": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["nome", "tipo", "visibilidade", "repositorio"],
+            "properties": {
+              "nome": {"type": "string", "minLength": 1},
+              "tipo": {"type": "string"},
+              "visibilidade": {"enum": ["public", "private", "internal", null]},
+              "repositorio": {"type": ["string", "null"]}
+            }
+          }
+        }
+      ]
+    },
+    "repos": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/repo"}
+    }
+  },
+  "$defs": {
+    "bool_ou_null": {"type": ["boolean", "null"]},
+    "lista_texto_ou_null": {
+      "oneOf": [
+        {"type": "null"},
+        {"type": "array", "items": {"type": "string"}}
+      ]
+    },
+    "repo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nome",
+        "visibilidade",
+        "arquivado",
+        "vazio",
+        "descricao",
+        "branch_padrao",
+        "pushed_at",
+        "arquivos",
+        "colaboradores_diretos",
+        "branches",
+        "regras_branch_padrao",
+        "workflows",
+        "environments",
+        "seguranca"
+      ],
+      "properties": {
+        "nome": {"type": "string", "minLength": 1},
+        "visibilidade": {"enum": ["public", "private", "internal", null]},
+        "arquivado": {"$ref": "#/$defs/bool_ou_null"},
+        "vazio": {"$ref": "#/$defs/bool_ou_null"},
+        "descricao": {"type": ["string", "null"]},
+        "branch_padrao": {"type": ["string", "null"]},
+        "pushed_at": {
+          "oneOf": [
+            {"type": "null"},
+            {"type": "string", "format": "date-time"}
+          ]
+        },
+        "arquivos": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["readme", "codeowners", "gitignore"],
+              "properties": {
+                "readme": {"$ref": "#/$defs/bool_ou_null"},
+                "codeowners": {"$ref": "#/$defs/bool_ou_null"},
+                "gitignore": {"$ref": "#/$defs/bool_ou_null"}
+              }
+            }
+          ]
+        },
+        "colaboradores_diretos": {"$ref": "#/$defs/lista_texto_ou_null"},
+        "branches": {"$ref": "#/$defs/lista_texto_ou_null"},
+        "regras_branch_padrao": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "pr_obrigatorio",
+                "aprovacoes",
+                "code_owners",
+                "descarta_aprovacoes",
+                "conversas_resolvidas",
+                "bloqueia_force_push",
+                "bloqueia_exclusao",
+                "checks_obrigatorios"
+              ],
+              "properties": {
+                "pr_obrigatorio": {"$ref": "#/$defs/bool_ou_null"},
+                "aprovacoes": {"type": ["integer", "null"], "minimum": 0},
+                "code_owners": {"$ref": "#/$defs/bool_ou_null"},
+                "descarta_aprovacoes": {"$ref": "#/$defs/bool_ou_null"},
+                "conversas_resolvidas": {"$ref": "#/$defs/bool_ou_null"},
+                "bloqueia_force_push": {"$ref": "#/$defs/bool_ou_null"},
+                "bloqueia_exclusao": {"$ref": "#/$defs/bool_ou_null"},
+                "checks_obrigatorios": {"$ref": "#/$defs/lista_texto_ou_null"}
+              }
+            }
+          ]
+        },
+        "workflows": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["caminho", "usos"],
+                "properties": {
+                  "caminho": {"type": "string", "minLength": 1},
+                  "usos": {"$ref": "#/$defs/lista_texto_ou_null"}
+                }
+              }
+            }
+          ]
+        },
+        "environments": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["nome", "revisores"],
+                "properties": {
+                  "nome": {"type": "string", "minLength": 1},
+                  "revisores": {"type": ["integer", "null"], "minimum": 0}
+                }
+              }
+            }
+          ]
+        },
+        "seguranca": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["secret_scanning", "push_protection", "dependabot_alerts", "dependabot_security_updates"],
+              "properties": {
+                "secret_scanning": {"$ref": "#/$defs/bool_ou_null"},
+                "push_protection": {"$ref": "#/$defs/bool_ou_null"},
+                "dependabot_alerts": {"$ref": "#/$defs/bool_ou_null"},
+                "dependabot_security_updates": {"$ref": "#/$defs/bool_ou_null"}
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

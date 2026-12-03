@@ -24,6 +24,7 @@ from hermes.domain.dev_mode import MAX_DAYS
 from hermes.domain.findings import ExitCode, exit_code_for
 from hermes.domain.levels import GateMode, SecurityLevel
 from hermes.entrypoints import (
+    apps_commands,
     delivery_commands,
     notify_commands,
     platform_commands,
@@ -145,6 +146,7 @@ def _parser() -> argparse.ArgumentParser:
     delivery_commands.register(sub)
     politicas_commands.register(sub)
     notify_commands.register(sub)
+    apps_commands.register(sub)
     return parser
 
 

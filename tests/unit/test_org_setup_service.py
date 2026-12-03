@@ -2,10 +2,11 @@ from datetime import date
 from functools import partial
 from typing import Any
 
-from hermes.adapters.github import GitHubClient
 from hermes.adapters.worktree import read_template
 from hermes.domain.org_setup import GovernanceSpec, desired_ruleset
+from hermes.services.app_setup import DELIVERY
 from hermes.services.org_setup import apply_steps, plan_setup
+from tests.unit.org_fakes import FakeGitHub, org_repo_ready, ready_app
 
 ORG_YML = """version: 1
 engine: {repo: acme/hermes-engine, ref: hermes/v0.3.0}
@@ -24,26 +25,6 @@ ciclo:
 seguranca: {nivel: bronze}
 engine: {ref: hermes/v0.3.0}
 """
-
-
-class FakeGitHub(GitHubClient):
-    def __init__(self, state: dict[str, Any]) -> None:
-        super().__init__(token="x")
-        object.__setattr__(self, "state", state)
-        object.__setattr__(self, "calls", [])
-
-    def get(self, path: str) -> Any:
-        return self.state.get(path)  # type: ignore[attr-defined]
-
-    def read_file(self, repo: str, path: str) -> tuple[str, str] | None:
-        text = self.state.get(f"file:{repo}:{path}")  # type: ignore[attr-defined]
-        return None if text is None else (text, "sha")
-
-    def write_file(self, repo: str, path: str, content: str, message: str) -> None:
-        self.calls.append(("WRITE", f"{repo}:{path}"))  # type: ignore[attr-defined]
-
-    def call(self, method: str, path: str, body: Any = None) -> Any:
-        self.calls.append((method, path))  # type: ignore[attr-defined]
 
 
 def _state(**extra: Any) -> dict[str, Any]:
@@ -76,7 +57,10 @@ def test_fresh_org_plan_and_apply() -> None:
     summary = [(s.status, s.target) for s in steps]
     assert ("criar", "acme/.github:hermes-org.yml") in summary
     assert ("criar", "variable HERMES_ENGINE_REPO") in summary
-    assert ("pendente", "secret HERMES_PAT") in summary
+    assert ("ok", "secret HERMES_PAT") in summary
+    assert ("criar", "acme/app env hermes-entrega") in summary
+    assert ("pendente", "acme/app App Hermes Entrega") in summary
+    assert ("pular", "acme/hermes-engine ruleset das tags") in summary
     assert ("criar", "acme/app ruleset") in summary
     assert ("criar", "acme/app env prod") in summary
     assert ("pular", "acme/vazio") in summary
@@ -117,7 +101,8 @@ def test_second_run_is_all_ok() -> None:
         **{
             "file:acme/.github:hermes-org.yml": ORG_YML,
             "file:acme/.github:.github/workflows/hermes-governanca.yml": _governance_yml(),
-            "/orgs/acme/actions/secrets/HERMES_PAT": {"name": "HERMES_PAT"},
+            **ready_app("acme/app", DELIVERY),
+            **org_repo_ready(),
             "/repos/acme/app/rulesets": [{"id": 1, "name": "hermes-main"}],
             "/repos/acme/app/rulesets/1": {**wanted, "id": 1, "source": "acme/app"},
             "/repos/acme/app/environments/dev": {},

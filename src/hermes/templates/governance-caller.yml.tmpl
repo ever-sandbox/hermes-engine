@@ -20,4 +20,7 @@ jobs:
     with:
       engine-ref: @@ENGINE_REF@@
     secrets:
+      # App Hermes Governança (ADR 0027): a chave só existe no environment hermes-governanca.
+      HERMES_GOVERNANCA_CHAVE: ${{ secrets.HERMES_GOVERNANCA_CHAVE }}
+      # PAT de reserva: só sem token de App (a org pode proibir com governanca.permitir_pat).
       hermes-token: ${{ secrets.HERMES_PAT }}

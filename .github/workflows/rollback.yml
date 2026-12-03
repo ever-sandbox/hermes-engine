@@ -5,6 +5,7 @@ on:
   workflow_call:
     inputs:
       engine-ref:
+        description: Versão do engine (hermes/vX.Y.Z), igual à tag do uses e ao engine.ref do hermes.yml.
         type: string
         required: true
       ambiente:
@@ -14,8 +15,12 @@ on:
         type: string
         required: true
     secrets:
+      HERMES_ENTREGA_CHAVE:
+        description: Chave da App Hermes Entrega (só no environment hermes-entrega). Repasse pelo nome.
+        required: false
       hermes-token:
-        required: true
+        description: PAT de reserva, usado só sem token de App (a org pode proibir com permitir_pat).
+        required: false
       teams-webhook:
         description: URL do webhook do Teams (secret HERMES_TEAMS_WEBHOOK). Vazio = sem avisos.
         required: false
@@ -30,15 +35,39 @@ jobs:
   rollback:
     name: rollback
     runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    # Sem a variable (criada pelo setup org com tudo pronto) não há environment: o GitHub criaria
+    # um sem proteção.
+    environment: ${{ vars.HERMES_ENTREGA_AMBIENTE == 'hermes-entrega' && 'hermes-entrega' || '' }}
+    permissions:
+      contents: read
+    env:
+      HERMES_TEM_APP: ${{ vars.HERMES_ENTREGA_CLIENT_ID != '' && secrets.HERMES_ENTREGA_CHAVE != '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes rollback --ambiente "$HERMES_AMBIENTE" --motivo "$HERMES_MOTIVO"
+      # Token curto, só deste repositório, revogado no fim do job. Se falhar, vale a reserva.
+      - id: app
+        if: env.HERMES_TEM_APP == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.HERMES_ENTREGA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_ENTREGA_CHAVE }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-members: read
+      - run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes rollback --ambiente "$HERMES_AMBIENTE" --motivo "$HERMES_MOTIVO"
         env:
-          HERMES_TOKEN: ${{ secrets.hermes-token }}
+          HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
+          HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
+          HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
+          HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
           HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
+          HERMES_TOKEN: ${{ steps.app.outputs.token || secrets.hermes-token }}
+          HERMES_APP_RESULTADO: ${{ steps.app.outcome }}
+          GITHUB_TOKEN: ${{ github.token }}
           HERMES_TEAMS_WEBHOOK: ${{ secrets.teams-webhook }}
           HERMES_TEAMS_CANAIS: ${{ secrets.teams-canais }}
           # Texto livre de quem disparou: só por variável de ambiente, nunca no comando.

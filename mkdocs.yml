@@ -9,6 +9,7 @@ nav:
   - Roadmap: roadmap.md
   - Referência:
       - CLI: referencia/cli.md
+      - GitHub Apps: referencia/apps.md
       - Regras: referencia/regras.md
   - ADRs:
       - Índice: adr/README.md
@@ -38,6 +39,7 @@ nav:
       - 0024 Notificações no Teams: adr/0024-notificacoes-no-teams.md
       - 0025 Canais do Teams por contexto: adr/0025-canais-do-teams-por-contexto.md
       - 0026 Linha de manutenção: adr/0026-linha-de-manutencao.md
+      - 0027 GitHub Apps: adr/0027-github-apps.md
 
 plugins:
   - techdocs-core

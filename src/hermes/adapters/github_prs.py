@@ -59,6 +59,8 @@ class PullRequests:
 
     gh: GitHubClient
     repo: str
+    reader: GitHubClient | None = None
+    """Lê membros de time (o ``GITHUB_TOKEN`` não lê); sem ele, usa ``gh`` (ADR 0027)."""
 
     def open_branch_with_files(
         self, branch: str, from_sha: str, files: Mapping[str, str | None], message: str
@@ -308,7 +310,7 @@ class PullRequests:
 
     def is_team_member(self, org: str, team: str, user: str) -> bool:
         """Se o usuário é membro ativo do time."""
-        found = self.gh.get(f"/orgs/{org}/teams/{team}/memberships/{user}")
+        found = (self.reader or self.gh).get(f"/orgs/{org}/teams/{team}/memberships/{user}")
         return isinstance(found, dict) and found.get("state") == "active"
 
     def current_labelers(self, number: int, label: str) -> list[str]:

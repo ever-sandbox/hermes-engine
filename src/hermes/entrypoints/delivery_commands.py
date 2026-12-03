@@ -1,13 +1,16 @@
 """Comandos de entrega: ``hermes promote`` e ``hermes rollback``.
 
-O ``promote`` sem ``--ambiente`` roda depois do ``hermes ci`` no mesmo job e grava no
-``hermes-report.json`` o smoke e as ações tomadas, para o portal mostrar o que aconteceu naquele
-commit. Com ``--ambiente``, é a promoção sob demanda (workflow ``hermes-promover``).
+O ``promote`` sem ``--ambiente`` roda depois do ``hermes ci`` e do ``hermes assinar``, num job
+próprio, e grava no ``hermes-report.json`` o smoke e as ações tomadas, para o
+portal mostrar o que aconteceu naquele commit. Com ``--ambiente``, é a promoção
+sob demanda (workflow ``hermes-promover``).
 """
 
 import argparse
+import json
 import os
 import sys
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -33,6 +36,8 @@ from hermes.entrypoints.event_context import (
 )
 from hermes.entrypoints.maintenance_context import LineEvent, line_event
 from hermes.entrypoints.notify_commands import flush, outbox_for
+from hermes.entrypoints.signing_commands import checked_report
+from hermes.entrypoints.tokens import automation_token
 from hermes.services.candidate import ReleaseContext, Tagger
 from hermes.services.hotfix_pr import HotfixInput
 from hermes.services.maintenance_delivery import open_line_hotfix
@@ -54,21 +59,45 @@ from hermes.services.release import (
     release_items,
 )
 from hermes.services.release_tags import tag_candidate, tag_images
+from hermes.services.report_trust import ReportRefusedError
 from hermes.services.rollback import RollbackRequest, open_rollback, was_rolled_back
 from hermes.services.smoke import SmokeResult, run_smoke
 
 __all__ = ["register"]
 
 
-def _automation(args: argparse.Namespace) -> tuple[PullRequests, HermesRepoConfig, str] | None:
-    token = os.environ.get("HERMES_TOKEN")
-    if not token:
-        sys.stderr.write("✗ HERMES_TOKEN ausente: PR aberto com GITHUB_TOKEN não dispara o CI.\n")
-        return None
+@dataclass(frozen=True)
+class _Auto:
+    """O que a automação usa: PRs com o token aceito, a config e a branch base."""
+
+    prs: PullRequests
+    config: HermesRepoConfig
+    base: str
+    notes: tuple[str, ...] = ()
+
+
+def _automation(args: argparse.Namespace) -> _Auto | ExitCode:
     slug = os.environ["GITHUB_REPOSITORY"]
+    granted = automation_token(slug)
+    if isinstance(granted, ExitCode):
+        return granted
     config = repo_config(args, *org_text(args, slug))
-    prs = PullRequests(GitHubClient(token), slug)
-    return prs, config, os.environ.get("GITHUB_REF_NAME", "main")
+    prs = PullRequests(GitHubClient(granted.token), slug)
+    notes = (granted.warning,) if granted.warning else ()
+    return _Auto(prs, config, os.environ.get("GITHUB_REF_NAME", "main"), notes)
+
+
+def _off_default_branch() -> bool:
+    """Disparo manual fora da branch padrão: recusado (o código e a config não são revisados)."""
+    path = os.environ.get("GITHUB_EVENT_PATH")
+    if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch" or not path:
+        return False
+    event = json.loads(Path(path).read_text(encoding="utf-8"))
+    default = event.get("repository", {}).get("default_branch")
+    if default and os.environ.get("GITHUB_REF") == f"refs/heads/{default}":
+        return False
+    sys.stderr.write(f"✗ rode a partir da branch padrão ({default})\n")
+    return True
 
 
 def _brand(args: argparse.Namespace) -> Brand:
@@ -99,11 +128,11 @@ def _save_report(
 
 def _hooks(
     args: argparse.Namespace,
-    auto: tuple[PullRequests, HermesRepoConfig, str],
+    auto: _Auto,
     head: str,
     outbox: Outbox,
 ) -> tuple[PromoteHooks, list[SmokeEntry]]:
-    prs, config, base = auto
+    prs, config, base = auto.prs, auto.config, auto.base
     repo, identity = GitRepo(args.repo), _brand(args)
     collected: list[SmokeEntry] = []
 
@@ -167,10 +196,13 @@ def _main_config_text(args: argparse.Namespace) -> str | None:
 
 def _promote_on_demand(args: argparse.Namespace) -> int:
     """Promoção pedida à mão: abre o mesmo PR da cadeia automática para ``--ambiente``."""
+    if _off_default_branch():
+        return ExitCode.BLOCKED_BY_POLICY
     auto = _automation(args)
-    if auto is None:
-        return ExitCode.INFRASTRUCTURE_ERROR
-    prs, config, base = auto
+    if isinstance(auto, ExitCode):
+        return auto
+    prs, config, base = auto.prs, auto.config, auto.base
+    _write_lines(list(auto.notes))
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     dev, _ = dev_mode(*org_text(args, slug), _main_config_text(args))
     actor = os.environ.get("GITHUB_ACTOR", "") or "desconhecido"
@@ -196,22 +228,23 @@ def _promote_on_demand(args: argparse.Namespace) -> int:
 
 def _promote_line(args: argparse.Namespace, event: LineEvent) -> int:
     """Push da linha de manutenção: abre o PR urgente para a main (ADR 0026)."""
-    token, slug = os.environ.get("HERMES_TOKEN"), os.environ["GITHUB_REPOSITORY"]
-    report = _load_report(args.report)
-    if not event.is_push or event.line is None or report is None:
+    slug = os.environ["GITHUB_REPOSITORY"]
+    if not event.is_push or event.line is None:
         _write_lines(["linha de manutenção: nada a entregar neste evento"])
         return ExitCode.PASS
-    if not token:
-        sys.stderr.write("✗ HERMES_TOKEN ausente: PR aberto com GITHUB_TOKEN não dispara o CI.\n")
-        return ExitCode.INFRASTRUCTURE_ERROR
+    report = checked_report(args.report, event.facts)
+    granted = automation_token(slug)
+    if isinstance(granted, ExitCode):
+        return granted
     outbox, facts = outbox_for(args, slug, event.config), event.facts
     paused = tuple(event.config.ciclo.entrega.pausar)
     ctx = ReleaseContext(
         facts.head_sha, facts.default_branch, False, paused, _brand(args), outbox=outbox
     )
     data = HotfixInput(event.config, report, ctx, from_sha=event.main)
-    prs = PullRequests(GitHubClient(token), slug)
-    lines = open_line_hotfix(prs, event.line, data, facts.default_branch)
+    prs = PullRequests(GitHubClient(granted.token), slug)
+    lines = [granted.warning] if granted.warning else []
+    lines += open_line_hotfix(prs, event.line, data, facts.default_branch)
     lines += flush(args, outbox, slug)
     _save_report(args.report, report, [], lines)
     _write_lines(lines)
@@ -219,6 +252,14 @@ def _promote_line(args: argparse.Namespace, event: LineEvent) -> int:
 
 
 def _promote(args: argparse.Namespace) -> int:
+    try:
+        return _run_promote(args)
+    except ReportRefusedError as exc:
+        sys.stderr.write(f"✗ nada promovido: {exc}\n")
+        return ExitCode.BLOCKED_BY_POLICY
+
+
+def _run_promote(args: argparse.Namespace) -> int:
     if args.ambiente:
         return _promote_on_demand(args)
     if os.environ.get("GITHUB_EVENT_NAME"):
@@ -228,12 +269,16 @@ def _promote(args: argparse.Namespace) -> int:
         event = line_event(args, facts, org_text(args, slug)) if on_line else None
         if event is not None:
             return _promote_line(args, event)
-    auto = _automation(args)
-    if auto is None:
-        return ExitCode.INFRASTRUCTURE_ERROR
-    prs, config, base = auto
     facts, repo = event_facts(args), GitRepo(args.repo)
-    report = _load_report(args.report)
+    in_ci = bool(os.environ.get("GITHUB_EVENT_NAME"))
+    if in_ci and not facts.trusted:
+        _write_lines(["evento não confiável: só push na branch padrão promove"])
+        return ExitCode.PASS
+    report = checked_report(args.report, facts) if in_ci else _load_report(args.report)
+    auto = _automation(args)
+    if isinstance(auto, ExitCode):
+        return auto
+    prs, config, base = auto.prs, auto.config, auto.base
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     outbox = outbox_for(args, slug, config)
     hooks, smoke = _hooks(args, auto, facts.head_sha, outbox)
@@ -242,12 +287,14 @@ def _promote(args: argparse.Namespace) -> int:
     subject = repo.subject(facts.head_sha)
     data = PromoteInput(config, facts, report, changed, base, subject, dev, _brand(args), outbox)
     try:
-        lines = promote(prs, Worktree(args.repo), data, hooks)
+        lines = [*auto.notes, *promote(prs, Worktree(args.repo), data, hooks)]
     except SmokeUnavailableError as exc:
         # A falha do job vira o aviso "falha" no hermes status; aqui só o que já aconteceu.
         sys.stderr.write(f"✗ infraestrutura: smoke não pôde rodar; nada promovido.\n{exc}\n")
         _write_lines(flush(args, outbox, slug))
-        _save_report(args.report, report, smoke, ["smoke indisponível: nada promovido"])
+        _save_report(
+            args.report, report, smoke, [*auto.notes, "smoke indisponível: nada promovido"]
+        )
         return ExitCode.INFRASTRUCTURE_ERROR
     lines += flush(args, outbox, slug)
     _save_report(args.report, report, smoke, lines)
@@ -264,10 +311,12 @@ def _write_lines(lines: list[str]) -> None:
 
 
 def _rollback(args: argparse.Namespace) -> int:
+    if _off_default_branch():
+        return ExitCode.BLOCKED_BY_POLICY
     auto = _automation(args)
-    if auto is None:
-        return ExitCode.INFRASTRUCTURE_ERROR
-    prs, config, base = auto
+    if isinstance(auto, ExitCode):
+        return auto
+    prs, config, base = auto.prs, auto.config, auto.base
     env = next((e for e in env_specs(config) if e.name == args.ambiente), None)
     if env is None:
         sys.stderr.write(f"✗ ambiente '{args.ambiente}' não existe no hermes.yml\n")
@@ -278,7 +327,7 @@ def _rollback(args: argparse.Namespace) -> int:
     outbox = outbox_for(args, slug, config)
     req = RollbackRequest(env, args.target or [], args.motivo, head, base, _brand(args), outbox)
     lines = open_rollback(prs, repo, req)
-    _write_lines(lines + flush(args, outbox, slug))
+    _write_lines([*auto.notes, *lines, *flush(args, outbox, slug)])
     return ExitCode.PASS
 
 

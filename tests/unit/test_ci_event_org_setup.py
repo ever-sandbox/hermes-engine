@@ -1,6 +1,14 @@
 from typing import Any
 
-from hermes.domain.ci_event import facts_from_event, needs_verdict, queue_pr_number
+import pytest
+
+from hermes.domain.ci_event import (
+    EventFacts,
+    delivers,
+    facts_from_event,
+    needs_verdict,
+    queue_pr_number,
+)
 from hermes.domain.org_setup import GovernanceSpec, contains, desired_ruleset
 
 A, B = "a" * 40, "b" * 40
@@ -27,9 +35,49 @@ def test_first_push_and_schedule_are_full_runs() -> None:
 
 
 def test_needs_verdict_skipped_is_failure() -> None:
-    assert needs_verdict({"plan": {"result": "success"}}) == []
-    assert needs_verdict({"plan": {"result": "skipped"}}) == ["plan: skipped"]
-    assert needs_verdict({}) != []
+    ok = {"result": "success"}
+    assert needs_verdict({"plan": ok, "assinar": ok, "entrega": ok}, True) == []
+    assert needs_verdict({"plan": {"result": "skipped"}, **OFF}, False) == ["plan: skipped"]
+    assert needs_verdict({}, False) != []
+
+
+OFF: dict[str, Any] = {"assinar": {"result": "skipped"}, "entrega": {"result": "skipped"}}
+
+
+@pytest.mark.parametrize("result", ["skipped", "failure", "cancelled"])
+def test_delivery_job_must_succeed_when_the_event_delivers(result: str) -> None:
+    ok = {"result": "success"}
+    needs = {"plan": ok, "assinar": ok, "entrega": {"result": result}}
+    assert needs_verdict(needs, True) == [f"entrega: {result}"]
+
+
+@pytest.mark.parametrize("result", ["success", "failure", "cancelled"])
+def test_delivery_job_must_be_skipped_when_the_event_does_not_deliver(result: str) -> None:
+    ok = {"result": "success"}
+    assert needs_verdict({"plan": ok, **OFF}, False) == []
+    needs = {"plan": ok, **OFF, "assinar": {"result": result}}
+    assert needs_verdict(needs, False) == [f"assinar: {result}"]
+
+
+@pytest.mark.parametrize("delivering", [True, False])
+def test_missing_delivery_job_is_refused(delivering: bool) -> None:
+    found = needs_verdict({"plan": {"result": "success"}}, delivering)
+    assert found == ["assinar: ausente", "entrega: ausente"]
+
+
+def test_only_default_branch_or_active_line_push_delivers() -> None:
+    def push(ref: str) -> EventFacts:
+        payload = {"ref": ref, "repository": {"default_branch": "main"}}
+        return facts_from_event("push", payload, A)
+
+    main, line = push("refs/heads/main"), push("refs/heads/release/api/1.2")
+    assert delivers(main, False)
+    assert (delivers(line, True), delivers(line, False)) == (True, False)
+    assert not delivers(push("refs/heads/x"), True)
+    assert not delivers(push("refs/tags/main"), True)
+    pr = {"number": 1, "head": {"sha": A}, "base": {"sha": B, "ref": "main"}}
+    assert not delivers(facts_from_event("pull_request", {"pull_request": pr}, A), True)
+    assert not delivers(facts_from_event("workflow_dispatch", {}, A), True)
 
 
 def test_ruleset_requires_hermes_ci_without_bypass() -> None:

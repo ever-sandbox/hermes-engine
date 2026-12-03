@@ -107,6 +107,12 @@
           "title": "Modo Dev No Repo",
           "type": "boolean"
         },
+        "permitir_pat": {
+          "default": true,
+          "description": "Aceita o PAT (HERMES_PAT) quando não há token de App (ADR 0027). false: o engine só usa token de instalação de App. Só a org decide. Só adicione o campo depois que todos os repos usarem um engine que o conheça.",
+          "title": "Permitir Pat",
+          "type": "boolean"
+        },
         "repositorios": {
           "default": [],
           "description": "Repos governados (só o nome). Repos vazios são pulados.",
@@ -339,6 +345,7 @@
         "linhas_de_manutencao": false,
         "modo_dev": null,
         "modo_dev_no_repo": false,
+        "permitir_pat": true,
         "repositorios": []
       }
     },

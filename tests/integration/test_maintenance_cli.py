@@ -9,13 +9,16 @@ from typing import Any
 
 import pytest
 
+from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import dump_yaml
 from hermes.contracts.report import Artifact, HermesReport
 from hermes.domain.hotfix import HotfixRecord, HotfixTarget, record_path
 from hermes.domain.promotion import Origin, origin_path, overlay_path
-from hermes.entrypoints import delivery_commands, event_context, platform_commands
+from hermes.entrypoints import delivery_commands, event_context, platform_commands, tokens
 from hermes.entrypoints.cli import main
 from hermes.entrypoints.maintenance_context import line_checks_enabled, line_event
+from hermes.services.line_signers import line_digests
+from hermes.services.report_trust import report_sha256
 from tests.integration.maintenance_repo import (
     BRANCH,
     D1,
@@ -29,6 +32,8 @@ from tests.integration.maintenance_repo import (
 )
 from tests.integration.test_cli import git
 
+SKIPPED = {"result": "skipped"}
+NEEDS = json.dumps({"plan": {"result": "success"}, "assinar": SKIPPED, "entrega": SKIPPED})
 LOGIN = "apps/backend/api/Login.cs"
 OFF = HERMES_YML.replace("  linhas_de_manutencao: true\n", "")
 
@@ -36,14 +41,15 @@ OFF = HERMES_YML.replace("  linhas_de_manutencao: true\n", "")
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Repo:
     found = build(tmp_path / "repo")
-    for module in (platform_commands, event_context):
+    for module in (platform_commands, event_context, tokens):
         monkeypatch.setattr(module, "client_from_env", lambda *_: found.gh)
     monkeypatch.setattr(delivery_commands, "GitHubClient", lambda _token: found.gh)
-    for name in ("GITHUB_STEP_SUMMARY", "GITHUB_RUN_ID", "GITHUB_RUN_NUMBER"):
+    for name in ("GITHUB_STEP_SUMMARY", "GITHUB_RUN_NUMBER"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/loja")
     monkeypatch.setenv("GITHUB_TOKEN", "x")
-    monkeypatch.setenv("HERMES_TOKEN", "x")
+    monkeypatch.setenv("HERMES_TOKEN", "ghs_app")
+    monkeypatch.setenv("GITHUB_RUN_ID", "7")
     return found
 
 
@@ -129,7 +135,7 @@ def test_loosened_line_does_not_change_the_effective_policy(
 def test_status_publishes_the_line_context_only_on_lines(
     repo: Repo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("NEEDS_JSON", json.dumps({"plan": {"result": "success"}}))
+    monkeypatch.setenv("NEEDS_JSON", NEEDS)
     _pull(repo, monkeypatch, repo.fixed, repo.born)
     assert main(["status"]) == 0
     assert repo.gh.statuses == [  # type: ignore[attr-defined]
@@ -165,6 +171,7 @@ def test_promote_opens_the_urgent_pr_to_main(repo: Repo, monkeypatch: pytest.Mon
     path.write_text(
         report.model_copy(update={"artifacts": (built,)}).model_dump_json(by_alias=True)
     )
+    monkeypatch.setenv("HERMES_RELATORIO_SHA256", report_sha256(path))
     assert main(["promote", "--repo", str(repo.root), "--report", str(path)]) == 0
     assert [c["base"] for c in repo.gh.created] == ["main"]  # type: ignore[attr-defined]
     assert record_path(1) in repo.gh.written  # type: ignore[attr-defined]
@@ -328,10 +335,7 @@ def test_off_the_line_cannot_turn_itself_on(repo: Repo, monkeypatch: pytest.Monk
     path = repo.root.parent / "hermes-report.json"
     assert main(["promote", "--repo", str(repo.root), "--report", str(path)]) == 0
     assert repo.gh.created == []  # type: ignore[attr-defined]
-    saved = HermesReport.model_validate_json(path.read_text())
-    assert saved.delivery == (
-        "evento não confiável: nenhuma promoção (só push no branch padrão promove)",
-    )
+    assert HermesReport.model_validate_json(path.read_text()).delivery == ()
 
 
 def test_off_pr_to_release_is_evaluated_as_before(
@@ -339,7 +343,7 @@ def test_off_pr_to_release_is_evaluated_as_before(
 ) -> None:
     repo.on("main", "chore: desliga", {"hermes.yml": OFF})
     object.__setattr__(repo.gh, "main_yml", OFF)
-    monkeypatch.setenv("NEEDS_JSON", json.dumps({"plan": {"result": "success"}}))
+    monkeypatch.setenv("NEEDS_JSON", NEEDS)
     head = _line_pr_head(repo, {LOGIN: "login v2\n", "apps/backend/web/Web.cs": "x\n"})
     _pull(repo, monkeypatch, head, repo.born, title="feat(api): qualquer", body="")
     code, report = _ci(repo)
@@ -370,3 +374,56 @@ def test_org_default_is_overridden_by_the_repo(repo: Repo) -> None:
     assert not line_checks_enabled(no, (org, "org"))
     assert line_checks_enabled(HERMES_YML, (None, "org"))
     assert not line_checks_enabled("quebrado: [", (org, "org"))
+
+
+def test_line_digest_comes_from_records_of_the_base_or_of_the_head(repo: Repo) -> None:
+    """O registro do próprio PR só conta com as linhas ligadas; nome inválido é ignorado."""
+    base = repo.main
+    _urgent(repo)
+    head = repo.git.resolve("HEAD")
+    tree = Worktree(repo.root)
+    assert line_digests(repo.git, head, None) == {D2: BRANCH}
+    assert line_digests(repo.git, base, None) == {}
+    assert line_digests(repo.git, base, tree) == {D2: BRANCH}
+    git(repo.root, "checkout", "-q", "main")
+    _urgent(repo, "main")
+    assert line_digests(repo.git, repo.git.resolve("HEAD"), None) == {}
+
+
+def test_promote_refuses_a_report_from_another_run(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _push(repo, monkeypatch)
+    _ci(repo)
+    path = repo.root.parent / "hermes-report.json"
+    for command in ("promote", "assinar"):
+        args = [command, "--repo", str(repo.root), "--report", str(path)]
+        monkeypatch.setenv("HERMES_RELATORIO_SHA256", "0" * 64)
+        assert main(args) == 3
+        monkeypatch.setenv("HERMES_RELATORIO_SHA256", report_sha256(path))
+        monkeypatch.setenv("GITHUB_RUN_ID", "8")
+        assert main(args) == 3
+        monkeypatch.setenv("GITHUB_RUN_ID", "7")
+    assert "outra origem (execução)" in capsys.readouterr().err
+    assert repo.gh.created == []  # type: ignore[attr-defined]
+
+
+def test_ci_publishes_the_outputs_and_pr_never_signs(
+    repo: Repo,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    out = tmp_path / "out.txt"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    _push(repo, monkeypatch)
+    _ci(repo)
+    path = repo.root.parent / "hermes-report.json"
+    assert out.read_text() == f"relatorio-sha256={report_sha256(path)}\nentregar=true\n"
+    out.unlink()
+    _pull(repo, monkeypatch, _line_pr_head(repo, {LOGIN: "login v2\n"}), repo.born)
+    _ci(repo)
+    assert "entregar=false" in out.read_text()
+    monkeypatch.setenv("HERMES_RELATORIO_SHA256", report_sha256(path))
+    assert main(["assinar", "--repo", str(repo.root), "--report", str(path)]) == 3
+    assert "só push" in capsys.readouterr().err

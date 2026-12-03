@@ -19,10 +19,8 @@ from hermes.domain.ci_event import EventFacts, facts_from_event, head_branch
 from hermes.domain.dev_mode import DevModeSources, effective_dev_mode
 from hermes.domain.findings import Finding
 from hermes.domain.org_setup import ungoverned_finding
+from hermes.entrypoints.tokens import NO_ORG_ENV, ORG_FILE, read_token_env
 from hermes.services.approvals import with_org_approvers
-
-NO_ORG_ENV = "HERMES_SEM_ORG"
-"""Variable do Actions: ``true`` desiste da org de propósito (só vale se ela não for legível)."""
 
 __all__ = [
     "NO_ORG_ENV",
@@ -97,7 +95,10 @@ def org_text(args: argparse.Namespace, slug: str) -> tuple[str | None, str]:
         return _without_org("hermes-org.yml", "sem token para ler a org", actions)
     owner = slug.split("/", 1)[0]
     source = f"{owner}/.github:hermes-org.yml"
-    found = client_from_env({"GITHUB_TOKEN": token}).read_file(f"{owner}/.github", "hermes-org.yml")
+    reading = read_token_env()
+    found = client_from_env(reading).read_file(f"{owner}/.github", ORG_FILE) if reading else None
+    default = client_from_env({"GITHUB_TOKEN": token})
+    found = found or default.read_file(f"{owner}/.github", ORG_FILE)
     if found is None:
         return _without_org(source, "arquivo não encontrado ou sem acesso (404)", actions)
     return found[0], source

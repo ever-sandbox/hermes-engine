@@ -13,10 +13,11 @@ from hermes.adapters.git import GitError, GitRepo
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.repo_config import HermesRepoConfig
-from hermes.domain.callers import missing_teams_secrets
+from hermes.domain.callers import comment_permission, missing_teams_secrets, passes_secret
 from hermes.domain.config_check import base_file, targets_without_base
 from hermes.domain.findings import Severity
 from hermes.domain.targets import discover_targets
+from hermes.services.app_setup import DELIVERY
 from hermes.services.scaffold import CALLER_FILE, CALLER_FILES, PROMOTE_CALLER_FILE
 from hermes.services.snapshot import CONFIG_FILE
 from hermes.services.validation import validate_worktree
@@ -50,6 +51,14 @@ def _contracts(tree: Worktree, org_text: str | None, today: date) -> Check:
     return Check("contratos", True, f"hermes.yml e waivers válidos ({len(findings)} aviso(s))")
 
 
+def _caller_permissions(caller: str) -> str | None:
+    if not re.search(r"^\s*id-token:\s*write", caller, re.MULTILINE):
+        return "caller sem 'id-token: write': o gate signature não consegue assinar imagens"
+    if not comment_permission(caller):
+        return "caller sem 'pull-requests: write': o GitHub recusa iniciar o workflow do engine"
+    return None
+
+
 def _caller(tree: Worktree) -> Check:
     caller = tree.read(CALLER_FILE)
     if caller is None:
@@ -64,9 +73,9 @@ def _caller(tree: Worktree) -> Check:
     if used.group(1) != config.engine.ref:
         detail = f"caller usa {used.group(1)} e hermes.yml diz {config.engine.ref}; alinhe"
         return Check("caller", False, detail)
-    if not re.search(r"^\s*id-token:\s*write", caller, re.MULTILINE):
-        detail = "caller sem 'id-token: write': o gate signature não consegue assinar imagens"
-        return Check("caller", False, detail + "; adicione em permissions do caller")
+    missing = _caller_permissions(caller)
+    if missing:
+        return Check("caller", False, missing + "; adicione em permissions do caller")
     return Check("caller", True, f"usa o engine {config.engine.ref}")
 
 
@@ -93,6 +102,19 @@ def _teams(tree: Worktree) -> Check:
         detail = "callers que não repassam os secrets do Teams: " + "; ".join(missing)
         return Check("teams", False, detail + "; sem eles não há avisos", blocking=False)
     return Check("teams", True, "callers repassam os secrets do Teams (opcionais)")
+
+
+def _app(tree: Worktree) -> Check:
+    """Callers que não repassam a chave da App Hermes Entrega. Não bloqueia: há o PAT."""
+    missing = [
+        path
+        for path in CALLER_FILES
+        if (text := tree.read(path)) is not None and not passes_secret(text, DELIVERY.secret)
+    ]
+    if missing:
+        detail = f"não repassam {DELIVERY.secret}: {', '.join(missing)} (só o PAT funciona)"
+        return Check("app", False, detail, blocking=False)
+    return Check("app", True, "callers repassam a chave da App Hermes Entrega")
 
 
 def _targets(tree: Worktree) -> Check:
@@ -145,6 +167,7 @@ def run_doctor(tree: Worktree, repo: GitRepo, org_text: str | None, today: date)
         lambda: _caller(tree),
         lambda: _promote_caller(tree),
         lambda: _teams(tree),
+        lambda: _app(tree),
         lambda: _targets(tree),
         lambda: _layout(tree),
         lambda: _bases(tree),

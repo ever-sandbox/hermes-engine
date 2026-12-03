@@ -9,6 +9,7 @@ import pytest
 from hermes.adapters.containers import RunResult
 from hermes.contracts.report import HermesReport
 from hermes.domain.targets import Target
+from hermes.entrypoints import platform_commands
 from hermes.entrypoints.cli import main
 from hermes.services import ci_run
 from hermes.services.execute import ExecOptions, ExecOutcome, _images
@@ -91,3 +92,21 @@ def test_publish_only_skips_the_other_targets(tmp_path: Path) -> None:
     artifacts, _, _ = asyncio.run(_images(runner, tmp_path, targets, opts))  # type: ignore[arg-type]
     assert [a.target for a in artifacts] == ["api"]
     assert runner.published == [targets[0].dockerfile]
+
+
+def test_record_of_the_pr_itself_only_counts_with_lines_on(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for enabled in (True, False):
+        seen: list[Any] = []
+
+        def digests(_repo: Any, _base: Any, head: Any, seen: list[Any] = seen) -> dict[str, str]:
+            seen.append(head)
+            return {}
+
+        monkeypatch.setattr(ci_run, "line_digests", digests)
+        monkeypatch.setattr(ci_run, "promoted_refs", lambda *_: [("api", "x@sha256:1")])
+        monkeypatch.setattr(platform_commands, "line_checks_enabled", lambda *_, on=enabled: on)
+        _push(repo, monkeypatch)
+        _options(repo, monkeypatch)
+        assert (seen[0] is not None) is enabled

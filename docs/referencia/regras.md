@@ -57,7 +57,8 @@
 | SCA001 | block/warn | sim | Trivy: licença proibida/restrita em dependência |
 | SBM001 | block/warn | sim | Syft não gerou o SBOM |
 | SIG001 | block/warn | não | cosign não assinou a imagem publicada (sem `id-token: write` ou sem identidade de assinatura conhecida, por exemplo); bloqueante: a imagem não é promovida |
-| SIG002 | block/warn | não | PR de overlay com digest sem assinatura do workflow do engine para este repo |
+| SIG002 | block/warn | não | PR de overlay com digest sem assinatura do workflow do engine, numa tag de versão, em push da branch padrão deste repo (ou da linha registrada para o digest, ADR 0027) |
+| APR001 | warn | — | aprovação pendente com aprovador por time, e o CI sem token que leia membros de time: configure a App Hermes Leitura ou liste os usuários (ADR 0027) |
 
 ## Como um waiver dispensa um achado
 

@@ -1,17 +1,24 @@
 # Workflow reutilizável do Hermes. Os repos chamam via caller fino (gerado por hermes init).
 # Regra da casa: cada `run:` é UMA chamada ao CLI; toda lógica mora no engine.
+# O código do engine vem do commit DESTE workflow (job.workflow_*), nunca do engine-ref.
 name: hermes-ci
 
 on:
   workflow_call:
     inputs:
       engine-ref:
-        description: Versão fixa do engine (hermes/vX.Y.Z), igual ao engine.ref do hermes.yml.
+        description: Versão do engine (hermes/vX.Y.Z), igual à tag do uses e ao engine.ref do hermes.yml.
         type: string
         required: true
     secrets:
+      HERMES_ENTREGA_CHAVE:
+        description: Chave da App Hermes Entrega (só no environment hermes-entrega). Repasse pelo nome.
+        required: false
       hermes-token:
-        description: Token de automação (abre PRs de promoção que disparam o CI).
+        description: PAT de reserva, usado só sem token de App (a org pode proibir com permitir_pat).
+        required: false
+      HERMES_LEITURA_CHAVE:
+        description: Chave da App Hermes Leitura (só leitura de times e do .github). Opcional.
         required: false
       teams-webhook:
         description: URL do webhook do Teams (secret HERMES_TEAMS_WEBHOOK). Vazio = sem avisos.
@@ -24,6 +31,7 @@ permissions:
   contents: read
 
 jobs:
+  # Único job que roda código do PR: sem environment, sem id-token e sem token de automação.
   plan:
     name: plano e gates
     runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
@@ -32,29 +40,176 @@ jobs:
       contents: read
       packages: write
       pull-requests: read
-      id-token: write
+    outputs:
+      relatorio-sha256: ${{ steps.ci.outputs.relatorio-sha256 }}
+      entregar: ${{ steps.ci.outputs.entregar }}
+    env:
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes ci --execute --registry "${{ vars.HERMES_REGISTRY }}" --engine-ref "${{ inputs.engine-ref }}"
+      # Opcional: o GITHUB_TOKEN não lê membros de time (aprovadores por time).
+      - id: leitura
+        if: env.HERMES_TEM_LEITURA == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.HERMES_LEITURA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_LEITURA_CHAVE }}
+          owner: ${{ github.repository_owner }}
+          repositories: .github
+          permission-contents: read
+          permission-members: read
+      - id: ci
+        run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes ci --execute --registry "$HERMES_REGISTRY" --engine-ref "$HERMES_ENGINE_REF"
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          HERMES_ENGINE_REPO: ${{ vars.HERMES_ENGINE_REPO }}
+          HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
+          HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
+          HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
+          HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
           HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
-      # Relatório como comentário do PR (atualizado a cada execução). Passo separado: o token
-      # de escrita nunca fica no mesmo passo que roda o código do PR. Nunca reprova o check.
-      - if: always() && (github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
-        run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes comment --report hermes-report.json
-        env:
-          HERMES_TOKEN: ${{ secrets.hermes-token }}
-      # Só faz algo em push confiável no branch padrão; nos demais eventos é no-op.
-      - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes promote --report hermes-report.json
-        env:
-          HERMES_TOKEN: ${{ secrets.hermes-token }}
+          HERMES_REGISTRY: ${{ vars.HERMES_REGISTRY }}
+          HERMES_TOKEN_LEITURA: ${{ steps.leitura.outputs.token }}
           GITHUB_TOKEN: ${{ github.token }}
+      # hermes-report é o que o portal lê; hermes-report-plano é o que o job seguinte confere.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: hermes-report
+          path: hermes-report.json
+          overwrite: true
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: hermes-report-plano
+          path: hermes-report.json
+          overwrite: true
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: hermes-sbom
+          path: hermes-sbom.cdx.json
+          overwrite: true
+          if-no-files-found: ignore
+
+  # Relatório como comentário do PR (atualizado a cada execução). Job separado: o token que
+  # escreve no PR nunca fica no job que roda o código dele. Nunca reprova o check.
+  comentario:
+    name: comentário no PR
+    needs: [plan]
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: hermes-report-plano
+      - run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes comment --report hermes-report.json
+        env:
+          HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
+          HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
+          HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
+          HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+  # Único job com id-token: assina os digests que o plano publicou (nada é construído aqui).
+  assinar:
+    name: assinatura
+    needs: [plan]
+    if: needs.plan.outputs.entregar == 'true' && github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/heads/release/'))
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    outputs:
+      relatorio-sha256: ${{ steps.assinar.outputs.relatorio-sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: hermes-report-plano
+      - id: assinar
+        run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes assinar --report hermes-report.json
+        env:
+          HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
+          HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
+          HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
+          HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
           HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
+          HERMES_RELATORIO_SHA256: ${{ needs.plan.outputs.relatorio-sha256 }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: hermes-report
+          path: hermes-report.json
+          overwrite: true
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: hermes-report-assinado
+          path: hermes-report.json
+          overwrite: true
+          if-no-files-found: error
+
+  # Promoção: só em push da branch padrão ou de linha. Único job que alcança a chave da entrega.
+  entrega:
+    name: entrega
+    needs: [plan, assinar]
+    if: needs.plan.outputs.entregar == 'true' && github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/heads/release/'))
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    # Sem a variable (criada pelo setup org com tudo pronto) não há environment: o GitHub criaria
+    # um sem proteção.
+    environment: ${{ vars.HERMES_ENTREGA_AMBIENTE == 'hermes-entrega' && 'hermes-entrega' || '' }}
+    permissions:
+      contents: read
+      packages: write   # smoke de imagem privada e etiquetas (rc.<N>, vX.Y.Z)
+    env:
+      HERMES_TEM_APP: ${{ vars.HERMES_ENTREGA_CLIENT_ID != '' && secrets.HERMES_ENTREGA_CHAVE != '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: hermes-report-assinado
+      # Token curto, só deste repositório, revogado no fim do job. Se falhar, vale a reserva.
+      - id: app
+        if: env.HERMES_TEM_APP == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.HERMES_ENTREGA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_ENTREGA_CHAVE }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-members: read
+      - run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes promote --report hermes-report.json
+        env:
+          HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
+          HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
+          HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
+          HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
+          HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
+          HERMES_RELATORIO_SHA256: ${{ needs.assinar.outputs.relatorio-sha256 }}
+          HERMES_TOKEN: ${{ steps.app.outputs.token || secrets.hermes-token }}
+          HERMES_APP_RESULTADO: ${{ steps.app.outcome }}
+          GITHUB_TOKEN: ${{ github.token }}
           # Avisos no Teams (ADR 0024). Nunca no passo "hermes ci", que roda código do PR.
           HERMES_TEAMS_WEBHOOK: ${{ secrets.teams-webhook }}
           HERMES_TEAMS_CANAIS: ${{ secrets.teams-canais }}
@@ -63,20 +218,15 @@ jobs:
         with:
           name: hermes-report
           path: hermes-report.json
+          overwrite: true
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        with:
-          name: hermes-sbom
-          path: hermes-sbom.cdx.json
-          if-no-files-found: ignore
 
-  # Publica o status "Hermes CI" (contexto exigido pelo ruleset). Roda sempre:
-  # job pulado conta como aprovado no GitHub, então o veredito é explícito.
+  # Publica o status "Hermes CI" (contexto exigido pelo ruleset). Roda sempre: job pulado conta
+  # como aprovado no GitHub, então o veredito é explícito (entrega só pode pular fora do push).
   hermes-ci:
     name: Hermes CI
     if: always()
-    needs: [plan]
+    needs: [plan, assinar, entrega]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -85,16 +235,20 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       # Na main vermelha, o relatório diz quais targets falharam (canal de cada um, ADR 0025).
-      - if: needs.plan.result != 'success' && github.event_name == 'push'
+      - if: github.event_name == 'push' && (needs.plan.result != 'success' || needs.assinar.result == 'failure')
         continue-on-error: true
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: hermes-report
-      - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes status
+      - run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes status
         env:
+          HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
+          HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
+          HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
+          HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
+          HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
           NEEDS_JSON: ${{ toJSON(needs) }}
           GITHUB_TOKEN: ${{ github.token }}
-          HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
           # Aviso "falha" só em push na main (ADR 0024).
           HERMES_TEAMS_WEBHOOK: ${{ secrets.teams-webhook }}
           HERMES_TEAMS_CANAIS: ${{ secrets.teams-canais }}

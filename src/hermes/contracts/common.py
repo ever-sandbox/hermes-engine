@@ -4,6 +4,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from hermes.domain.engine_ref import ENGINE_REF_PATTERN
+
 __all__ = [
     "Approver",
     "EngineRef",
@@ -35,7 +37,7 @@ Approver = Annotated[
 
 EngineRef = Annotated[
     str,
-    StringConstraints(pattern=r"^hermes/v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$"),
+    StringConstraints(pattern=ENGINE_REF_PATTERN),
     Field(description="Versão fixa do engine (hermes/vX.Y.Z). Refs móveis não são aceitas."),
 ]
 

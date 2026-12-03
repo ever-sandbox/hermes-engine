@@ -3,7 +3,7 @@
 import re
 from collections.abc import Collection
 
-__all__ = ["TEAMS_SECRETS", "missing_teams_secrets"]
+__all__ = ["TEAMS_SECRETS", "comment_permission", "missing_teams_secrets", "passes_secret"]
 
 TEAMS_SECRETS = {
     "HERMES_TEAMS_WEBHOOK": "teams-webhook",
@@ -12,6 +12,18 @@ TEAMS_SECRETS = {
 """Secret do GitHub -> secret do workflow reutilizável."""
 
 _ENGINE_CALL = re.compile(r"^\s*uses:\s*\S+/\.github/workflows/\S+@\S+", re.MULTILINE)
+
+
+def passes_secret(caller: str, name: str) -> bool:
+    """O caller repassa o secret com o mesmo nome? (O GitHub exige o repasse explícito; o valor
+    do environment vence.)"""
+    pattern = rf"^\s*{name}:\s*\$\{{\{{\s*secrets\.{name}\s*\}}\}}"
+    return re.search(pattern, caller, re.MULTILINE) is not None
+
+
+def comment_permission(caller: str) -> bool:
+    """``pull-requests: write``: sem ela o GitHub recusa iniciar o workflow reutilizável."""
+    return re.search(r"^\s*pull-requests:\s*write\b", caller, re.MULTILINE) is not None
 
 
 def missing_teams_secrets(caller: str, wanted: Collection[str] = tuple(TEAMS_SECRETS)) -> list[str]:

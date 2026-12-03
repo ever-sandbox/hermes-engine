@@ -60,8 +60,6 @@ class ExecOptions:
     username: str = "hermes"
     token: str | None = None
     signer: SignerIdentity | None = None
-    oidc: tuple[str, str] | None = None
-    """(URL, token) do OIDC do Actions para assinar; só existe com ``id-token: write``."""
     verify: tuple[tuple[str, str], ...] = ()
     """(alvo, imagem@digest) dos overlays alterados, cuja assinatura é verificada."""
     overlays: tuple[str, ...] = ()
@@ -75,14 +73,18 @@ class ExecOptions:
     """Alvos que podem ser publicados (``None`` = todos); numa linha, só o dela (ADR 0026)."""
     scan_paths: tuple[str, ...] = ()
     """Pastas de build versionadas, que o scan de segredos também lê."""
+    line_digests: Mapping[str, str] = field(default_factory=dict)
+    """Digest -> linha que o construiu, pelos registros de hotfix."""
 
-    def signature_job(
-        self, enforcement: Enforcement, artifacts: Sequence[Artifact]
-    ) -> SignatureJob:
-        """Trabalho do gate ``signature`` para esta execução."""
+    def signature_job(self, enforcement: Enforcement) -> SignatureJob:
+        """Verificação das assinaturas. Assinar é do ``hermes assinar``, em outro job (ADR 0027)."""
         auth = (self.username, self.token) if self.token else None
         return SignatureJob(
-            self.signer, CosignAccess(auth, self.oidc), enforcement, tuple(artifacts), self.verify
+            self.signer,
+            CosignAccess(auth),
+            enforcement,
+            verify=self.verify,
+            lines=self.line_digests,
         )
 
 
@@ -270,9 +272,8 @@ async def _run(
             else await _images_or_build(runner, root, waves, enforcement, opts)
         )
         judged += built
-        job = opts.signature_job(enforcement.get(Gate.SIGNATURE, Enforcement.OFF), artifacts)
-        artifacts, signed = await run_signature(runner, job)
-        judged += signed
+        job = opts.signature_job(enforcement.get(Gate.SIGNATURE, Enforcement.OFF))
+        judged += (await run_signature(runner, job))[1]
     findings = (*config, *(f for _, f in judged if f is not None))
     return ExecOutcome(tuple(g for g, _ in judged), findings, tuple(artifacts), reused)
 

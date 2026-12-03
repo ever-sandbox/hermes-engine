@@ -1,4 +1,5 @@
 import asyncio
+import itertools
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -38,6 +39,16 @@ def test_identity_only_accepts_engine_workflow_on_release_tag() -> None:
     other = "https://github.com/acme/loja/.github/workflows/ci.yml@refs/tags/hermes/v1.2.0"
     assert not pattern.match(branch)
     assert not pattern.match(other)
+    tag = "https://github.com/acme/hermes-engine/.github/workflows/ci.yml@refs/tags/"
+    assert pattern.match(tag + "hermes/v1.2.0-rc.1")
+    for bad in (
+        "hermes/v1.2.0x",
+        "hermes/vmain",
+        "hermes/v1.2.0/x",
+        "hermes/v1.2",
+        "hermes/v1.2.0-",
+    ):
+        assert not pattern.match(tag + bad), bad
 
 
 def test_cosign_args() -> None:
@@ -48,6 +59,34 @@ def test_cosign_args() -> None:
     assert verify[-1] == ref
     assert OIDC_ISSUER in verify
     assert "acme/loja" in verify
+    flags = dict(itertools.pairwise(verify))
+    assert flags["--certificate-github-workflow-ref"] == "refs/heads/main"
+    assert flags["--certificate-github-workflow-trigger"] == "push"
+    other = verify_args(ref, SignerIdentity("acme/hermes-engine", "acme/loja", "trunk"))
+    assert "refs/heads/trunk" in other
+
+
+def test_line_signature_is_only_tried_for_the_digest_of_the_record() -> None:
+    ref = f"{ART.image}@{DIGEST}"
+    tried: list[str] = []
+
+    class Runner(FakeRunner):
+        async def cosign(self, args: Sequence[str], ref: str, access: CosignAccess) -> RunResult:
+            flags = dict(itertools.pairwise(args))
+            tried.append(flags["--certificate-github-workflow-ref"])
+            return RunResult(tried[-1].endswith("release/api/1.2"), 0, "", 0.1)
+
+    for lines, expected in (
+        ({DIGEST: "release/api/1.2"}, CheckStatus.PASSED),
+        ({"sha256:" + "b" * 64: "release/api/1.2"}, CheckStatus.FAILED),
+        ({}, CheckStatus.FAILED),
+    ):
+        job = SignatureJob(
+            IDENTITY, CosignAccess(), Enforcement.BLOCK, verify=(("a", ref),), lines=lines
+        )
+        _, judged = _run(Runner(), job)
+        assert judged[0][0].status is expected
+    assert tried == ["refs/heads/main", "refs/heads/release/api/1.2"] + ["refs/heads/main"] * 2
 
 
 def test_promoted_refs_reads_changed_overlays_only() -> None:

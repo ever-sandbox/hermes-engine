@@ -80,10 +80,10 @@ def test_fork_branch_never_looks_like_a_hermes_branch() -> None:
         return facts_from_event("pull_request", {"pull_request": pr}, "a").pr_branch
 
     own = {"full_name": "acme/loja"}
-    fork = {"full_name": "intruso/loja", "owner": {"login": "intruso"}}
+    fork = {"full_name": "fulano/loja", "owner": {"login": "fulano"}}
     name = "hermes/rollback-prod-abc1234"
     assert branch(name, own) == name
-    assert branch(name, fork) == f"intruso:{name}"
+    assert branch(name, fork) == f"fulano:{name}"
     assert branch(name, None) == f"fork:{name}"  # fork apagado
     # A declaração de hotfix tem regras próprias (HOT001 a HOT005) e continua valendo em fork.
     assert branch("hotfix/login", fork) == "hotfix/login"

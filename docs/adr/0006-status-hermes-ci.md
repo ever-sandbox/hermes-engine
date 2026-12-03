@@ -12,3 +12,14 @@ todos os jobs exigidos terminaram com `success`. No próprio engine, o job agreg
 **Consequências.** O nome é o mesmo em todo repo. Se o status nunca é publicado, o merge fica
 bloqueado (falha fechada). Os checks por alvo continuam como commit statuses até a GitHub App
 chegar.
+
+**Atualização: só a avaliação contra a branch padrão publica.** O status é por commit, e um mesmo
+commit pode ser head de PRs para bases diferentes. `Hermes CI` só é publicado quando o evento é
+avaliado contra a branch padrão (base do PR, base da fila de merge, push) ou contra uma linha de
+manutenção ligada (ADR 0026). PR para outra branch (empilhado, por exemplo) roda os gates e mostra
+o resultado no job e no comentário, mas não publica o status; ao trocar a base para a padrão, o
+evento `edited` reavalia. Com as linhas desligadas, `release/**` é outra branch qualquer.
+
+O caller também escuta `unlabeled` e as revisões `edited` e `dismissed`: aprovação retirada
+reavalia o PR. Repositórios já adotados precisam copiar o bloco `on:` do caller novo
+(`hermes init` não sobrescreve); sem isso, tudo funciona como antes.

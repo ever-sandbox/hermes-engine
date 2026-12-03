@@ -243,13 +243,19 @@ def _contexts(
 ) -> list[str]:
     """``Hermes CI`` e, em evento de linha com as linhas ligadas na main, ``Hermes Linha``.
 
+    O status é por commit, e o mesmo commit pode ser head de PRs para bases diferentes. Só o
+    avaliado contra a branch padrão (ou uma linha ligada) publica: quem governa a avaliação é a
+    base, e a de outra branch não vale para a main.
+
     O segundo é exigido pelo ruleset das linhas: um engine que não as conhece nunca o publica,
     e o merge fica bloqueado (falha fechada, como no ADR 0006)."""
-    if facts.line_branch is None:
+    if facts.targets_default:
         return [REQUIRED_CHECK]
+    if facts.line_branch is None:
+        return []
     main = gh.read_file(slug, "hermes.yml")
     on = line_checks_enabled(main[0] if main else None, org_text(args, slug))
-    return [REQUIRED_CHECK, LINE_CHECK] if on else [REQUIRED_CHECK]
+    return [REQUIRED_CHECK, LINE_CHECK] if on else []
 
 
 def _status(args: argparse.Namespace) -> int:
@@ -263,9 +269,13 @@ def _status(args: argparse.Namespace) -> int:
     }
     slug = os.environ["GITHUB_REPOSITORY"]
     gh = client_from_env()
-    for context in _contexts(args, gh, slug, facts):
+    contexts = _contexts(args, gh, slug, facts)
+    for context in contexts:
         gh.call("POST", f"/repos/{slug}/statuses/{facts.head_sha}", {**body, "context": context})
-    sys.stdout.write(f"{REQUIRED_CHECK}: {state} em {facts.head_sha[:7]}\n")
+    base = facts.target_branch or "desconhecida"
+    note = f" (não publicado: {base} não é a branch padrão nem uma linha ligada)"
+    published = "" if contexts else note
+    sys.stdout.write(f"{REQUIRED_CHECK}: {state} em {facts.head_sha[:7]}{published}\n")
     if failures and facts.trusted:
         notify_failure(args, slug, facts.head_sha, "; ".join(failures))
     return ExitCode.CHECK_FAILED if failures else ExitCode.PASS

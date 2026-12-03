@@ -42,6 +42,21 @@ class EventFacts:
     line_branch: str | None = None
     """Branch ``release/...`` do push ou base do PR (ADR 0026). Não é confiança: ``trusted``
     continua falso, e só a verificação da linha autoriza publicar."""
+    target_branch: str | None = None
+    """Branch contra a qual o evento é avaliado: base do PR ou da fila, branch do push."""
+
+    @property
+    def targets_default(self) -> bool:
+        """Avaliado contra a branch padrão: só assim (ou numa linha ligada) o ``Hermes CI`` vale."""
+        return self.target_branch == self.default_branch
+
+
+def _branch(ref: object) -> str | None:
+    """Nome da branch de uma ref; tag (ou nada) não é branch."""
+    text = str(ref or "")
+    if not text or (text.startswith("refs/") and not text.startswith("refs/heads/")):
+        return None
+    return text.removeprefix("refs/heads/")
 
 
 def _line(ref: object, default: str) -> str | None:
@@ -81,6 +96,7 @@ def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: st
             pr_body=pr.get("body"),
             default_branch=default,
             line_branch=_line(pr["base"].get("ref"), default),
+            target_branch=_branch(pr["base"].get("ref")),
         )
     if event_name == "merge_group":
         group = payload["merge_group"]
@@ -92,6 +108,7 @@ def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: st
             number,
             default_branch=default,
             line_branch=_line(group.get("base_ref"), default),
+            target_branch=_branch(group.get("base_ref")),
         )
     if event_name == "push":
         before = payload.get("before")
@@ -107,9 +124,11 @@ def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: st
             trusted=trusted,
             default_branch=default,
             line_branch=line,
+            target_branch=_branch(ref),
         )
     mapped = "dispatch" if event_name == "workflow_dispatch" else event_name
-    return EventFacts(mapped, github_sha, None)
+    branch = _branch(payload.get("ref")) if payload.get("ref") else None
+    return EventFacts(mapped, github_sha, None, default_branch=default, target_branch=branch)
 
 
 def needs_verdict(needs: Mapping[str, Any]) -> list[str]:

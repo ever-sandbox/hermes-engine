@@ -346,7 +346,8 @@ def test_off_pr_to_release_is_evaluated_as_before(
     assert (code, _ids(report, "LIN"), _ids(report, "HOT")) == (0, [], [])
     assert {v.target for v in report.versions} == {"api", "web"}
     assert main(["status"]) == 0
-    assert repo.gh.statuses == [("Hermes CI", "success")]  # type: ignore[attr-defined]
+    # Base que não é a branch padrão nem linha ligada: avalia, mas não publica (ADR 0006).
+    assert repo.gh.statuses == []  # type: ignore[attr-defined]
 
 
 def test_off_line_record_is_refused_on_main(repo: Repo, monkeypatch: pytest.MonkeyPatch) -> None:

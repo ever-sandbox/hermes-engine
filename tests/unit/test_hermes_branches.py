@@ -34,7 +34,7 @@ def test_the_family_is_the_prefix_plus_the_commit() -> None:
     assert in_family("hermes/hotfix-12-abcdef0", "hermes/hotfix-12-abcdef0")
 
 
-@pytest.mark.parametrize("repo", ["intruso/servico", None])
+@pytest.mark.parametrize("repo", ["fulano/servico", None])
 def test_fork_prs_are_never_replaced_or_redone(repo: str | None) -> None:
     hub = FakeHub()
     hub.add_pull("hermes/promover-dev-aaaaaaa", repo=repo)

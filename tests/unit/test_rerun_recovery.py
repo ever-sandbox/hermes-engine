@@ -76,14 +76,14 @@ def test_branch_with_an_extra_file_is_redone() -> None:
     prs = PullRequests(hub, REPO)
     spec = PrSpec(BRANCH, SHA, "main", {"a": "1"}, "t", "b", "m")
     ensure_pr(prs, spec)
-    hub.branches[BRANCH]["intruso"] = "x"
+    hub.branches[BRANCH]["fulano"] = "x"
     ensure_pr(prs, spec)
     assert hub.branches[BRANCH] == {"a": "1"}
 
 
 def test_fork_pr_with_the_same_branch_name_is_not_reused(tmp_path: Path) -> None:
     hub = FakeHub()
-    hub.add_pull(BRANCH, repo="intruso/servico", merged_at="2026-12-01T00:00:00Z")
+    hub.add_pull(BRANCH, repo="fulano/servico", merged_at="2026-12-01T00:00:00Z")
     _promote(hub, tmp_path)
     assert len(hub.pulls) == 2
 

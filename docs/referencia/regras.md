@@ -21,7 +21,7 @@
 | REL001 | block | não | o PR altera ou remove arquivo já liberado em `infra/releases/` |
 | REL002 | block | não | digest novo em overlay de produção fora de uma candidata aceita (ou do registro de um PR urgente de hotfix válido, ADR 0020) |
 | PRD001 | block | não | PR de promoção para produção sem APPROVED de aprovador permitido (o autor não conta). `aprovadores: []` herda `aprovadores_padrao` da org |
-| ENV001 | block | não | o PR altera overlay (`infra/kubernetes/kustomize/<alvo>/overlays/<env>/`), candidata ou aceite de um ambiente em `ciclo.entrega.pausar` da branch base. Descongele num PR próprio antes. O PR de rollback do Hermes (título `hermes: rollback`, branch `hermes/rollback-`) passa |
+| ENV001 | block | não | o PR altera overlay (`infra/kubernetes/kustomize/<alvo>/overlays/<env>/`), candidata ou aceite de um ambiente em `ciclo.entrega.pausar` da branch base. Descongele num PR próprio antes. O PR de rollback do Hermes (título `hermes: rollback`, branch `hermes/rollback-`) passa se só devolve overlays a digests que o ambiente já usou |
 | HOT001 | block | não | PR de branch `hotfix/` com o hotfix desligado na base (falta `ciclo.hotfix` ou `hotfix_pr` em `ciclo.canais`, ou `hermes.yml` da base inválido) |
 | HOT002 | block | não | autor do PR `hotfix/` fora de `ciclo.hotfix.declarantes` (login ou time `<org>*<time>`) |
 | HOT003 | block | não | com `exigir_incidente`, título do PR `hotfix/` sem a chave do incidente (`[INC-123]`) |

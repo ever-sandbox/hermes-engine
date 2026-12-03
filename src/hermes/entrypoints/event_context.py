@@ -15,7 +15,7 @@ from hermes.adapters.yaml_loader import ContractError, load_contract, parse_cont
 from hermes.contracts.org_config import HermesOrgConfig, Identity
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.branding import Brand
-from hermes.domain.ci_event import EventFacts, facts_from_event
+from hermes.domain.ci_event import EventFacts, facts_from_event, head_branch
 from hermes.domain.dev_mode import DevModeSources, effective_dev_mode
 from hermes.domain.findings import Finding
 from hermes.domain.org_setup import ungoverned_finding
@@ -57,7 +57,7 @@ def _with_queued_pr(facts: EventFacts) -> EventFacts:
     return replace(
         facts,
         pr_title=pr.get("title"),
-        pr_branch=pr.get("head", {}).get("ref"),
+        pr_branch=head_branch(pr),
         pr_author=(pr.get("user") or {}).get("login"),
         pr_body=pr.get("body"),
     )

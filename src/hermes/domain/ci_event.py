@@ -11,7 +11,7 @@ from typing import Any
 
 from hermes.domain.maintenance import is_line_ref
 
-__all__ = ["EventFacts", "facts_from_event", "needs_verdict", "queue_pr_number"]
+__all__ = ["EventFacts", "facts_from_event", "head_branch", "needs_verdict", "queue_pr_number"]
 
 _ZERO_SHA = "0" * 40
 _QUEUE_REF = re.compile(r"/pr-(\d+)-[0-9a-f]{40}$")
@@ -49,6 +49,22 @@ def _line(ref: object, default: str) -> str | None:
     return branch if is_line_ref(branch) and branch != default else None
 
 
+def head_branch(pr: Mapping[str, Any]) -> str | None:
+    """Branch do PR. Em fork, ``hermes/...`` vem como ``<dono>:hermes/...``: o nome é escolha de
+    quem abriu, e branch do Hermes só existe no próprio repositório. Branches comuns (inclusive
+    ``hotfix/``, que tem regras próprias) seguem com o nome puro."""
+    head = pr.get("head") or {}
+    ref = head.get("ref")
+    if not str(ref or "").startswith("hermes/") or "repo" not in head:
+        return ref
+    own = ((pr.get("base") or {}).get("repo") or {}).get("full_name")
+    repo = head.get("repo") or {}
+    if repo.get("full_name") == own:
+        return ref
+    owner = (repo.get("owner") or {}).get("login") or "fork"
+    return f"{owner}:{ref}"
+
+
 def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: str) -> EventFacts:
     """Extrai head/base do payload. Sem base (agendado, dispatch, 1º push) = execução completa."""
     default = str(payload.get("repository", {}).get("default_branch") or "main")
@@ -60,7 +76,7 @@ def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: st
             pr["base"]["sha"],
             int(pr["number"]),
             pr_title=pr.get("title"),
-            pr_branch=pr["head"].get("ref"),
+            pr_branch=head_branch(pr),
             pr_author=(pr.get("user") or {}).get("login"),
             pr_body=pr.get("body"),
             default_branch=default,

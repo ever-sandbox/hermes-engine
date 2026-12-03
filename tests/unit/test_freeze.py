@@ -1,6 +1,7 @@
 """ENV001: ambiente congelado (``ciclo.entrega.pausar`` da base) barra o PR."""
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 
 from hermes.adapters.yaml_loader import dump_yaml
 from hermes.domain.freeze import PrIdentity, freeze_findings
@@ -35,7 +36,7 @@ def _rules(check: FreezeCheck) -> list[str]:
 
 def test_domain_blocks_each_frozen_environment_once() -> None:
     touched = [("a/prod/k.yaml", "prod"), ("b/prod/k.yaml", "prod"), ("c/dev/k.yaml", "dev")]
-    findings = freeze_findings(touched, {"prod"}, PROMOTION)
+    findings = freeze_findings(touched, {"prod"})
     assert [(f.rule_id, f.location) for f in findings] == [("ENV001", "a/prod/k.yaml")]
     only = findings[0]
     assert only.message.startswith("prod está congelado em ciclo.entrega.pausar")
@@ -47,12 +48,15 @@ def test_domain_blocks_each_frozen_environment_once() -> None:
     )
 
 
-def test_domain_lets_hermes_rollback_through() -> None:
-    assert freeze_findings([("x", "prod")], {"prod"}, ROLLBACK) == []
-    by_title_only = PrIdentity(9, "hermes: rollback prod", "feat/qualquer")
-    assert len(freeze_findings([("x", "prod")], {"prod"}, by_title_only)) == 1
-    by_branch_only = PrIdentity(9, "fix: volta prod", "hermes/rollback-prod-abc1234")
-    assert len(freeze_findings([("x", "prod")], {"prod"}, by_branch_only)) == 1
+def test_domain_lets_the_proven_rollback_through() -> None:
+    assert freeze_findings([("x", "prod")], {"prod"}, rollback=True) == []
+    assert len(freeze_findings([("x", "prod")], {"prod"})) == 1
+
+
+def test_title_and_branch_together_are_what_names_a_rollback() -> None:
+    assert ROLLBACK.is_hermes_rollback
+    assert not PrIdentity(9, "hermes: rollback prod", "feat/qualquer").is_hermes_rollback
+    assert not PrIdentity(9, "fix: volta", "hermes/rollback-prod-abc1234").is_hermes_rollback
 
 
 def test_overlay_of_frozen_environment_is_blocked() -> None:
@@ -82,8 +86,10 @@ def test_candidate_and_acceptance_use_the_candidate_target() -> None:
     assert _rules(_check([candidate_path(4)], files={candidate_path(4): to_homolog})) == []
 
 
-def test_rollback_pr_of_frozen_environment_passes() -> None:
-    assert _rules(_check([overlay_path("apps-api", "prod")], pr=ROLLBACK)) == []
+def test_rollback_pr_of_frozen_environment_needs_the_proof() -> None:
+    check = _check([overlay_path("apps-api", "prod")], pr=ROLLBACK)
+    assert _rules(check) == ["ENV001"]
+    assert _rules(replace(check, rollback=lambda: True)) == []
 
 
 def test_without_valid_base_config_nothing_is_frozen() -> None:

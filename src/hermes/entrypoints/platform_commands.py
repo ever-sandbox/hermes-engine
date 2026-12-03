@@ -40,6 +40,7 @@ from hermes.entrypoints.event_context import (
     trusted_repo_text,
 )
 from hermes.entrypoints.maintenance_context import (
+    is_proven_rollback,
     line_checks_enabled,
     line_event,
     line_gate,
@@ -132,7 +133,8 @@ def _approval_findings(
         if is_hermes_hotfix(pr)
         else production_findings(prs, config, facts.pr_number, changed, dev_mode)
     )
-    lost = main_regressions(args, check, pr, hotfix.allowed, gate is not None)
+    rollback = is_proven_rollback(args, facts)
+    lost = [] if rollback else main_regressions(args, check, hotfix.allowed, gate is not None)
     return [*hotfix.findings, *production, *release_findings(prs, check), *lost]
 
 
@@ -152,6 +154,7 @@ def _freeze_findings(args: argparse.Namespace, facts: EventFacts) -> list[Findin
         changed=changed_files(args, facts),
         read_base=partial(GitRepo(args.repo).read_file, facts.base_sha),
         read_head=Worktree(args.repo).read,
+        rollback=partial(is_proven_rollback, args, facts),
     )
     return frozen_environment_findings(check)
 

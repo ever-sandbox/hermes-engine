@@ -45,6 +45,11 @@ v0.23.0 sobre esses pontos.
      se quer justamente num ambiente congelado. Exigir descongelar, voltar e congelar de novo
      atrasaria a correção. Em produção, o rollback continua exigindo a aprovação (PRD001). As
      duas marcas são exigidas juntas, para que um PR comum não escape só pelo título.
+     **Atualização:** as marcas são escolha de quem abre o PR, então não bastam. A isenção
+     (ENV001 e LIN008) só vale se o PR inteiro for uma volta, conferida no histórico da base:
+     cada overlay muda só de imagem, para um par (imagem, digest) que já esteve nele; cada
+     `hermes-origem.yaml` é removido ou volta a um conteúdo que já teve; nenhum outro arquivo
+     muda. PR de fork nunca é tratado como PR do Hermes.
 4. **Documentação fora do hash em todos os targets (v0.20.5 e v0.23.0).** Na pasta de
    qualquer target (e das dependências internas), `docs/`, `mkdocs.yml` e `catalog-info.yaml`
    no topo da pasta ficam fora do hash de conteúdo. Na raiz, continuam fora também `infra/`,

@@ -18,6 +18,7 @@ from hermes.entrypoints.cli import main
 from hermes.entrypoints.maintenance_context import line_checks_enabled, line_event
 from tests.integration.maintenance_repo import (
     BRANCH,
+    D1,
     D2,
     D3,
     HERMES_YML,
@@ -246,9 +247,11 @@ def test_common_record_cannot_come_from_a_line(repo: Repo, monkeypatch: pytest.M
     assert any("entrou na linha" in m for m in messages)
 
 
-def _promotion(repo: Repo, commit: str, version: str, digest: str = D3) -> str:
+def _promotion(
+    repo: Repo, commit: str, version: str, digest: str = D3, candidate: int | None = 1
+) -> str:
     git(repo.root, "checkout", "-q", "-B", "hermes/promover-prod-x", "main")
-    origin = Origin("api", IMAGE, digest, commit, None, True, 1, version)
+    origin = Origin("api", IMAGE, digest, commit, None, True, candidate, version)
     return repo.on(
         "hermes/promover-prod-x",
         "hermes: promover prod",
@@ -280,14 +283,13 @@ def test_candidate_without_the_line_fix_is_refused(
     assert "LIN008" in _ids(_ci(repo)[1])
     _promotion_pull(repo, monkeypatch, _promotion(repo, repo.upstream, "1.3.0"))
     assert "LIN008" not in _ids(_ci(repo)[1])
-    rollback = _promotion(repo, old, "1.2.0")  # rollback do Hermes: escolha explícita, com PRD001
-    _promotion_pull(
-        repo,
-        monkeypatch,
-        rollback,
-        ref="hermes/rollback-prod-x",
-        title="hermes: rollback prod (abc1234)",
-    )
+    named = {"ref": "hermes/rollback-prod-x", "title": "hermes: rollback prod (abc1234)"}
+    # Só o nome de rollback não basta: este digest nunca esteve em prod.
+    _promotion_pull(repo, monkeypatch, _promotion(repo, old, "1.2.0"), **named)
+    assert "LIN008" in _ids(_ci(repo)[1])
+    # Rollback de verdade (digest e origem que prod já teve): escolha explícita, com PRD001.
+    back = _promotion(repo, repo.born, "1.2.0", D1, candidate=None)
+    _promotion_pull(repo, monkeypatch, back, **named)
     found = _ids(_ci(repo)[1])
     assert "LIN008" not in found and "PRD001" in found
 

@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import quote
 
 from hermes.adapters.github import GitHubClient, GitHubError
+from hermes.domain.hermes_branches import in_family
 
 __all__ = ["HERMES_BRANCH_PREFIX", "BranchPr", "PrSummary", "PullRequests"]
 
@@ -102,17 +103,17 @@ class PullRequests:
         self._write_files(branch, files, message)
 
     def open_prs_with_prefix(self, prefix: str) -> list[tuple[int, str]]:
-        """(número, branch) dos PRs abertos cuja branch começa com ``prefix``."""
-        pulls = self.gh.get(f"/repos/{self.repo}/pulls?state=open&per_page=100") or []
-        return [
-            (int(pr["number"]), str(pr["head"]["ref"]))
-            for pr in pulls
-            if str(pr["head"]["ref"]).startswith(prefix)
-        ]
+        """(número, branch) dos PRs abertos da família ``prefix`` (``<prefixo><sha7>``).
+
+        PR de fork fica de fora: a branch dele pode ter qualquer nome.
+        """
+        pulls = self.gh.get_all(f"/repos/{self.repo}/pulls?state=open") or []
+        heads = [(int(p["number"]), str(p["head"]["ref"])) for p in pulls if self._own(p)]
+        return [(number, branch) for number, branch in heads if in_family(branch, prefix)]
 
     def files_at(self, number: int, branch: str) -> dict[str, str | None]:
         """Arquivos que o PR altera, com o conteúdo na branch (``None`` = removido)."""
-        changed = self.gh.get(f"/repos/{self.repo}/pulls/{number}/files?per_page=100") or []
+        changed = self.gh.get_all(f"/repos/{self.repo}/pulls/{number}/files") or []
         result: dict[str, str | None] = {}
         for item in changed:
             path = str(item["filename"])
@@ -209,22 +210,19 @@ class PullRequests:
     def close_open_with_prefix(
         self, prefix: str, keep: int, comment: str, label: str | None = None
     ) -> list[int]:
-        """Fecha PRs abertos cuja branch começa com ``prefix`` (exceto ``keep``), com a etiqueta,
-        e apaga a branch quando ela é do Hermes."""
+        """Fecha os PRs abertos da família ``prefix`` (exceto ``keep``), com a etiqueta, e apaga
+        a branch quando ela é do Hermes."""
         closed: list[int] = []
-        for pr in self.gh.get(f"/repos/{self.repo}/pulls?state=open&per_page=100") or []:
-            number = int(pr["number"])
-            if pr["head"]["ref"].startswith(prefix) and number != keep:
-                self.gh.call(
-                    "POST", f"/repos/{self.repo}/issues/{number}/comments", {"body": comment}
-                )
-                if label:
-                    self.gh.call(
-                        "POST", f"/repos/{self.repo}/issues/{number}/labels", {"labels": [label]}
-                    )
-                self.gh.call("PATCH", f"/repos/{self.repo}/pulls/{number}", {"state": "closed"})
-                self._delete_hermes_branch(str(pr["head"]["ref"]))
-                closed.append(number)
+        for number, branch in self.open_prs_with_prefix(prefix):
+            if number == keep:
+                continue
+            issue = f"/repos/{self.repo}/issues/{number}"
+            self.gh.call("POST", f"{issue}/comments", {"body": comment})
+            if label:
+                self.gh.call("POST", f"{issue}/labels", {"labels": [label]})
+            self.gh.call("PATCH", f"/repos/{self.repo}/pulls/{number}", {"state": "closed"})
+            self._delete_hermes_branch(branch)
+            closed.append(number)
         return closed
 
     def _delete_hermes_branch(self, branch: str) -> None:
@@ -242,7 +240,7 @@ class PullRequests:
     def upsert_comment(self, number: int, marker: str, body: str) -> None:
         """Cria ou atualiza o comentário do PR que contém ``marker`` (um só por PR)."""
         path = f"/repos/{self.repo}/issues/{number}/comments"
-        for comment in self.gh.get(f"{path}?per_page=100") or []:
+        for comment in self.gh.get_all(path) or []:
             if marker in str(comment.get("body", "")):
                 url = f"/repos/{self.repo}/issues/comments/{comment['id']}"
                 self.gh.call("PATCH", url, {"body": body})
@@ -266,13 +264,13 @@ class PullRequests:
     def author_and_reviews(self, number: int) -> tuple[str, list[tuple[str, str]]]:
         """Autor do PR e revisões (usuário, estado) em ordem cronológica."""
         pr = self.gh.get(f"/repos/{self.repo}/pulls/{number}") or {}
-        reviews = self.gh.get(f"/repos/{self.repo}/pulls/{number}/reviews?per_page=100") or []
+        reviews = self.gh.get_all(f"/repos/{self.repo}/pulls/{number}/reviews") or []
         author = str(pr.get("user", {}).get("login", ""))
         return author, [(str(r["user"]["login"]), str(r["state"])) for r in reviews]
 
     def pr_for_commit(self, sha: str) -> int | None:
         """PR cujo merge gerou o commit (squash), se houver."""
-        for pr in self.gh.get(f"/repos/{self.repo}/commits/{sha}/pulls") or []:
+        for pr in self.gh.get_all(f"/repos/{self.repo}/commits/{sha}/pulls") or []:
             if pr.get("merge_commit_sha") == sha:
                 return int(pr["number"])
         return None
@@ -301,7 +299,7 @@ class PullRequests:
         pr = self.gh.get(f"/repos/{self.repo}/pulls/{number}") or {}
         if not pr.get("merged"):
             return None
-        files = self.gh.get(f"/repos/{self.repo}/pulls/{number}/files?per_page=100") or []
+        files = self.gh.get_all(f"/repos/{self.repo}/pulls/{number}/files") or []
         return tuple(str(f["filename"]) for f in files)
 
     def is_team_member(self, org: str, team: str, user: str) -> bool:
@@ -311,7 +309,7 @@ class PullRequests:
 
     def current_labelers(self, number: int, label: str) -> list[str]:
         """Quem colocou a etiqueta, se ela ainda está no PR (remoção posterior anula)."""
-        events = self.gh.get(f"/repos/{self.repo}/issues/{number}/events?per_page=100") or []
+        events = self.gh.get_all(f"/repos/{self.repo}/issues/{number}/events") or []
         actors: list[str] = []
         for event in events:
             if (event.get("label") or {}).get("name") != label:

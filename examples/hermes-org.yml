@@ -20,6 +20,9 @@ governanca:
   # Padrão das linhas de manutenção (ADR 0026); só depois que todos os repos usarem um engine
   # que conheça o campo. O hermes.yml sobrescreve.
   # linhas_de_manutencao: false
+  # PAT de reserva (ADR 0027). false = o engine só usa token de GitHub App. Só a org decide, e só
+  # depois que todos os repos usarem um engine que conheça o campo.
+  # permitir_pat: true
   # Só para validar a plataforma com uma pessoa. Temporário (máx. 90 dias) e visível (DEV001).
   # modo_dev:
   #   expira: 2026-12-31

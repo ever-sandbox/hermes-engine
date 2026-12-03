@@ -10,14 +10,15 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes init [--produto X] [--engine-repo O/R] [--engine-ref hermes/vX.Y.Z] [--registry R] [--nivel N] [--modo M] [--dry-run]` | Cria `hermes.yml`, `waivers.yml`, os callers e, com registry (flag ou `--org`), a base do Kustomize (Deployment) de cada target com Dockerfile. O produto vem do `hermes.yml` existente. Nunca sobrescreve | não |
 | `hermes doctor` | Checklist: git, contratos, caller alinhado ao engine, caller da promoção sob demanda (aviso), secrets do Teams nos callers (aviso), alvos | não |
 | `hermes ci [--report F] [--engine-ref R]` | No CI: lê o evento (`GITHUB_*`), valida, planeja, grava `hermes-report.json` e o resumo do job. Local: `--base/--head` | não |
-| `hermes promote [--report F]` | Em push confiável: abre o PR de promoção (primeiro ambiente com digests novos, o seguinte após merge de uma promoção, ou a candidata antes da produção). Roda o smoke. Grava `smoke` e `delivery` no relatório. Requer `HERMES_TOKEN` | não |
+| `hermes assinar [--report F]` | Em push que entrega: assina as imagens do relatório (job próprio, o único com `id-token: write`). Exige `HERMES_RELATORIO_SHA256` | sim |
+| `hermes promote [--report F]` | Em push confiável: abre o PR de promoção (primeiro ambiente com digests novos, o seguinte após merge de uma promoção, ou a candidata antes da produção). Roda o smoke. Grava `smoke` e `delivery` no relatório. No Actions, confere o relatório (`HERMES_RELATORIO_SHA256`). Requer `HERMES_TOKEN` | não |
 | `hermes promote --ambiente X [--target T] [--motivo M]` | Promoção sob demanda (workflow `hermes-promover`): abre para o ambiente X o mesmo PR da cadeia automática, com os digests do ambiente anterior (`promove_de`). Veja abaixo. Requer `HERMES_TOKEN` | não |
 | `hermes rollback --ambiente X [--target T] [--motivo M]` | Abre o PR que devolve o ambiente ao digest anterior (histórico do overlay). Requer `HERMES_TOKEN` | não |
-| `hermes status [--report F]` | Publica o commit status `Hermes CI` a partir de `NEEDS_JSON` (job pulado = falha). Em push na main vermelha, o relatório diz quais targets avisar; em PR ou push de linha de manutenção ligada, publica também `Hermes Linha` (ADR 0026) | não |
-| `hermes comment [--report hermes-report.json]` | Cria ou atualiza o comentário do Hermes no PR com o relatório (em `pull_request` e `pull_request_review`, para refletir aprovações; exige `HERMES_TOKEN`; nunca reprova) | não |
+| `hermes status [--report F]` | Publica o commit status `Hermes CI` a partir de `NEEDS_JSON` (job pulado = falha; `assinar` e `entrega` só podem estar pulados em evento que não entrega). Em push na main vermelha, o relatório diz quais targets avisar; em PR ou push de linha de manutenção ligada, publica também `Hermes Linha` (ADR 0026) | não |
+| `hermes comment [--report hermes-report.json]` | Cria ou atualiza o comentário do Hermes no PR com o relatório (em `pull_request` e `pull_request_review`, para refletir aprovações; usa o `GITHUB_TOKEN`; nunca reprova) | não |
 | `hermes apps criar ORG --config hermes-org.yml [--prefixo P] [--nome APP=NOME] [--app APP] [--repos-entrega A,B] [--chaves DIR]` | Cria os GitHub Apps do Hermes pelo navegador. Veja abaixo | não |
 | `hermes apps conferir ORG --config hermes-org.yml [--app APP] [--repos-entrega A,B] [--chaves DIR]` | Compara permissões e repositórios dos Apps com o esperado (1 = difere) | não |
-| `hermes setup org ORG --config hermes-org.yml [--apply]` | Aplica arquivo da org, variables, rulesets e Environments. Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
+| `hermes setup org ORG --config hermes-org.yml [--apply] [--sem-pat-mesmo-assim]` | Aplica arquivo da org, variables, rulesets e Environments (inclui os das Apps). Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
 | `hermes politicas auditar --org ORG --catalogo catalogo.yml --regras policy/ --saida DIR [--apenas-coletar] [--opa container\|local]` | Coleta o estado da org (só leitura) e avalia as políticas no OPA (ADR 0023). Sai com 0 mesmo com regras não conformes. Requer `GH_TOKEN` | não |
 | `hermes notificar teste [--org F] [--repositorio O/R] [--canal C \| --target ID [--hermes-yml F]]` | Manda um card de exemplo a um canal do Teams para validar a configuração (ADR 0024/0025): `padrao` (`HERMES_TEAMS_WEBHOOK`), o canal `--canal` (`HERMES_TEAMS_CANAIS`) ou o canal que o target `--target` usa pelo `hermes.yml`. Canal sem webhook sai com 2; falha no envio sai com 4 | não |
 | `hermes-schemas export\|check\|validate` | Gera, confere e valida os contratos | não |
@@ -88,8 +89,8 @@ O que acontece:
 |---|---|
 | 0 | PR aberto ou atualizado; ou "nada a promover" (destino já tem os mesmos digests), com aviso |
 | 2 | Ambiente não existe, não tem `promove_de` ou o target não tem imagem na origem |
-| 3 | Ambiente em `ciclo.entrega.pausar` |
-| 4 | Sem `HERMES_TOKEN` ou falha na API do GitHub |
+| 3 | Ambiente em `ciclo.entrega.pausar`, token recusado pela org (`permitir_pat: false`) ou disparo fora da branch padrão |
+| 4 | Sem `HERMES_TOKEN`, `hermes-org.yml` ilegível ou falha na API do GitHub |
 
 Caller gerado pelo `hermes init` (`.github/workflows/hermes-promover.yml`):
 
@@ -162,7 +163,8 @@ receber no próprio canal os avisos dos seus targets (ADR 0025).
 
    ```yaml
    secrets:
-     hermes-token: ${{ secrets.HERMES_PAT }}
+     HERMES_ENTREGA_CHAVE: ${{ secrets.HERMES_ENTREGA_CHAVE }}
+     hermes-token: ${{ secrets.HERMES_PAT }}   # reserva (ADR 0027)
      teams-webhook: ${{ secrets.HERMES_TEAMS_WEBHOOK }}
      teams-canais: ${{ secrets.HERMES_TEAMS_CANAIS }}   # só para canais nomeados
    ```
@@ -281,6 +283,13 @@ hermes setup org <org> --config hermes-org.yml --apply    # aplica o mesmo plano
 Em cada repositório, deixa só o squash ligado, com o título e o corpo do PR como mensagem
 (`PR_TITLE`/`PR_BODY`, ADR 0016), além de auto-merge e apagar a branch depois do merge.
 O comando é idempotente. Repos vazios ou inexistentes são pulados. Valores de secrets nunca
-passam pelo Hermes: o comando só confere se `HERMES_PAT` existe e mostra como criá-lo.
+passam pelo Hermes: ele confere se a chave de cada App existe no environment e mostra o que falta
+(`pendente`). Veja [GitHub Apps](apps.md).
+
+- Com a branch padrão do `.github` protegida, as mudanças nele saem num PR (`hermes/governanca`).
+- `permitir_pat: false`: antes de publicar, o plano marca como `recusado` cada repo sem App pronta
+  (e o `.github` sem a App Hermes Governança). O `--apply` recusa tudo (código 3), salvo
+  `--sem-pat-mesmo-assim`. Depois de publicado, o comando só aceita token de App.
+
 Com as linhas de manutenção ligadas (`governanca.linhas_de_manutencao` ou o `hermes.yml` do repo),
 o plano inclui o ruleset `hermes-linhas` em `release/**`. Desligar não o remove.

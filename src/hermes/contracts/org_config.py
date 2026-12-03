@@ -74,6 +74,14 @@ class Governance(StrictModel):
         default=False,
         description="Repos podem ligar o próprio modo desenvolvimento (modo_dev no hermes.yml).",
     )
+    permitir_pat: bool = Field(
+        default=True,
+        description=(
+            "Aceita o PAT (HERMES_PAT) quando não há token de App (ADR 0027). false: o engine só "
+            "usa token de instalação de App. Só a org decide. Só adicione o campo depois que "
+            "todos os repos usarem um engine que o conheça."
+        ),
+    )
     linhas_de_manutencao: bool = Field(
         default=False,
         description=(

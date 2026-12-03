@@ -40,6 +40,7 @@ from hermes.domain.targets import Target, discover_targets
 from hermes.domain.waiving import waive
 from hermes.services.config_validation import overlay_image_findings
 from hermes.services.execute import EXECUTED_GATES, ExecOptions, execute_plan
+from hermes.services.line_signers import line_digests
 from hermes.services.planning import PlanPolicy, make_plan
 from hermes.services.signature import promoted_refs
 from hermes.services.validation import validate_worktree
@@ -192,7 +193,8 @@ def _with_overlays(
         return None
     verify = tuple(promoted_refs(changed, tree.read)) if changed is not None else ()
     scan = versioned_outputs(repo.list_files(ctx.facts.head_sha))
-    return replace(opts, verify=verify, overlays=overlays, scan_paths=scan)
+    lines = line_digests(repo, ctx.facts.base_sha, tree if ctx.lines else None) if verify else {}
+    return replace(opts, verify=verify, overlays=overlays, scan_paths=scan, line_digests=lines)
 
 
 def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> HermesReport:

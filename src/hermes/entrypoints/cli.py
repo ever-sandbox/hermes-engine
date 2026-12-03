@@ -7,6 +7,7 @@ hermes doctor              diagnóstico local
 """
 
 import argparse
+import os
 import re
 import sys
 from collections.abc import Callable, Sequence
@@ -31,7 +32,9 @@ from hermes.entrypoints import (
     platform_commands,
     politicas_commands,
     render,
+    signing_commands,
 )
+from hermes.entrypoints.tokens import engine_identity_problem
 from hermes.services.doctor import run_doctor
 from hermes.services.planning import PlanPolicy, make_plan
 from hermes.services.scaffold import InitOptions, scaffold
@@ -145,6 +148,7 @@ def _parser() -> argparse.ArgumentParser:
     init.add_argument("--dry-run", action="store_true")
     platform_commands.register(sub)
     delivery_commands.register(sub)
+    signing_commands.register(sub)
     politicas_commands.register(sub)
     notify_commands.register(sub)
     apps_commands.register(sub)
@@ -154,6 +158,10 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     """Executa o comando; erros viram o código de saída documentado."""
     args = _parser().parse_args(argv)
+    problem = engine_identity_problem(os.environ)
+    if problem:
+        sys.stderr.write(f"✗ config: {problem}; use a mesma tag no uses e no engine-ref\n")
+        return ExitCode.CONFIG_ERROR
     try:
         code: int = args.handler(args)
     except (GitError, GitHubError, ContainerInfraError) as exc:

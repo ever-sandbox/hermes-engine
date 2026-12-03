@@ -16,13 +16,17 @@ __all__ = [
     "GovernanceSpec",
     "base_rules",
     "contains",
+    "desired_org_ruleset",
     "desired_ruleset",
+    "desired_tags_ruleset",
     "desired_variables",
     "ungoverned_finding",
 ]
 
 REQUIRED_CHECK = "Hermes CI"
 RULESET_NAME = "hermes-main"
+ORG_RULESET_NAME = "hermes-org"
+TAGS_RULESET_NAME = "hermes-tags"
 
 
 @dataclass(frozen=True)
@@ -96,6 +100,31 @@ def desired_ruleset(spec: GovernanceSpec) -> dict[str, Any]:
         "bypass_actors": [],
         "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
         "rules": rules,
+    }
+
+
+def desired_org_ruleset(spec: GovernanceSpec) -> dict[str, Any]:
+    """Ruleset do repo ``.github``: PR obrigatório, sem bypass. Sem ``Hermes CI`` nem fila: o
+    repo não roda o CI do Hermes."""
+    return {
+        "name": ORG_RULESET_NAME,
+        "target": "branch",
+        "enforcement": "active",
+        "bypass_actors": [],
+        "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+        "rules": base_rules(spec),
+    }
+
+
+def desired_tags_ruleset() -> dict[str, Any]:
+    """Tags de versão do engine: criar pode (quem já pode); mover e apagar, ninguém."""
+    return {
+        "name": TAGS_RULESET_NAME,
+        "target": "tag",
+        "enforcement": "active",
+        "bypass_actors": [],
+        "conditions": {"ref_name": {"include": ["refs/tags/hermes/v*"], "exclude": []}},
+        "rules": [{"type": "deletion"}, {"type": "update"}, {"type": "non_fast_forward"}],
     }
 
 

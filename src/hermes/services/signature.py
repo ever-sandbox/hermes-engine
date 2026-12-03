@@ -1,14 +1,15 @@
 """Gate ``signature``: assina as imagens publicadas e verifica as que entram num ambiente.
 
-- Push confiável: cada imagem publicada é assinada (cosign keyless). Sem assinatura, com o
-  gate bloqueante, a imagem não vira artefato e não é promovida.
+- Push confiável: cada imagem publicada é assinada (cosign keyless) pelo ``hermes assinar``, num
+  job só para isso. Sem assinatura, com o gate bloqueante, a imagem não vira artefato e não é
+  promovida.
 - PR que muda overlay: cada digest novo precisa de assinatura do workflow do engine para
   este repositório. Com o gate bloqueante, falta de assinatura reprova o PR.
 """
 
 import asyncio
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 
 from hermes.adapters.containers import ContainerRunner, CosignAccess, RunResult
 from hermes.adapters.yaml_loader import load_yaml
@@ -50,6 +51,8 @@ class SignatureJob:
     enforcement: Enforcement
     artifacts: tuple[Artifact, ...] = ()
     verify: tuple[tuple[str, str], ...] = ()  # (alvo, imagem@digest)
+    lines: Mapping[str, str] = field(default_factory=dict)
+    """Digest -> linha de manutenção que o registro de hotfix diz que o construiu (ADR 0026)."""
 
 
 def promoted_refs(
@@ -113,9 +116,15 @@ async def _sign(
 async def _verify(
     runner: ContainerRunner, job: SignatureJob, identity: SignerIdentity
 ) -> list[Judged]:
-    results = await asyncio.gather(
-        *(runner.cosign(verify_args(ref, identity), ref, job.access) for _, ref in job.verify)
-    )
+
+    async def check(ref: str) -> RunResult:
+        found = await runner.cosign(verify_args(ref, identity), ref, job.access)
+        line = job.lines.get(ref.partition("@")[2])
+        if found.ok or line is None:
+            return found
+        return await runner.cosign(verify_args(ref, identity, line), ref, job.access)
+
+    results = await asyncio.gather(*(check(ref) for _, ref in job.verify))
     return [
         _judge(job, target, r, "SIG002", f"verificação da assinatura de {ref.split('@')[0]}")
         for (target, ref), r in zip(job.verify, results, strict=True)

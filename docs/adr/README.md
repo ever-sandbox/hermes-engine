@@ -15,7 +15,7 @@ aceito não é editado: é substituído por outro.
 | [0008](0008-modo-desenvolvimento.md) | Modo desenvolvimento (autoaprovação temporária) | aceito |
 | [0009](0009-ids-do-padrao-de-monorepo.md) | IDs e descoberta de targets pelo padrão de monorepo | aceito |
 | [0010](0010-smoke-e-rollback.md) | Smoke depois da promoção e rollback por PR | aceito |
-| [0011](0011-assinatura-de-imagens.md) | Assinatura keyless das imagens e verificação na promoção | aceito |
+| [0011](0011-assinatura-de-imagens.md) | Assinatura keyless das imagens e verificação na promoção | aceito (branch e evento: 0027) |
 | [0012](0012-candidata-e-aceite.md) | Candidata e aceite (UAT) antes da produção | aceito |
 | [0013](0013-semver-por-target.md) | SemVer por target a partir dos commits | aceito |
 | [0014](0014-cache-por-conteudo.md) | Imagem reaproveitada pelo hash de conteúdo | aceito |
@@ -31,3 +31,4 @@ aceito não é editado: é substituído por outro.
 | [0024](0024-notificacoes-no-teams.md) | Notificações no Teams | aceito (canais e config: 0025) |
 | [0025](0025-canais-do-teams-por-contexto.md) | Canais do Teams por contexto (org → repo → target) | aceito |
 | [0026](0026-linha-de-manutencao.md) | Linha de manutenção `release/X.Y` | aceito |
+| [0027](0027-github-apps.md) | GitHub Apps no lugar do PAT, com PAT de reserva | aceito |

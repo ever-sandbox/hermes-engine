@@ -25,9 +25,9 @@ __all__ = ["Violation", "check_literals", "check_sizes", "check_workflows", "mai
 ROOT = Path(__file__).resolve().parent.parent
 FORBIDDEN_FILE = ".hermes-forbidden"
 _SHELL_LOGIC = re.compile(r"&&|\|\||[|;`]|\$\(|\b(if|then|for|while|case|do)\b")
-# Entradas que quem dispara controla (texto livre) não podem ir direto para o shell.
-# ``engine-ref`` vem do arquivo do repo (revisado no PR), não de quem dispara.
-_UNTRUSTED_EXPR = re.compile(r"\$\{\{\s*(inputs\.(?!engine-ref\b)|github\.event\.)")
+# Nenhuma expressão entra no shell: input, variable, evento e até ``engine-ref`` podem trazer
+# texto que o shell executa. Tudo passa por ``env:`` e é lido como "$NOME".
+_EXPR = re.compile(r"\$\{\{")
 
 
 @dataclass(frozen=True)
@@ -108,8 +108,8 @@ def check_workflows(root: Path, config: Mapping[str, Any]) -> list[Violation]:
             rel = f"{path.relative_to(root)}:{where}"
             if "\n" in command.strip() or _SHELL_LOGIC.search(command):
                 found.append(Violation(rel, "lógica em run:; mova para o engine/CLI"))
-            if _UNTRUSTED_EXPR.search(command):
-                found.append(Violation(rel, "entrada livre em run: (injeção); passe por env:"))
+            if _EXPR.search(command):
+                found.append(Violation(rel, "expressão em run: (injeção); passe por env:"))
     return found
 
 

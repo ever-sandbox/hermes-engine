@@ -79,7 +79,9 @@ def test_status_command(
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
     monkeypatch.setenv("GITHUB_SHA", SHA)
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/loja")
-    monkeypatch.setenv("NEEDS_JSON", json.dumps({"plan": {"result": result}}))
+    off = {"result": "skipped"}
+    needs = {"plan": {"result": result}, "assinar": off, "entrega": off}
+    monkeypatch.setenv("NEEDS_JSON", json.dumps(needs))
     code = cli.main(["status", "--repo", str(tmp_path)])
     assert code == (ExitCode.PASS if result == "success" else ExitCode.CHECK_FAILED)
     assert hub.statuses == ([("Hermes CI", result)] if base == "main" else [])

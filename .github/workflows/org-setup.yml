@@ -7,11 +7,16 @@ on:
   workflow_call:
     inputs:
       engine-ref:
+        description: Versão do engine (hermes/vX.Y.Z), igual à tag do uses e ao engine.ref do hermes.yml.
         type: string
         required: true
     secrets:
+      HERMES_GOVERNANCA_CHAVE:
+        description: Chave da App Hermes Governança (só no environment hermes-governanca do .github).
+        required: false
       hermes-token:
-        required: true
+        description: PAT de reserva, usado só sem token de App (a org pode proibir com permitir_pat).
+        required: false
 
 permissions:
   contents: read
@@ -20,10 +25,31 @@ jobs:
   setup:
     name: setup org
     runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    # Sem a variable (criada pelo setup org com tudo pronto) não há environment: o GitHub criaria
+    # um sem proteção.
+    environment: ${{ vars.HERMES_GOVERNANCA_AMBIENTE == 'hermes-governanca' && 'hermes-governanca' || '' }}
+    env:
+      HERMES_TEM_APP: ${{ vars.HERMES_GOVERNANCA_CLIENT_ID != '' && secrets.HERMES_GOVERNANCA_CHAVE != '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes setup org "$HERMES_ORG" --config hermes-org.yml --apply
+      # Sem permission-*: a action não conhece a permissão de variables da org. O token tem só as
+      # permissões da própria App, nos repositórios em que ela foi instalada.
+      - id: app
+        if: env.HERMES_TEM_APP == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.HERMES_GOVERNANCA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_GOVERNANCA_CHAVE }}
+          owner: ${{ github.repository_owner }}
+      - run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes setup org "$HERMES_ORG" --config hermes-org.yml --apply
         env:
-          GH_TOKEN: ${{ secrets.hermes-token }}
+          HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
+          HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
+          HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
+          HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.hermes-token }}
+          HERMES_APP_RESULTADO: ${{ steps.app.outcome }}
+          GITHUB_TOKEN: ${{ github.token }}
           HERMES_ORG: ${{ github.repository_owner }}

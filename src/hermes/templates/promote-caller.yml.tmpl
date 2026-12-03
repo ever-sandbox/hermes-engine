@@ -30,6 +30,9 @@ jobs:
       target: ${{ inputs.target }}
       motivo: ${{ inputs.motivo }}
     secrets:
+      # App Hermes Entrega (ADR 0027): a chave só existe no environment hermes-entrega.
+      HERMES_ENTREGA_CHAVE: ${{ secrets.HERMES_ENTREGA_CHAVE }}
+      # PAT de reserva: só sem token de App (a org pode proibir com governanca.permitir_pat).
       hermes-token: ${{ secrets.HERMES_PAT }}
       # Opcional: avisos no Teams (ADR 0024/0025). Sem os secrets, nada é enviado.
       teams-webhook: ${{ secrets.HERMES_TEAMS_WEBHOOK }}

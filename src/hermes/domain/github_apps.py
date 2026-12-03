@@ -45,8 +45,10 @@ APPS: tuple[AppSpec, ...] = (
         "Aplica o hermes-org.yml: rulesets, environments e variables.",
         {
             "actions": "read",
+            "actions_variables": "write",
             "administration": "write",
             "contents": "write",
+            "environments": "read",
             "metadata": "read",
             "organization_actions_variables": "write",
             "organization_secrets": "read",

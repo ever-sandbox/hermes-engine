@@ -11,7 +11,17 @@ from typing import Any
 
 from hermes.domain.maintenance import is_line_ref
 
-__all__ = ["EventFacts", "facts_from_event", "head_branch", "needs_verdict", "queue_pr_number"]
+__all__ = [
+    "EventFacts",
+    "delivers",
+    "facts_from_event",
+    "head_branch",
+    "needs_verdict",
+    "queue_pr_number",
+]
+
+DELIVERY_JOBS = ("assinar", "entrega")
+"""Jobs do ``ci.yml`` que só rodam em push que entrega."""
 
 _ZERO_SHA = "0" * 40
 _QUEUE_REF = re.compile(r"/pr-(\d+)-[0-9a-f]{40}$")
@@ -131,12 +141,21 @@ def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: st
     return EventFacts(mapped, github_sha, None, default_branch=default, target_branch=branch)
 
 
-def needs_verdict(needs: Mapping[str, Any]) -> list[str]:
-    """Jobs que não terminaram com ``success``. Vazio = aprovado; pulado conta como falha."""
+def delivers(facts: EventFacts, lines: bool) -> bool:
+    """Este evento entrega (assina e promove)? Push na branch padrão ou, com as linhas ligadas,
+    numa linha de manutenção."""
+    return facts.event == "push" and (facts.trusted or (lines and facts.line_branch is not None))
+
+
+def needs_verdict(needs: Mapping[str, Any], delivering: bool) -> list[str]:
+    """Jobs que reprovam. Vazio = aprovado.
+
+    Pulado conta como falha, com uma exceção: num evento que não entrega, os jobs de entrega têm
+    de estar **pulados** (qualquer outro resultado reprova). Job de entrega ausente reprova.
+    """
     if not needs:
         return ["nenhum job exigido: configuração inválida"]
-    return sorted(
-        f"{name}: {job.get('result')}"
-        for name, job in needs.items()
-        if job.get("result") != "success"
-    )
+    expected = {name: "success" for name in needs}
+    expected |= {name: "success" if delivering else "skipped" for name in DELIVERY_JOBS}
+    found = {name: (needs.get(name) or {}).get("result") for name in expected}
+    return sorted(f"{n}: {found[n] or 'ausente'}" for n in expected if found[n] != expected[n])

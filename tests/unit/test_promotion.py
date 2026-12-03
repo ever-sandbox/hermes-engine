@@ -17,6 +17,7 @@ from hermes.domain.promotion import (
 )
 from hermes.services.approvals import production_findings
 from hermes.services.promote import PromoteInput, promote
+from tests.unit.pr_fakes import BranchFakes
 
 ENVS = [
     EnvSpec("dev", None, True, False, ()),
@@ -82,7 +83,7 @@ CONFIG = HermesRepoConfig.model_validate(
 )
 
 
-class FakePRs:
+class FakePRs(BranchFakes):
     repo = "acme/servico"
     reviews_asked: list[tuple[int, tuple[str, ...], tuple[str, ...]]]
 

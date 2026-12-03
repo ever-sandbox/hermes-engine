@@ -29,6 +29,7 @@ from hermes.services.failed_targets import failure_scope
 from hermes.services.org_setup import plan_setup
 from hermes.services.outbox import Outbox
 from hermes.services.scaffold import CALLER_FILES
+from tests.unit.pr_fakes import BranchFakes
 from tests.unit.test_org_setup_service import ORG_YML, FakeGitHub, _state
 
 SHA = "a" * 40
@@ -95,7 +96,7 @@ def test_failed_targets_are_notified_from_the_report(tmp_path: Path) -> None:
     assert (by_target.targets, repo.targets) == (("apps-api",), ())
 
 
-class _PRs:
+class _PRs(BranchFakes):
     repo = "acme/loja"
 
     def open_branch_with_files(self, *_: Any) -> None:

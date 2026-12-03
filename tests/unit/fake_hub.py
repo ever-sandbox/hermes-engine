@@ -1,0 +1,140 @@
+"""GitHub em memória: branches, conteúdo, PRs e queda na enésima escrita."""
+
+import base64
+from collections.abc import Mapping
+from typing import Any
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from hermes.adapters.github import GitHubClient, GitHubError
+
+REPO = "acme/servico"
+
+
+class FakeHub(GitHubClient):
+    """Só o que o Hermes usa para abrir PRs."""
+
+    def __init__(self, main: Mapping[str, str] | None = None) -> None:
+        super().__init__("t")
+        self.__dict__.update(
+            main=dict(main or {}), branches={}, pulls=[], writes=[], fail_at=0, commits={}
+        )
+
+    def call(self, method: str, path: str, body: Mapping[str, Any] | None = None) -> Any:  # noqa: PLR0911
+        self.writes.append((method, path))
+        if len(self.writes) == self.fail_at:
+            msg = "queda simulada"
+            raise GitHubError(msg)
+        route = urlsplit(path).path.removeprefix(f"/repos/{REPO}")
+        data = dict(body or {})
+        if route == "/graphql":
+            return {"data": {}}
+        if method == "POST" and route == "/git/refs":
+            return self._new_ref(data["ref"].removeprefix("refs/heads/"))
+        if "/git/refs/heads/" in route:
+            return self._ref(method, route.split("/git/refs/heads/", 1)[1])
+        if route.startswith("/contents/"):
+            return self._write(method, route.removeprefix("/contents/"), data)
+        if method == "POST" and route == "/pulls":
+            return self._open(data)
+        if method == "PATCH" and route.startswith("/pulls/"):
+            pr = self._pull(int(route.rsplit("/", 1)[1]))
+            pr.update({k: v for k, v in data.items() if k in {"title", "body", "state"}})
+            return pr
+        return {}
+
+    def _new_ref(self, branch: str) -> Any:
+        if branch in self.branches:
+            msg = "HTTP 422 Reference already exists"
+            raise GitHubError(msg, 422)
+        self.branches[branch] = dict(self.main)
+        self.commits[branch] = 0
+        return {}
+
+    def _ref(self, method: str, branch: str) -> Any:
+        if method == "DELETE":
+            self.branches.pop(branch, None)
+        else:
+            self.branches[branch] = dict(self.main)
+            self.commits[branch] = 0
+        return {}
+
+    def _write(self, method: str, path: str, data: dict[str, Any]) -> Any:
+        files = self.branches[data["branch"]]
+        self.commits[data["branch"]] += 1
+        if method == "DELETE":
+            files.pop(path)
+        else:
+            files[path] = base64.b64decode(data["content"]).decode()
+        return {}
+
+    def _open(self, data: dict[str, Any]) -> Any:
+        own = [p for p in self.pulls if p["head"]["repo"] == {"full_name": REPO}]
+        if any(p["head"]["ref"] == data["head"] and p["state"] == "open" for p in own):
+            msg = "HTTP 422 A pull request already exists"
+            raise GitHubError(msg, 422)
+        return self.add_pull(data["head"], title=data["title"])
+
+    def add_pull(self, branch: str, repo: str | None = REPO, **extra: Any) -> dict[str, Any]:
+        number = len(self.pulls) + 1
+        pr: dict[str, Any] = {
+            "number": number,
+            "node_id": f"n{number}",
+            "html_url": f"https://example/pr/{number}",
+            "state": "open",
+            "head": {"ref": branch, "repo": {"full_name": repo} if repo else None},
+            **extra,
+        }
+        self.pulls.append(pr)
+        return pr
+
+    def _pull(self, number: int) -> dict[str, Any]:
+        return next(p for p in self.pulls if p["number"] == number)
+
+    def open_branches(self) -> list[str]:
+        return [p["head"]["ref"] for p in self.pulls if p["state"] == "open"]
+
+    def get(self, path: str) -> Any:  # noqa: PLR0911
+        url = urlsplit(path)
+        route, query = url.path.removeprefix(f"/repos/{REPO}"), parse_qs(url.query)
+        if route == "/pulls":
+            return self._list(query)
+        if route.startswith("/git/ref/heads/"):
+            return {} if route.removeprefix("/git/ref/heads/") in self.branches else None
+        if route.startswith("/git/matching-refs/heads/"):
+            prefix = route.removeprefix("/git/matching-refs/heads/")
+            return [{"ref": f"refs/heads/{b}"} for b in self.branches if b.startswith(prefix)]
+        if route.startswith("/contents/"):
+            ref = query["ref"][0]
+            text = self.branches.get(ref, self.main).get(route.removeprefix("/contents/"))
+            if text is None:
+                return None
+            return {"sha": "s", "content": base64.b64encode(text.encode()).decode()}
+        if route.startswith("/compare/"):
+            return self._compare(unquote(route.split("...", 1)[1]))
+        if route.endswith("/files"):
+            return self._files(int(route.split("/")[2]))
+        return {"user": {"login": "bot"}} if route.startswith("/pulls/") else None
+
+    def _list(self, query: dict[str, list[str]]) -> Any:
+        page, size = int(query.get("page", ["1"])[0]), int(query.get("per_page", ["30"])[0])
+        pulls = [p for p in self.pulls if query["state"][0] in ("all", p["state"])]
+        if "head" in query:
+            branch = query["head"][0].split(":", 1)[1]
+            pulls = [p for p in pulls if p["head"]["ref"] == branch]
+        return pulls[(page - 1) * size : page * size]
+
+    def _compare(self, branch: str) -> Any:
+        status = "ahead" if self.commits[branch] else "identical"
+        return {"status": status, "files": self._diff(branch)}
+
+    def _files(self, number: int) -> Any:
+        return self._diff(self._pull(number)["head"]["ref"])
+
+    def _diff(self, branch: str) -> list[dict[str, str]]:
+        files = self.branches[branch]
+        names = sorted(set(files) | set(self.main))
+        return [
+            {"filename": n, "status": "modified" if n in files else "removed"}
+            for n in names
+            if files.get(n) != self.main.get(n)
+        ]

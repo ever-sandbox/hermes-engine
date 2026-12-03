@@ -105,6 +105,8 @@ def open_line_hotfix(prs: PullRequests, line: Line, data: HotfixInput, default: 
         return [f"{line.name.branch}: imagem igual à de {policy[1]}; nada a levar"]
     pr, lines = open_urgent(prs, tree, data, record)
     intro = f"hotfix {record.number} da linha {line.name.branch} (PR #{origin.number})"
+    if pr is None:
+        return [intro, *lines]
     return [intro, *lines, *_supersede_same_line(prs, data, line.name.branch, pr)]
 
 

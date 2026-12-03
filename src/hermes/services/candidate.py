@@ -112,7 +112,6 @@ def open_candidate(
         superseded_note=f"Candidata substituída pela candidata {number}",
         approvers=target.acceptance_approvers,
         brand=ctx.brand,
-        reuse_branch=ctx.requested is not None,
         notice=approval_pending(
             target.name,
             f"candidata {number}",

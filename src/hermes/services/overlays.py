@@ -23,6 +23,7 @@ from hermes.domain.promotion import (
 )
 from hermes.domain.reviewers import review_request
 from hermes.services.outbox import Outbox
+from hermes.services.pr_branch import PrSpec, ensure_pr
 from hermes.services.pr_texts import auto_merge_warning, superseded_comment
 
 __all__ = [
@@ -109,53 +110,34 @@ class HermesPr:
     """Quem aprova este PR: recebe o pedido de revisão do GitHub (pessoas e times da org)."""
     not_approvers: tuple[str, ...] = ()
     """Quem não pode aprovar (ex.: quem declarou o hotfix): não recebe o pedido."""
-    reuse_branch: bool = False
-    """Pedido sob demanda: a branch pode já existir (mesmo commit pedido de novo). PR aberto
-    nela é atualizado no lugar; branch sem PR aberto é refeita."""
     notice: Notice | None = None
     """Aviso (Teams) registrado com o link do PR depois de aberto (ADR 0024)."""
     outbox: Outbox | None = None
 
 
-def _prepare_branch(prs: PullRequests, pr: HermesPr) -> int | None:
-    """Grava os arquivos na branch; devolve o PR já aberto nela (só com ``reuse_branch``)."""
-    message = pr.commit_message or pr.title
-    if not pr.reuse_branch:
-        prs.open_branch_with_files(pr.branch, pr.from_sha, pr.files, message)
-        return None
-    found = [n for n, b in prs.open_prs_with_prefix(pr.branch) if b == pr.branch]
-    if found or prs.branch_exists(pr.branch):
-        prs.rebase_branch_with_files(pr.branch, pr.from_sha, pr.files, message)
-    else:
-        prs.open_branch_with_files(pr.branch, pr.from_sha, pr.files, message)
-    return found[0] if found else None
-
-
 def open_hermes_pr(prs: PullRequests, pr: HermesPr) -> list[str]:
     """Cria branch e PR, fecha os substituídos e liga o auto-merge se pedido.
 
-    Com ``reuse_branch``, um PR já aberto na mesma branch é atualizado em vez de duplicado.
+    Repetir o pedido (reexecução) completa o que faltou; ver ``services/pr_branch``.
     """
     return open_hermes_pr_numbered(prs, pr)[1]
 
 
-def open_hermes_pr_numbered(prs: PullRequests, pr: HermesPr) -> tuple[int, list[str]]:
-    """Como ``open_hermes_pr``, devolvendo também o número do PR."""
-    existing = _prepare_branch(prs, pr)
-    if existing is not None:
-        number, node_id = existing, ""
-        url = prs.update(number, pr.title, pr.body)
-        line = f"PR #{number} já estava aberto: atualizado ({url})"
-    else:
-        number, node_id, url = prs.create(pr.branch, pr.base, pr.title, pr.body)
-        line = f"PR #{number} aberto: {url}"
+def open_hermes_pr_numbered(prs: PullRequests, pr: HermesPr) -> tuple[int | None, list[str]]:
+    """Como ``open_hermes_pr``, devolvendo também o número do PR (``None``: já mergeado)."""
+    message = pr.commit_message or pr.title
+    spec = PrSpec(pr.branch, pr.from_sha, pr.base, pr.files, pr.title, pr.body, message)
+    done = ensure_pr(prs, spec)
+    if done.merged:
+        return None, [done.line]
+    number = done.number
     note = superseded_comment(pr.brand, f"{pr.superseded_note} por #{number}.")
     closed = prs.close_open_with_prefix(pr.supersede, number, note, SUPERSEDED_LABEL)
-    warning = try_auto_merge(prs, number, node_id) if pr.automatic and node_id else []
-    lines = [line, *warning, *(f"PR #{n} fechado (substituído)" for n in closed)]
+    warning = try_auto_merge(prs, number, done.node_id) if pr.automatic else []
+    lines = [done.line, *warning, *(f"PR #{n} fechado (substituído)" for n in closed)]
     if pr.notice is not None and pr.outbox is not None:
         touched = [p[0] for p in map(parse_overlay_path, pr.files) if p is not None]
-        pr.outbox.add(pr.notice.with_targets(touched).with_link("Abrir PR", url))
+        pr.outbox.add(pr.notice.with_targets(touched).with_link("Abrir PR", done.url))
     return number, lines + _ask_reviews(prs, number, pr)
 
 

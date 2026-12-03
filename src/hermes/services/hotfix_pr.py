@@ -80,13 +80,25 @@ def _targets(report: HermesReport, tree: FileTree, env: str) -> dict[str, Hotfix
     return {t: HotfixTarget(i, d, versions.get(t)) for t, (i, d) in changes.items()}
 
 
-def _taken(prs: PullRequests) -> list[int]:
-    """Números já usados por PRs urgentes abertos (dois hotfixes ao mesmo tempo)."""
-    heads = (
-        branch.removeprefix(HOTFIX_PR_BRANCH_PREFIX).split("-", 1)[0]
-        for _, branch in prs.open_prs_with_prefix(HOTFIX_PR_BRANCH_PREFIX)
-    )
-    return [int(h) for h in heads if h.isdigit()]
+def _number(prs: PullRequests, tree: FileTree, sha: str) -> int:
+    """Número do hotfix deste commit: o que ele já tem (reexecução) ou o próximo livre.
+
+    Contam como usados os números de PRs urgentes abertos (dois hotfixes ao mesmo tempo).
+    """
+    mine = [
+        n
+        for b in prs.branches_with_prefix(HOTFIX_PR_BRANCH_PREFIX)
+        if (n := _branch_number(b)) is not None and b == hotfix_branch(n, sha)
+    ]
+    if mine:
+        return min(mine)
+    heads = (_branch_number(b) for _, b in prs.open_prs_with_prefix(HOTFIX_PR_BRANCH_PREFIX))
+    return next_hotfix_number(tree.list_files(), [n for n in heads if n is not None])
+
+
+def _branch_number(branch: str) -> int | None:
+    head = branch.removeprefix(HOTFIX_PR_BRANCH_PREFIX).split("-", 1)[0]
+    return int(head) if head.isdigit() else None
 
 
 def build_record(
@@ -102,7 +114,7 @@ def build_record(
     hours = policy.posmortem_horas if policy is not None else 48
     merged = parse_time(origin.merged_at) if origin.merged_at else datetime.now(UTC)
     return HotfixRecord.create(
-        next_hotfix_number(tree.list_files(), _taken(prs)),
+        _number(prs, tree, data.ctx.head_sha),
         merged,
         hours,
         incident=incident_key(origin.title) or "sem-incidente",
@@ -128,7 +140,7 @@ def _close_chain(prs: PullRequests, data: HotfixInput, record: HotfixRecord, pr:
 
 def open_urgent(
     prs: PullRequests, tree: FileTree, data: HotfixInput, record: HotfixRecord
-) -> tuple[int, list[str]]:
+) -> tuple[int | None, list[str]]:
     """Abre o PR urgente e fecha a candidata e a promoção de produção abertas."""
     ctx, env = data.ctx, record.environment
     policy = data.config.ciclo.hotfix
@@ -152,6 +164,8 @@ def open_urgent(
         outbox=ctx.outbox,
     )
     number, lines = open_hermes_pr_numbered(prs, pr)
+    if number is None:
+        return None, lines
     return number, lines + _close_chain(prs, data, record, number)
 
 

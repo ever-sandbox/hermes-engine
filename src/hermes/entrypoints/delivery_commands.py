@@ -33,7 +33,7 @@ from hermes.entrypoints.event_context import (
 )
 from hermes.entrypoints.maintenance_context import LineEvent, line_event
 from hermes.entrypoints.notify_commands import flush, outbox_for
-from hermes.services.candidate import ReleaseContext
+from hermes.services.candidate import ReleaseContext, Tagger
 from hermes.services.hotfix_pr import HotfixInput
 from hermes.services.maintenance_delivery import open_line_hotfix
 from hermes.services.on_demand import promote_on_demand, requested_targets
@@ -127,7 +127,7 @@ def _hooks(
             ),
         ),
         was_rolled_back=lambda env: was_rolled_back(repo, head, env),
-        tag_candidate=lambda candidate: tag_candidate(args.repo, candidate, _registry_auth()),
+        tag_candidate=_tagger(args, prs, base),
         release=lambda env, number: _release(
             args.repo, prs, release_items(Worktree(args.repo), env, number), announce(env)
         ),
@@ -151,6 +151,12 @@ def _release(
     tagger = partial(tag_images, root, auth=_registry_auth())
     releases = Releases(prs.gh, prs.repo)
     return notes + publish_release(releases, repo, tagger, items, units, announce)
+
+
+def _tagger(args: argparse.Namespace, prs: PullRequests, base: str) -> Tagger:
+    """Grava ``rc.<N>``; a etiqueta só acompanha candidata que ainda não está na main."""
+    on_main = partial(prs.file_exists, base)
+    return lambda found: tag_candidate(args.repo, found, _registry_auth(), on_main)
 
 
 def _main_config_text(args: argparse.Namespace) -> str | None:
@@ -179,7 +185,7 @@ def _promote_on_demand(args: argparse.Namespace) -> int:
         targets=requested_targets(args.target),
         outbox=outbox,
     )
-    tagger = partial(tag_candidate, args.repo, auth=_registry_auth())
+    tagger = _tagger(args, prs, base)
     result = promote_on_demand(prs, Worktree(args.repo), config, ctx, args.ambiente, tagger)
     out = sys.stdout if result.code is ExitCode.PASS else sys.stderr
     prefix = "" if result.code is ExitCode.PASS else "✗ "

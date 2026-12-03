@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from hermes.adapters.containers import RunResult
 from hermes.contracts.report import HermesReport
 from hermes.domain.targets import Target
 from hermes.entrypoints.cli import main
@@ -63,12 +64,12 @@ class _Runner:
     def __init__(self) -> None:
         self.published: list[str] = []
 
-    async def publish_image(self, dockerfile: str, *_: Any) -> str:
+    async def publish_image(self, dockerfile: str, *_: Any) -> RunResult:
         self.published.append(dockerfile)
-        return "ghcr.io/acme/x@sha256:" + "1" * 64
+        return RunResult(True, 0, "ghcr.io/acme/x@sha256:" + "1" * 64, 0)
 
     async def crane(self, *_: Any) -> Any:
-        return type("R", (), {"ok": True, "log": ""})()
+        return RunResult(False, 1, "MANIFEST_UNKNOWN", 0)
 
 
 def test_publish_only_skips_the_other_targets(tmp_path: Path) -> None:
@@ -87,6 +88,6 @@ def test_publish_only_skips_the_other_targets(tmp_path: Path) -> None:
         token="x",
         publish_only=frozenset({"api"}),
     )
-    artifacts, _ = asyncio.run(_images(runner, tmp_path, targets, opts))  # type: ignore[arg-type]
+    artifacts, _, _ = asyncio.run(_images(runner, tmp_path, targets, opts))  # type: ignore[arg-type]
     assert [a.target for a in artifacts] == ["api"]
     assert runner.published == [targets[0].dockerfile]

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 
 from hermes.domain.findings import Finding, FindingClass, Severity
@@ -32,10 +33,17 @@ def test_waiver_without_target_covers_the_whole_repository() -> None:
 
 
 def test_critical_vulnerability_and_other_gates_are_never_waived() -> None:
-    critical = _finding("VUL001", "loja-api", "CVE-2026-1 CRITICAL")
+    """Quem diz que há CRITICAL é o relatório estruturado (achado não dispensável)."""
+    critical = replace(_finding("VUL001", None, "achados resumidos"), waivable=False)
     other = _finding("SCA001", "loja-api")
     out, waived = waive([critical, other], [_waiver("vulnerability", None)], PATHS)
     assert [f.severity for f in out] == [Severity.BLOCK, Severity.BLOCK]
     assert waived == set()
     assert gate_of("SIG002") is Gate.SIGNATURE
     assert gate_of("PRD001") is None
+
+
+def test_the_word_critical_in_the_text_decides_nothing() -> None:
+    high = _finding("VUL001", None, "HIGH CVE-2026-1: pacote critical-path 1.0 (CRITICAL no nome)")
+    out, _ = waive([high], [_waiver("vulnerability", None)], PATHS)
+    assert out[0].severity is Severity.INFO

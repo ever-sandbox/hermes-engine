@@ -10,18 +10,22 @@ from typing import Any
 
 from hermes import __version__
 from hermes.adapters.git import GitRepo
-from hermes.adapters.github import client_from_env
+from hermes.adapters.github import GitHubError, client_from_env
 from hermes.adapters.yaml_loader import ContractError, load_contract, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig, Identity
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.branding import Brand
-from hermes.domain.ci_event import EventFacts, facts_from_event
+from hermes.domain.ci_event import EventFacts, facts_from_event, head_branch
 from hermes.domain.dev_mode import DevModeSources, effective_dev_mode
 from hermes.domain.findings import Finding
 from hermes.domain.org_setup import ungoverned_finding
 from hermes.services.approvals import with_org_approvers
 
+NO_ORG_ENV = "HERMES_SEM_ORG"
+"""Variable do Actions: ``true`` desiste da org de propósito (só vale se ela não for legível)."""
+
 __all__ = [
+    "NO_ORG_ENV",
     "brand",
     "changed_files",
     "dev_mode",
@@ -57,7 +61,7 @@ def _with_queued_pr(facts: EventFacts) -> EventFacts:
     return replace(
         facts,
         pr_title=pr.get("title"),
-        pr_branch=pr.get("head", {}).get("ref"),
+        pr_branch=head_branch(pr),
         pr_author=(pr.get("user") or {}).get("login"),
         pr_body=pr.get("body"),
     )
@@ -80,14 +84,35 @@ def changed_files(args: argparse.Namespace, facts: EventFacts) -> list[str]:
 
 
 def org_text(args: argparse.Namespace, slug: str) -> tuple[str | None, str]:
-    """hermes-org.yml local (--org) ou do repo ``.github`` da org (fonte da verdade no CI)."""
+    """hermes-org.yml local (--org) ou do repo ``.github`` da org (fonte da verdade no CI).
+
+    No Actions, org ilegível é falha fechada: sem ela não há piso, aprovadores nem identidade de
+    assinatura. Fora do Actions (dev local), segue sem org.
+    """
     if getattr(args, "org", None):
         return Path(args.org).read_text(encoding="utf-8"), args.org
-    if not os.environ.get("GITHUB_TOKEN") or "/" not in slug:
-        return None, "hermes-org.yml"
+    actions = os.environ.get("GITHUB_ACTIONS") == "true"
+    token = os.environ.get("GITHUB_TOKEN") or (os.environ.get("HERMES_TOKEN") if actions else None)
+    if not token or "/" not in slug:
+        return _without_org("hermes-org.yml", "sem token para ler a org", actions)
     owner = slug.split("/", 1)[0]
-    found = client_from_env().read_file(f"{owner}/.github", "hermes-org.yml")
-    return (found[0] if found else None), f"{owner}/.github:hermes-org.yml"
+    source = f"{owner}/.github:hermes-org.yml"
+    found = client_from_env({"GITHUB_TOKEN": token}).read_file(f"{owner}/.github", "hermes-org.yml")
+    if found is None:
+        return _without_org(source, "arquivo não encontrado ou sem acesso (404)", actions)
+    return found[0], source
+
+
+def _without_org(source: str, why: str, actions: bool) -> tuple[None, str]:
+    """Segue sem org só fora do Actions ou com a desistência explícita (``HERMES_SEM_ORG``)."""
+    if actions and os.environ.get(NO_ORG_ENV) != "true":
+        msg = (
+            f"{source}: {why}. O Hermes não avalia sem a configuração da org. Confira se o "
+            "repositório .github existe na org, tem o hermes-org.yml e pode ser lido pelo token "
+            f"do job. Uso sem org de propósito: crie a variable {NO_ORG_ENV}=true (ADR 0005)."
+        )
+        raise GitHubError(msg)
+    return None, source
 
 
 def repo_config(

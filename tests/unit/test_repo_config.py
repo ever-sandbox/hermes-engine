@@ -88,14 +88,14 @@ def test_override_path_must_stay_in_repo(path: str) -> None:
 def test_pr_approvers_come_from_the_base(tmp_path: Path) -> None:
     """O PR não troca a própria lista de aprovadores: com hermes.yml na base, vale a base."""
     base = Path("examples/hermes.yml").read_text(encoding="utf-8")
-    head = base.replace("acme*leads", "intruso")
+    head = base.replace("acme*leads", "fulano")
     (tmp_path / "hermes.yml").write_text(head, encoding="utf-8")
     args = argparse.Namespace(repo=tmp_path)
 
     def approvers(config: HermesRepoConfig) -> set[str]:
         return {a for env in config.ciclo.ambientes for a in env.aprovadores}
 
-    assert "intruso" in approvers(repo_config(args, None, "org"))
+    assert "fulano" in approvers(repo_config(args, None, "org"))
     from_base = approvers(repo_config(args, None, "org", base_text=base))
-    assert "intruso" not in from_base
+    assert "fulano" not in from_base
     assert "acme*leads" in from_base

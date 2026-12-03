@@ -97,3 +97,6 @@ sentidos). Exige o hotfix ligado.
   sempre vazio.
 - O digest não tem ligação criptográfica com o commit da linha (HOT008, aprovação e SIG002).
 - Só o primeiro ambiente de produção recebe a linha, como no hotfix.
+
+**Atualização.** Com as linhas desligadas, PR ou push em `release/**` é avaliado como antes, mas
+não publica mais o status `Hermes CI` (ADR 0006).

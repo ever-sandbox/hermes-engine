@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from hermes.adapters.github_prs import PrSummary
+from hermes.adapters.github_prs import BranchPr, PrSummary
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
 from hermes.contracts.repo_config import HermesRepoConfig
@@ -12,11 +12,13 @@ from hermes.contracts.report import Artifact
 from hermes.domain.ci_event import EventFacts
 from hermes.domain.hotfix import HotfixRecord, record_path
 from hermes.domain.promotion import Origin, origin_path, overlay_path
+from hermes.services import hotfix_pr
 from hermes.services.candidate import ReleaseContext
 from hermes.services.hotfix_pr import HotfixInput, open_hotfix
 from hermes.services.overlays import SUPERSEDED_LABEL
 from hermes.services.promote import PromoteHooks, PromoteInput, promote
 from hermes.services.release import hotfix_release_items
+from tests.unit.pr_fakes import BranchFakes
 from tests.unit.test_hotfix_rules import hermes_yml
 
 D1, D2, D3 = ("sha256:" + c * 64 for c in "123")
@@ -27,7 +29,7 @@ ORIGIN = PrSummary(
 )
 
 
-class FakePRs:
+class FakePRs(BranchFakes):
     repo = "acme/servico"
     reviews_asked: list[tuple[int, tuple[str, ...], tuple[str, ...]]]
 
@@ -197,3 +199,17 @@ def test_hotfix_release_items_use_the_record(tmp_path: Path) -> None:
     items, notes = hotfix_release_items(Worktree(tmp_path), "prod", 2)
     assert notes == []
     assert [(i.version, i.commit, i.label) for i in items] == [("1.2.4", SHA, "Hotfix 2")]
+
+
+def test_rerun_reuses_the_hotfix_number_of_the_commit() -> None:
+    """O PR urgente é um só por commit."""
+    prs = FakePRs()
+    branch = f"hermes/hotfix-4-{SHA[:7]}"
+    prs.known = {branch: BranchPr(8, "n", "https://example/pr/8", "open")}
+    assert hotfix_pr._number(prs, _EmptyTree(), SHA) == 4  # type: ignore[arg-type]
+    assert hotfix_pr._number(prs, _EmptyTree(), "f" * 40) == 2  # type: ignore[arg-type]
+
+
+class _EmptyTree:
+    def list_files(self) -> tuple[str, ...]:
+        return ()

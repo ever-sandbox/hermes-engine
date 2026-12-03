@@ -12,11 +12,12 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from hermes.adapters.git import GitRepo
+from hermes.adapters.containers import ContainerInfraError
+from hermes.adapters.git import GitError, GitRepo
 from hermes.adapters.github import GitHubClient, GitHubError, client_from_env
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree, write_output
-from hermes.adapters.yaml_loader import load_contract, parse_contract
+from hermes.adapters.yaml_loader import ContractError, load_contract, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import HermesReport
@@ -40,6 +41,7 @@ from hermes.entrypoints.event_context import (
     trusted_repo_text,
 )
 from hermes.entrypoints.maintenance_context import (
+    is_proven_rollback,
     line_checks_enabled,
     line_event,
     line_gate,
@@ -51,10 +53,11 @@ from hermes.services.ci_run import CiContext, run_ci
 from hermes.services.execute import ExecOptions
 from hermes.services.freeze import FreezeCheck, frozen_environment_findings
 from hermes.services.hotfix_rules import HotfixCheck, hotfix_findings, overdue_warning
+from hermes.services.infra import aborted_report, infra_finding
 from hermes.services.org_setup import apply_steps, plan_setup
 from hermes.services.release_policy import ReleaseCheck, release_findings
 from hermes.services.report_markdown import COMMENT_MARKER, report_markdown
-from hermes.services.validation import load_org
+from hermes.services.validation import config_error, load_org
 
 __all__ = ["register"]
 
@@ -132,7 +135,8 @@ def _approval_findings(
         if is_hermes_hotfix(pr)
         else production_findings(prs, config, facts.pr_number, changed, dev_mode)
     )
-    lost = main_regressions(args, check, pr, hotfix.allowed, gate is not None)
+    rollback = is_proven_rollback(args, facts)
+    lost = [] if rollback else main_regressions(args, check, hotfix.allowed, gate is not None)
     return [*hotfix.findings, *production, *release_findings(prs, check), *lost]
 
 
@@ -152,6 +156,7 @@ def _freeze_findings(args: argparse.Namespace, facts: EventFacts) -> list[Findin
         changed=changed_files(args, facts),
         read_base=partial(GitRepo(args.repo).read_file, facts.base_sha),
         read_head=Worktree(args.repo).read,
+        rollback=partial(is_proven_rollback, args, facts),
     )
     return frozen_environment_findings(check)
 
@@ -161,6 +166,40 @@ def _line_prs(slug: str) -> PullRequests:
 
 
 def _ci(args: argparse.Namespace) -> int:
+    """``hermes ci``. Se a avaliação não termina, o relatório sai com o motivo (o portal e o
+    comentário do PR dependem dele) e o erro segue para o código de saída de sempre."""
+    try:
+        return _evaluate(args)
+    except (GitError, GitHubError, ContainerInfraError) as exc:
+        _write_aborted(args, infra_finding("hermes ci", str(exc)))
+        raise
+    except (ContractError, FileNotFoundError, ValueError) as exc:
+        fix = "Corrija a configuração indicada na mensagem."
+        _write_aborted(args, config_error("CFG001", str(exc), fix, "."))
+        raise
+
+
+def _evaluated_sha(args: argparse.Namespace) -> str:
+    """Commit avaliado (head do PR); se nem o evento puder ser lido, o do job."""
+    try:
+        return event_facts(args).head_sha
+    except (GitError, GitHubError, OSError, KeyError, ValueError):
+        return os.environ.get("GITHUB_SHA", "")
+
+
+def _write_aborted(args: argparse.Namespace, finding: Finding) -> None:
+    sha = _evaluated_sha(args)
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
+    report = aborted_report(slug, sha, event, args.engine_ref, run_url(), finding)
+    if report is not None:
+        write_output(args.report, report.model_dump_json(by_alias=True, indent=2) + "\n")
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary:
+            write_output(Path(summary), report_markdown(report), append=True)
+
+
+def _evaluate(args: argparse.Namespace) -> int:
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     org, org_source = org_text(args, slug)
     floor, policy = load_org(org, org_source)
@@ -204,13 +243,19 @@ def _contexts(
 ) -> list[str]:
     """``Hermes CI`` e, em evento de linha com as linhas ligadas na main, ``Hermes Linha``.
 
+    O status é por commit, e o mesmo commit pode ser head de PRs para bases diferentes. Só o
+    avaliado contra a branch padrão (ou uma linha ligada) publica: quem governa a avaliação é a
+    base, e a de outra branch não vale para a main.
+
     O segundo é exigido pelo ruleset das linhas: um engine que não as conhece nunca o publica,
     e o merge fica bloqueado (falha fechada, como no ADR 0006)."""
-    if facts.line_branch is None:
+    if facts.targets_default:
         return [REQUIRED_CHECK]
+    if facts.line_branch is None:
+        return []
     main = gh.read_file(slug, "hermes.yml")
     on = line_checks_enabled(main[0] if main else None, org_text(args, slug))
-    return [REQUIRED_CHECK, LINE_CHECK] if on else [REQUIRED_CHECK]
+    return [REQUIRED_CHECK, LINE_CHECK] if on else []
 
 
 def _status(args: argparse.Namespace) -> int:
@@ -224,12 +269,25 @@ def _status(args: argparse.Namespace) -> int:
     }
     slug = os.environ["GITHUB_REPOSITORY"]
     gh = client_from_env()
-    for context in _contexts(args, gh, slug, facts):
+    contexts = _contexts(args, gh, slug, facts)
+    for context in contexts:
         gh.call("POST", f"/repos/{slug}/statuses/{facts.head_sha}", {**body, "context": context})
-    sys.stdout.write(f"{REQUIRED_CHECK}: {state} em {facts.head_sha[:7]}\n")
+    base = facts.target_branch or "desconhecida"
+    note = f" (não publicado: {base} não é a branch padrão nem uma linha ligada)"
+    published = "" if contexts else note
+    sys.stdout.write(f"{REQUIRED_CHECK}: {state} em {facts.head_sha[:7]}{published}\n")
     if failures and facts.trusted:
         notify_failure(args, slug, facts.head_sha, "; ".join(failures))
     return ExitCode.CHECK_FAILED if failures else ExitCode.PASS
+
+
+def _org_or_none(args: argparse.Namespace, slug: str) -> OrgText:
+    """Identidade da org para o comentário, que nunca falha por causa dela."""
+    try:
+        return org_text(args, slug)
+    except (GitHubError, OSError) as error:
+        sys.stderr.write(f"⚠ comentário sem a identidade da org: {error}\n")
+        return None, "hermes-org.yml"
 
 
 def _comment(args: argparse.Namespace) -> int:
@@ -240,7 +298,7 @@ def _comment(args: argparse.Namespace) -> int:
         sys.stdout.write("sem PR, HERMES_TOKEN ou relatório: comentário não publicado\n")
         return ExitCode.PASS
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
-    org, org_source = org_text(args, slug)
+    org, org_source = _org_or_none(args, slug)
     report = HermesReport.model_validate_json(args.report.read_text(encoding="utf-8"))
     body = report_markdown(report, brand(org, org_source, slug))
     try:

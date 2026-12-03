@@ -14,6 +14,7 @@ from hermes.adapters.yaml_loader import load_yaml
 from hermes.domain.config_check import image_findings
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.logs import summarize_log
+from hermes.services.infra import infra_finding
 
 __all__ = ["overlay_image_findings", "validate_overlays"]
 
@@ -30,7 +31,12 @@ def overlay_image_findings(tree: Worktree, overlays: Sequence[str]) -> list[Find
 async def validate_overlays(runner: ContainerRunner, overlays: Sequence[str]) -> list[Finding]:
     """CFG010 de cada overlay que não renderiza ou não passa no kubeconform."""
     results = await asyncio.gather(*(runner.validate_overlay(d) for d in overlays))
-    return [
+    infra = [
+        infra_finding(f"validação do overlay {d}", r.log)
+        for d, r in zip(overlays, results, strict=True)
+        if r.infra
+    ]
+    return infra + [
         Finding(
             "CFG010",
             Severity.BLOCK,
@@ -42,5 +48,5 @@ async def validate_overlays(runner: ContainerRunner, overlays: Sequence[str]) ->
             waivable=False,
         )
         for directory, result in zip(overlays, results, strict=True)
-        if not result.ok
+        if not result.ok and not result.infra
     ]

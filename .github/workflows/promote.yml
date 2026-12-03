@@ -54,6 +54,7 @@ jobs:
           HERMES_TARGET: ${{ inputs.target }}
           HERMES_MOTIVO: ${{ inputs.motivo }}
           HERMES_TOKEN: ${{ secrets.hermes-token }}
+          HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
           HERMES_TEAMS_WEBHOOK: ${{ secrets.teams-webhook }}
           HERMES_TEAMS_CANAIS: ${{ secrets.teams-canais }}
           GITHUB_TOKEN: ${{ github.token }}

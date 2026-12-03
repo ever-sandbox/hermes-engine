@@ -27,3 +27,7 @@ versão em minutos. Sem smoke, uma promoção quebrada seguia na cadeia.
 
 **Consequências.** Toda reversão é um PR com trilha. O smoke em contêiner valida a imagem, não
 o ambiente; com cluster, configure `urls` para testar o ambiente real.
+
+**Atualização.** `smoke: true` num ambiente sem nenhum target com check em `alvos.smoke` passa sem
+testar nada. O CI avisa (CFG014, sem bloquear). Com ao menos um check, os targets sem check
+continuam pulados.

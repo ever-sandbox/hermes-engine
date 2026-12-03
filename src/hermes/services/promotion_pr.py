@@ -72,7 +72,6 @@ def open_promotion(prs: PullRequests, tree: Worktree, ctx: ReleaseContext, move:
         approvers=move.env.approvers if move.env.production else (),
         commit_message=f"chore(hermes): promover {move.env.name}",
         brand=ctx.brand,
-        reuse_branch=ctx.requested is not None,
         notice=None if move.env.automatic else _pending(tree, move),
         outbox=ctx.outbox,
     )

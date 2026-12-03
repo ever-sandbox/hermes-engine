@@ -28,3 +28,13 @@ errada) passava no PR e só aparecia depois do merge, com a main já quebrada pa
   Sem cache de camadas entre execuções, conte de 1 a 5 minutos por onda com imagem.
 - O relatório ganha o gate `build` ("Build da imagem (sem publicar)") e o enum `Gate` do
   `hermes-report.json` ganha o valor `build` (mudança compatível: só acrescenta).
+
+**Atualização: infraestrutura não é erro do dev.** Só viram `BLD001` as falhas do próprio
+Dockerfile (comando que saiu com erro, arquivo ou imagem base que não existe, sintaxe). Rede,
+registry ou Dagger fora do ar viram `INF001`, com código de saída 4 e o gate em `error`. Vale para
+todos os gates em contêiner, para o `config-validacao` e para a publicação na main, que para na
+primeira falha e mantém no relatório o que já publicou. O `hermes-report.json` é gravado mesmo
+quando a avaliação aborta (Dagger, git, API do GitHub ou configuração inválida), sem traceback.
+Registry que não responde à consulta de `hash-<conteúdo>` não conta como imagem ausente.
+Falha de rede **dentro** de um comando do build (por exemplo, `npm ci` sem rede) ainda é vista como
+falha do comando.

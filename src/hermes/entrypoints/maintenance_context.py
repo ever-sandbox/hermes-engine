@@ -12,6 +12,7 @@ from functools import partial
 
 from hermes.adapters.git import GitRepo
 from hermes.adapters.github_prs import PullRequests
+from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig
 from hermes.contracts.repo_config import HermesRepoConfig
@@ -20,7 +21,7 @@ from hermes.domain.findings import Finding, Severity
 from hermes.domain.freeze import PrIdentity
 from hermes.domain.maintenance import LINE_PREFIX, lines_on
 from hermes.domain.maintenance_rules import line_finding
-from hermes.entrypoints.event_context import repo_config
+from hermes.entrypoints.event_context import changed_files, repo_config
 from hermes.services.ci_run import LineRun
 from hermes.services.hotfix_rules import base_hotfix, records_in
 from hermes.services.maintenance import Line, line_version, open_line
@@ -28,9 +29,11 @@ from hermes.services.maintenance_delivery import LineGate
 from hermes.services.maintenance_pr import LinePr, line_pr_findings, line_push_findings
 from hermes.services.maintenance_regression import RegressionCheck, regression_findings
 from hermes.services.release_policy import ReleaseCheck
+from hermes.services.rollback_proof import proven_rollback
 
 __all__ = [
     "LineEvent",
+    "is_proven_rollback",
     "line_checks_enabled",
     "line_event",
     "line_gate",
@@ -133,18 +136,24 @@ def line_gate(
     return LineGate(prs, line_at, _tip, config, facts.default_branch)
 
 
+def is_proven_rollback(args: argparse.Namespace, facts: EventFacts) -> bool:
+    """PR de rollback do Hermes que só volta digests já usados no ambiente."""
+    pr = PrIdentity(facts.pr_number or 0, facts.pr_title, facts.pr_branch)
+    if not pr.is_hermes_rollback or facts.base_sha is None:
+        return False
+    changed, tree = changed_files(args, facts), Worktree(args.repo)
+    return proven_rollback(GitRepo(args.repo), facts.base_sha, changed, tree.read)
+
+
 def main_regressions(
     args: argparse.Namespace,
     check: ReleaseCheck,
-    pr: PrIdentity,
     exempt: frozenset[tuple[str, str]],
     enabled: bool,
 ) -> list[Finding]:
     """LIN008 no PR para a main. Sem registro de linha e com as linhas desligadas, nada muda.
 
     ``exempt``: alvos que o PR urgente (já conferido) leva pela própria linha."""
-    if pr.is_hermes_rollback:
-        return []
     records = [r for r in records_in(check.read_base, check.base_files) if r.line]
     lines = GitRepo(args.repo).remote_branches(LINE_PREFIX) if enabled else ()
     if not records and not lines:

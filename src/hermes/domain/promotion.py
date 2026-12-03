@@ -165,16 +165,24 @@ def with_image_digest(
     return result
 
 
+_DECISIONS = frozenset({"APPROVED", "CHANGES_REQUESTED", "DISMISSED"})
+
+
 def valid_approvers(
     reviews: Iterable[tuple[str, str]],
     author: str,
     allowed: Iterable[str] | None,
     allow_author: bool = False,
 ) -> list[str]:
-    """Quem aprovou e conta: última revisão APPROVED, permitido, e não o autor (salvo modo dev)."""
+    """Quem aprovou e conta: última decisão APPROVED, permitido, e não o autor (salvo modo dev).
+
+    Comentário (COMMENTED) não é decisão: não anula a aprovação. CHANGES_REQUESTED e DISMISSED
+    anulam.
+    """
     latest: dict[str, str] = {}
     for user, state in reviews:
-        latest[user] = state
+        if state in _DECISIONS:
+            latest[user] = state
     allowed_set = set(allowed) if allowed is not None else None
     return sorted(
         user

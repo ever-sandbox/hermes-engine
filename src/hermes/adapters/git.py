@@ -55,8 +55,8 @@ class GitRepo:
 
     def list_files(self, rev: str) -> tuple[str, ...]:
         """Todos os arquivos versionados numa revisão."""
-        out = self._run("ls-tree", "-r", "--name-only", rev)
-        return tuple(line for line in out.splitlines() if line)
+        out = self._run("ls-tree", "-r", "-z", "--name-only", rev)  # -z: nomes sem aspas
+        return tuple(name for name in out.split("\0") if name)
 
     def read_file(self, rev: str, path: str) -> str | None:
         """Conteúdo de um arquivo numa revisão, ou ``None`` se não existir nela."""

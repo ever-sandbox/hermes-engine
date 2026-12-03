@@ -24,6 +24,7 @@ from hermes.domain.rollback import (
 )
 from hermes.services.outbox import Outbox
 from hermes.services.overlays import try_auto_merge
+from hermes.services.pr_branch import PrSpec, ensure_pr
 from hermes.services.pr_texts import rollback_body
 
 __all__ = [
@@ -121,6 +122,15 @@ def targets_in(repo: GitRepo, head: str, env: str) -> list[str]:
     return sorted(t for t, e in (x for x in found if x) if e == env)
 
 
+def _already_asked(prs: PullRequests, branch: str, env: str) -> Files:
+    """Overlays do rollback já aberto neste commit: pedir outro target não desfaz o primeiro."""
+    found = prs.pr_for_branch(branch)
+    if found is None or found.state != "open":
+        return {}
+    files = prs.files_at(found.number, branch)
+    return {p: c for p, c in files.items() if (o := parse_overlay_path(p)) and o[1] == env}
+
+
 def open_rollback(prs: PullRequests, repo: GitRepo, req: RollbackRequest) -> list[str]:
     """Abre o PR de rollback. Ambiente automático ganha auto-merge; prod exige aprovação."""
     env, head = req.env, req.head
@@ -129,10 +139,13 @@ def open_rollback(prs: PullRequests, repo: GitRepo, req: RollbackRequest) -> lis
         return [f"rollback de {env.name}: nenhum digest anterior encontrado no histórico"]
     branch = rollback_branch(env.name, head)
     title = f"{ROLLBACK_PREFIX} {env.name} ({head[:7]})"
-    prs.open_branch_with_files(branch, head, files, title)
+    files = {**_already_asked(prs, branch, env.name), **files}
     body = rollback_body(req.brand, env, req.reason, files)
-    number, node_id, url = prs.create(branch, req.base_branch, title, body)
-    lines = [f"PR de rollback #{number} aberto: {url}"]
+    done = ensure_pr(prs, PrSpec(branch, head, req.base_branch, files, title, body, title))
+    lines = [f"rollback: {done.line}"]
+    if done.merged:
+        return lines
+    number, node_id, url = done.number, done.node_id, done.url
     if req.outbox is not None:
         targets = sorted(p[0] for p in map(parse_overlay_path, files) if p is not None)
         reason = req.notice_reason or req.reason

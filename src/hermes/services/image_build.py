@@ -20,8 +20,9 @@ from hermes.domain.logs import summarize_log
 from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Target
 from hermes.domain.waiving import GATE_RULE
+from hermes.services.infra import infra_judged
 
-__all__ = ["ImageBuilder", "build_waves", "reproduce_command"]
+__all__ = ["ImageBuilder", "build_waves", "judge_build", "reproduce_command"]
 
 Judged = tuple[GateResult, Finding | None]
 
@@ -37,7 +38,11 @@ def reproduce_command(target: Target) -> str:
     return f"docker build -f {target.dockerfile} ."
 
 
-def _judge(target: Target, enforcement: Enforcement, result: RunResult) -> Judged:
+def judge_build(target: Target, enforcement: Enforcement, result: RunResult) -> Judged:
+    """Gate ``build`` do alvo: BLD001 se o Dockerfile falhou, INF001 se foi infraestrutura."""
+    if result.infra:
+        what = f"build da imagem de {target.id}"
+        return infra_judged(Gate.BUILD, enforcement, what, result.log, target.id)
     status = CheckStatus.PASSED if result.ok else CheckStatus.FAILED
     gate = GateResult(gate=Gate.BUILD, target=target.id, enforcement=enforcement, status=status)
     if result.ok:
@@ -75,5 +80,5 @@ async def build_waves(
     for wave in waves:
         images = [t for t in wave if (root / t.dockerfile).is_file()]
         results = await asyncio.gather(*(builder.build_image(t.dockerfile) for t in images))
-        judged += [_judge(t, enforcement, r) for t, r in zip(images, results, strict=True)]
+        judged += [judge_build(t, enforcement, r) for t, r in zip(images, results, strict=True)]
     return judged

@@ -50,3 +50,17 @@ def test_waiver_with_code_is_blocked_but_alone_is_fine() -> None:
     with_code = compare_head(BRONZE, BRONZE, [], added, [".hermes/waivers.yml", "apps/a.cs"])
     assert [f.rule_id for f in with_code] == ["GOV008"]
     assert compare_head(BRONZE, BRONZE, [], added, [".hermes/waivers.yml"]) == ()
+
+
+def test_waiver_created_in_the_future_is_refused() -> None:
+    """O limite de validade conta de uma data que já passou."""
+    future = _w(days=60, start=date(2030, 1, 1))
+    active, findings = evaluate_waivers([future], TODAY, 90, NEVER)
+    assert active == ()
+    assert [(f.rule_id, f.severity.value, f.waivable) for f in findings] == [
+        ("WAI004", "block", False)
+    ]
+    tomorrow = _w(days=90, start=date(2026, 12, 2))
+    assert evaluate_waivers([tomorrow], TODAY, 90, NEVER)[0] == ()
+    today = _w(days=90, start=TODAY)
+    assert evaluate_waivers([today], TODAY, 90, NEVER)[0] == (today,)

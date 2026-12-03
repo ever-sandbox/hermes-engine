@@ -7,8 +7,9 @@ from typing import Any
 from urllib.parse import quote
 
 from hermes.adapters.github import GitHubClient, GitHubError
+from hermes.domain.hermes_branches import in_family
 
-__all__ = ["HERMES_BRANCH_PREFIX", "PrSummary", "PullRequests"]
+__all__ = ["HERMES_BRANCH_PREFIX", "BranchPr", "PrSummary", "PullRequests"]
 
 HERMES_BRANCH_PREFIX = "hermes/"
 """Branches que o Hermes cria e pode apagar sozinho."""
@@ -36,6 +37,23 @@ class PrSummary:
 
 
 @dataclass(frozen=True)
+class BranchPr:
+    """O PR de uma branch: ``state`` é ``open``, ``merged`` ou ``closed``."""
+
+    number: int
+    node_id: str
+    url: str
+    state: str
+
+
+def _branch_pr(pr: Mapping[str, Any]) -> BranchPr:
+    state = "merged" if pr.get("merged_at") else str(pr.get("state", ""))
+    return BranchPr(
+        int(pr["number"]), str(pr.get("node_id", "")), str(pr.get("html_url", "")), state
+    )
+
+
+@dataclass(frozen=True)
 class PullRequests:
     """PRs de um repositório (``owner/nome``)."""
 
@@ -54,6 +72,24 @@ class PullRequests:
         )
         self._write_files(branch, files, message)
 
+    def complete_branch(
+        self, branch: str, from_sha: str, files: Mapping[str, str | None], message: str
+    ) -> None:
+        """Termina uma branch que já existe: grava só o que falta ou difere.
+
+        Branch com arquivo a mais (ou fora de ``from_sha``) é refeita do zero; branch ainda sem
+        commit recebe todos os arquivos, como se fosse nova.
+        """
+        path = f"/repos/{self.repo}/compare/{from_sha}...{quote(branch, safe='')}"
+        found = self.gh.get(path) or {}
+        changed = {str(f["filename"]) for f in found.get("files") or []}
+        if found.get("status") == "identical":
+            self._write_files(branch, files, message)
+        elif found.get("status") == "ahead" and changed <= set(files):
+            self._write_files(branch, files, message, only_changed=True)
+        else:
+            self.rebase_branch_with_files(branch, from_sha, files, message)
+
     def rebase_branch_with_files(
         self, branch: str, onto_sha: str, files: Mapping[str, str | None], message: str
     ) -> None:
@@ -67,17 +103,17 @@ class PullRequests:
         self._write_files(branch, files, message)
 
     def open_prs_with_prefix(self, prefix: str) -> list[tuple[int, str]]:
-        """(número, branch) dos PRs abertos cuja branch começa com ``prefix``."""
-        pulls = self.gh.get(f"/repos/{self.repo}/pulls?state=open&per_page=100") or []
-        return [
-            (int(pr["number"]), str(pr["head"]["ref"]))
-            for pr in pulls
-            if str(pr["head"]["ref"]).startswith(prefix)
-        ]
+        """(número, branch) dos PRs abertos da família ``prefix`` (``<prefixo><sha7>``).
+
+        PR de fork fica de fora: a branch dele pode ter qualquer nome.
+        """
+        pulls = self.gh.get_all(f"/repos/{self.repo}/pulls?state=open") or []
+        heads = [(int(p["number"]), str(p["head"]["ref"])) for p in pulls if self._own(p)]
+        return [(number, branch) for number, branch in heads if in_family(branch, prefix)]
 
     def files_at(self, number: int, branch: str) -> dict[str, str | None]:
         """Arquivos que o PR altera, com o conteúdo na branch (``None`` = removido)."""
-        changed = self.gh.get(f"/repos/{self.repo}/pulls/{number}/files?per_page=100") or []
+        changed = self.gh.get_all(f"/repos/{self.repo}/pulls/{number}/files") or []
         result: dict[str, str | None] = {}
         for item in changed:
             path = str(item["filename"])
@@ -85,13 +121,20 @@ class PullRequests:
                 result[path] = None
                 continue
             found = self.gh.get(f"/repos/{self.repo}/contents/{path}?ref={branch}")
-            content = found.get("content", "") if isinstance(found, dict) else ""
-            result[path] = base64.b64decode(content).decode()
+            result[path] = _content(found) or ""
         return result
 
-    def _write_files(self, branch: str, files: Mapping[str, str | None], message: str) -> None:
+    def _write_files(
+        self,
+        branch: str,
+        files: Mapping[str, str | None],
+        message: str,
+        only_changed: bool = False,
+    ) -> None:
         for path, content in files.items():
             current = self.gh.get(f"/repos/{self.repo}/contents/{path}?ref={branch}")
+            if only_changed and content is not None and _content(current) == content:
+                continue
             sha = str(current["sha"]) if isinstance(current, dict) and "sha" in current else None
             body: dict[str, str] = {"message": message, "branch": branch}
             if sha is not None:
@@ -134,6 +177,36 @@ class PullRequests:
         who = ", ".join([*(f"@{u}" for u in people), *(f"time {t}" for t in teams)])
         return f"PR #{number}: revisão pedida a {who}"
 
+    def file_exists(self, branch: str, path: str) -> bool:
+        """Se o arquivo existe na branch agora (pela API, não pelo checkout)."""
+        return self.gh.get(f"/repos/{self.repo}/contents/{path}?ref={branch}") is not None
+
+    def pr_for_branch(self, branch: str) -> BranchPr | None:
+        """PR desta branch (do próprio repositório): o aberto, senão o mergeado, senão o fechado."""
+        head = f"{self.repo.split('/', 1)[0]}:{quote(branch, safe='')}"
+        pulls = self.gh.get_all(f"/repos/{self.repo}/pulls?state=all&head={head}") or []
+        found = [_branch_pr(p) for p in pulls if str(p["head"]["ref"]) == branch and self._own(p)]
+        order = ("open", "merged", "closed")
+        return min(found, key=lambda p: order.index(p.state), default=None)
+
+    def branches_with_prefix(self, prefix: str) -> set[str]:
+        """Branches com o prefixo: as que existem e as dos PRs recentes (mesmo já apagadas)."""
+        refs = self.gh.get_all(f"/repos/{self.repo}/git/matching-refs/heads/{prefix}") or []
+        pulls = (
+            self.gh.get(
+                f"/repos/{self.repo}/pulls?state=all&sort=created&direction=desc&per_page=100"
+            )
+            or []
+        )
+        names = {str(r["ref"]).removeprefix("refs/heads/") for r in refs}
+        names |= {str(p["head"]["ref"]) for p in pulls if self._own(p)}
+        return {n for n in names if n.startswith(prefix)}
+
+    def _own(self, pr: Mapping[str, Any]) -> bool:
+        """PR cuja branch é deste repositório (fork, ou fork apagado, nunca é do Hermes)."""
+        repo = (pr.get("head") or {}).get("repo") or {}
+        return str(repo.get("full_name", "")).lower() == self.repo.lower()
+
     def branch_exists(self, branch: str) -> bool:
         """Se a branch existe no repositório (aberta, fechada ou já mergeada sem apagar)."""
         return self.gh.get(f"/repos/{self.repo}/git/ref/heads/{branch}") is not None
@@ -141,22 +214,19 @@ class PullRequests:
     def close_open_with_prefix(
         self, prefix: str, keep: int, comment: str, label: str | None = None
     ) -> list[int]:
-        """Fecha PRs abertos cuja branch começa com ``prefix`` (exceto ``keep``), com a etiqueta,
-        e apaga a branch quando ela é do Hermes."""
+        """Fecha os PRs abertos da família ``prefix`` (exceto ``keep``), com a etiqueta, e apaga
+        a branch quando ela é do Hermes."""
         closed: list[int] = []
-        for pr in self.gh.get(f"/repos/{self.repo}/pulls?state=open&per_page=100") or []:
-            number = int(pr["number"])
-            if pr["head"]["ref"].startswith(prefix) and number != keep:
-                self.gh.call(
-                    "POST", f"/repos/{self.repo}/issues/{number}/comments", {"body": comment}
-                )
-                if label:
-                    self.gh.call(
-                        "POST", f"/repos/{self.repo}/issues/{number}/labels", {"labels": [label]}
-                    )
-                self.gh.call("PATCH", f"/repos/{self.repo}/pulls/{number}", {"state": "closed"})
-                self._delete_hermes_branch(str(pr["head"]["ref"]))
-                closed.append(number)
+        for number, branch in self.open_prs_with_prefix(prefix):
+            if number == keep:
+                continue
+            issue = f"/repos/{self.repo}/issues/{number}"
+            self.gh.call("POST", f"{issue}/comments", {"body": comment})
+            if label:
+                self.gh.call("POST", f"{issue}/labels", {"labels": [label]})
+            self.gh.call("PATCH", f"/repos/{self.repo}/pulls/{number}", {"state": "closed"})
+            self._delete_hermes_branch(branch)
+            closed.append(number)
         return closed
 
     def _delete_hermes_branch(self, branch: str) -> None:
@@ -174,7 +244,7 @@ class PullRequests:
     def upsert_comment(self, number: int, marker: str, body: str) -> None:
         """Cria ou atualiza o comentário do PR que contém ``marker`` (um só por PR)."""
         path = f"/repos/{self.repo}/issues/{number}/comments"
-        for comment in self.gh.get(f"{path}?per_page=100") or []:
+        for comment in self.gh.get_all(path) or []:
             if marker in str(comment.get("body", "")):
                 url = f"/repos/{self.repo}/issues/comments/{comment['id']}"
                 self.gh.call("PATCH", url, {"body": body})
@@ -198,13 +268,13 @@ class PullRequests:
     def author_and_reviews(self, number: int) -> tuple[str, list[tuple[str, str]]]:
         """Autor do PR e revisões (usuário, estado) em ordem cronológica."""
         pr = self.gh.get(f"/repos/{self.repo}/pulls/{number}") or {}
-        reviews = self.gh.get(f"/repos/{self.repo}/pulls/{number}/reviews?per_page=100") or []
+        reviews = self.gh.get_all(f"/repos/{self.repo}/pulls/{number}/reviews") or []
         author = str(pr.get("user", {}).get("login", ""))
         return author, [(str(r["user"]["login"]), str(r["state"])) for r in reviews]
 
     def pr_for_commit(self, sha: str) -> int | None:
         """PR cujo merge gerou o commit (squash), se houver."""
-        for pr in self.gh.get(f"/repos/{self.repo}/commits/{sha}/pulls") or []:
+        for pr in self.gh.get_all(f"/repos/{self.repo}/commits/{sha}/pulls") or []:
             if pr.get("merge_commit_sha") == sha:
                 return int(pr["number"])
         return None
@@ -233,7 +303,7 @@ class PullRequests:
         pr = self.gh.get(f"/repos/{self.repo}/pulls/{number}") or {}
         if not pr.get("merged"):
             return None
-        files = self.gh.get(f"/repos/{self.repo}/pulls/{number}/files?per_page=100") or []
+        files = self.gh.get_all(f"/repos/{self.repo}/pulls/{number}/files") or []
         return tuple(str(f["filename"]) for f in files)
 
     def is_team_member(self, org: str, team: str, user: str) -> bool:
@@ -243,7 +313,7 @@ class PullRequests:
 
     def current_labelers(self, number: int, label: str) -> list[str]:
         """Quem colocou a etiqueta, se ela ainda está no PR (remoção posterior anula)."""
-        events = self.gh.get(f"/repos/{self.repo}/issues/{number}/events?per_page=100") or []
+        events = self.gh.get_all(f"/repos/{self.repo}/issues/{number}/events") or []
         actors: list[str] = []
         for event in events:
             if (event.get("label") or {}).get("name") != label:
@@ -254,3 +324,10 @@ class PullRequests:
             elif event.get("event") == "unlabeled":
                 actors.clear()
         return actors
+
+
+def _content(found: Any) -> str | None:
+    """Texto de um arquivo devolvido pela API de conteúdo."""
+    if not isinstance(found, dict) or "content" not in found:
+        return None
+    return base64.b64decode(found["content"]).decode(errors="replace")

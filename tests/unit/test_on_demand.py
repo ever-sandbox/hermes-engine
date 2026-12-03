@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from hermes.adapters.github_prs import BranchPr
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import dump_yaml
 from hermes.contracts.repo_config import HermesRepoConfig
@@ -14,6 +15,7 @@ from hermes.domain.release import Candidate, candidate_path
 from hermes.services.candidate import ReleaseContext
 from hermes.services.on_demand import promote_on_demand, requested_targets
 from hermes.services.pr_texts import ManualRequest
+from tests.unit.pr_fakes import BranchFakes
 
 D1, D2, D3 = ("sha256:" + c * 64 for c in "123")
 SHA = "a" * 40
@@ -36,7 +38,7 @@ CONFIG = HermesRepoConfig.model_validate(
 ASKED = ManualRequest("maria", "cliente pediu a correção hoje")
 
 
-class FakePRs:
+class FakePRs(BranchFakes):
     repo = "acme/servico"
     reviews_asked: list[tuple[int, tuple[str, ...], tuple[str, ...]]]
 
@@ -57,9 +59,13 @@ class FakePRs:
         self.files = dict(files)
         self.calls.append(f"branch {branch}")
 
-    def rebase_branch_with_files(self, branch: str, sha: str, files: Any, message: str) -> None:
+    def complete_branch(self, branch: str, sha: str, files: Any, message: str) -> None:
         self.files = dict(files)
-        self.calls.append(f"rebase {branch}")
+        self.calls.append(f"completa {branch}")
+
+    def pr_for_branch(self, branch: str) -> BranchPr | None:
+        found = [n for n, b in self.open if b == branch]
+        return BranchPr(found[0], "node", "https://example/pr/15", "open") if found else None
 
     def open_prs_with_prefix(self, prefix: str) -> list[tuple[int, str]]:
         return [(n, b) for n, b in self.open if b.startswith(prefix)]
@@ -200,7 +206,7 @@ def test_open_pr_on_the_same_branch_is_updated_not_duplicated(tmp_path: Path) ->
     result, _ = _run(tmp_path, "homolog", prs)
     assert result.lines[0] == "PR #15 já estava aberto: atualizado (https://example/pr/15)"
     assert prs.calls == [
-        f"rebase {branch}",
+        f"completa {branch}",
         "update #15 hermes: promover homolog (aaaaaaa)",
         "close #11",
     ]
@@ -212,7 +218,7 @@ def test_leftover_branch_without_open_pr_is_redone(tmp_path: Path) -> None:
     prs.branches.add("hermes/promover-homolog-aaaaaaa")
     _run(tmp_path, "homolog", prs)
     assert prs.calls[:2] == [
-        "rebase hermes/promover-homolog-aaaaaaa",
+        "completa hermes/promover-homolog-aaaaaaa",
         "pr hermes: promover homolog (aaaaaaa)",
     ]
 

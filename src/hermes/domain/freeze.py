@@ -5,8 +5,9 @@ PR aberto antes do congelamento: no CI do PR, quem decide é o ``pausar`` da bra
 (ADR 0003), e qualquer mudança de overlay, candidata ou aceite do ambiente congelado reprova.
 
 Exceção: o PR de rollback do próprio Hermes (título ``hermes: rollback`` e branch
-``hermes/rollback-``). Rollback é correção de emergência e devolve o ambiente a um digest que
-ele já usou; em produção continua exigindo a aprovação (PRD001).
+``hermes/rollback-``), se ele só devolve overlays a digests que o ambiente **já usou** (conferido
+no histórico da base). Título e branch são escolha de quem abre o PR: sozinhos não bastam. Em
+produção, o rollback continua exigindo a aprovação (PRD001).
 """
 
 from collections.abc import Collection, Iterable
@@ -31,19 +32,21 @@ class PrIdentity:
 
     @property
     def is_hermes_rollback(self) -> bool:
-        """PR de rollback aberto pelo Hermes (título e branch do Hermes)."""
+        """PR que se apresenta como rollback do Hermes (título e branch). Não prova nada sozinho:
+        a isenção ainda exige ``proven_rollback`` (``services/rollback_proof``)."""
         title, branch = (self.title or "").strip(), self.branch or ""
         return title.startswith(ROLLBACK_PREFIX) and branch.startswith(ROLLBACK_BRANCH_PREFIX)
 
 
 def freeze_findings(
-    touched: Iterable[tuple[str, str]], paused: Collection[str], pr: PrIdentity
+    touched: Iterable[tuple[str, str]], paused: Collection[str], rollback: bool = False
 ) -> list[Finding]:
     """ENV001 por ambiente congelado que o PR altera.
 
     ``touched`` são pares (caminho alterado, ambiente que ele muda); ``paused`` vem da base.
+    ``rollback``: PR de rollback do Hermes, com os digests já usados no ambiente.
     """
-    if pr.is_hermes_rollback:
+    if rollback:
         return []
     frozen: dict[str, list[str]] = {}
     for path, env in touched:

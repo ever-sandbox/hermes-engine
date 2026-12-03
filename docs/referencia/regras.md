@@ -8,6 +8,7 @@
 | CFG011 | block | não | imagem de overlay sem `digest: sha256:...` ou com tag |
 | CFG012 | block | não | target do plano com Dockerfile sem `infra/kubernetes/kustomize/<alvo>/base/kustomization.yaml` (a promoção geraria overlay que não renderiza) |
 | CFG013 | block | não | `notificacoes.teams.targets` no `hermes.yml` com chave que não é ID de target nem contexto (prefixo do ID antes de `-`) do repositório |
+| CFG014 | warn | — | ambiente com `smoke: true` e nenhum target do repositório com check em `alvos.smoke`: o smoke passa sem testar nada (ADR 0010) |
 | POL001 | block | não | `seguranca` abaixo do piso da org |
 | CMT001 | block | não | título do PR (vira o assunto do squash e a versão; o corpo do PR vira o corpo) fora de Conventional Commits; PRs do próprio Hermes (branch `hermes/`) ficam de fora |
 | GOV001 | info | — | adoção: a base não tem `hermes.yml`, então vale o do head |
@@ -16,12 +17,13 @@
 | GOV009 | block | não | o PR afrouxa `seguranca` em relação à base |
 | WAI001 | warn | não | waiver expirado |
 | WAI002 | block | não | validade do waiver acima de `waivers.max_dias` da org |
+| WAI004 | block | não | waiver com `criado` no futuro (data UTC). Como `criado` não passa de hoje, o limite de `max_dias` vale também a partir de hoje |
 | WAI003 | block | não | waiver para regra que nunca pode ser dispensada |
 | ACE001 | block | não | PR da candidata sem aceite (UAT) de quem pode aceitar (o autor não conta) |
 | REL001 | block | não | o PR altera ou remove arquivo já liberado em `infra/releases/` |
 | REL002 | block | não | digest novo em overlay de produção fora de uma candidata aceita (ou do registro de um PR urgente de hotfix válido, ADR 0020) |
-| PRD001 | block | não | PR de promoção para produção sem APPROVED de aprovador permitido (o autor não conta). `aprovadores: []` herda `aprovadores_padrao` da org |
-| ENV001 | block | não | o PR altera overlay (`infra/kubernetes/kustomize/<alvo>/overlays/<env>/`), candidata ou aceite de um ambiente em `ciclo.entrega.pausar` da branch base. Descongele num PR próprio antes. O PR de rollback do Hermes (título `hermes: rollback`, branch `hermes/rollback-`) passa |
+| PRD001 | block | não | PR de promoção para produção sem APPROVED de aprovador permitido (o autor não conta). Comentário depois da aprovação não a anula; pedido de mudança e revisão descartada anulam. `aprovadores: []` herda `aprovadores_padrao` da org |
+| ENV001 | block | não | o PR altera overlay (`infra/kubernetes/kustomize/<alvo>/overlays/<env>/`), candidata ou aceite de um ambiente em `ciclo.entrega.pausar` da branch base. Descongele num PR próprio antes. O PR de rollback do Hermes (título `hermes: rollback`, branch `hermes/rollback-`) passa se só devolve overlays a digests que o ambiente já usou |
 | HOT001 | block | não | PR de branch `hotfix/` com o hotfix desligado na base (falta `ciclo.hotfix` ou `hotfix_pr` em `ciclo.canais`, ou `hermes.yml` da base inválido) |
 | HOT002 | block | não | autor do PR `hotfix/` fora de `ciclo.hotfix.declarantes` (login ou time `<org>*<time>`) |
 | HOT003 | block | não | com `exigir_incidente`, título do PR `hotfix/` sem a chave do incidente (`[INC-123]`) |
@@ -41,28 +43,29 @@
 | LIN008 | block/warn | não | a entrega da linha rebaixaria ou trocaria a produção (bloqueia a entrega; no PR para a linha é aviso); ou PR de produção da main sem a correção que a linha já levou, ou com versão da série da linha |
 | LIN009 | warn | — | `ciclo.linhas_de_manutencao: true` sem hotfix ligado ou sem `release/**` no caller |
 | LIN010 | warn | — | cherry-pick adaptado: o diff do PR difere do commit da main |
+| INF001 | block/warn | não | a infraestrutura falhou (Dagger, registry, API do GitHub, download de banco ou regras do scanner) e algo não pôde ser avaliado: código de saída 4, gate `error`. Reexecute o job. Em gate que não bloqueia no nível/modo, é aviso |
 | TST001 | block/warn | sim | build ou testes de um alvo falharam |
-| BLD001 | block/warn | não | em PR, fila de merge ou dispatch, o build da imagem de um alvo afetado (sem publicar) falhou. A mensagem traz o fim do erro e o comando para reproduzir na raiz do repo: `docker build -f <alvo>/Dockerfile .` (ADR 0021) |
-| SEC001 | block | não | gitleaks encontrou segredo |
-| SAS001 | block/warn | sim | Semgrep encontrou achado |
+| BLD001 | block/warn | não | o build da imagem de um alvo falhou: em PR, fila de merge ou dispatch, sem publicar; na main, ao publicar (aí sempre bloqueia). Registry ou rede fora do ar é INF001. A mensagem traz o fim do erro e o comando para reproduzir na raiz do repo: `docker build -f <alvo>/Dockerfile .` (ADR 0021) |
+| SEC001 | block | não | gitleaks encontrou segredo, inclusive em pasta de build versionada (`bin/`, `dist/`, `obj/`, `target/`...). `.gitleaks.toml`, `.gitleaksignore` e `gitleaks:allow` do repositório não dispensam |
+| SAS001 | block/warn | sim | Semgrep encontrou achado. `.semgrepignore` e `nosemgrep` do repositório não dispensam: use waiver |
 | ENG001 | info | — | gates do nível ainda não executados por esta versão do engine |
 | DEV001 | warn | — | modo desenvolvimento ativo: o autor pode aprovar a própria promoção via etiqueta `hermes:aprovado` |
 | DEV002 | warn | — | modo desenvolvimento expirado: ignorado |
 | DEV003 | warn | — | modo desenvolvimento com validade acima de 90 dias: ignorado |
 | DEV004 | warn | — | `modo_dev` no `hermes.yml`, mas a org não permite (`governanca.modo_dev_no_repo`): ignorado |
-| VUL001 | block/warn | sim | Trivy: dependência com CVE HIGH/CRITICAL corrigível |
+| VUL001 | block/warn | sim | Trivy: dependência com CVE HIGH/CRITICAL corrigível. `.trivyignore` e `trivy.yaml` do repositório não dispensam. Com CRITICAL no relatório, não é dispensável |
 | SCA001 | block/warn | sim | Trivy: licença proibida/restrita em dependência |
 | SBM001 | block/warn | sim | Syft não gerou o SBOM |
-| SIG001 | block/warn | não | cosign não assinou a imagem publicada (sem `id-token: write`, por exemplo); bloqueante: a imagem não é promovida |
+| SIG001 | block/warn | não | cosign não assinou a imagem publicada (sem `id-token: write` ou sem identidade de assinatura conhecida, por exemplo); bloqueante: a imagem não é promovida |
 | SIG002 | block/warn | não | PR de overlay com digest sem assinatura do workflow do engine para este repo |
 
 ## Como um waiver dispensa um achado
 
-O waiver ativo (`.hermes/waivers.yml` da branch base, validado por WAI001–WAI003) tem `regra`
+O waiver ativo (`.hermes/waivers.yml` da branch base, validado por WAI001–WAI004) tem `regra`
 igual ao nome de um gate executado (`test`, `sast`, `vulnerability`, `sca`, `sbom`) e `alvo` igual ao caminho de um target, ou nenhum `alvo` para valer no
 repositório inteiro. O achado desse gate nesse target continua no relatório, como `info` e com
 "dispensado por waiver de <dono> até <data>", e o resultado do gate fica `waived`. Achados não
-dispensáveis (coluna acima, incluindo os de `signature` e `build`) e vulnerabilidades CRITICAL nunca
-são dispensados.
+dispensáveis (coluna acima, incluindo os de `signature` e `build`) e vulnerabilidades CRITICAL
+(pelo relatório estruturado do Trivy, não pelo texto) nunca são dispensados.
 
 As regras de PR (CMT001, ENV001, ACE001, PRD001, REL001, REL002, HOT001 a HOT008 e LIN001 a LIN008) rodam no evento `pull_request` e, desde a v0.24.0, também na fila de merge (`merge_group`), contra a `main` atual (ADR 0018).

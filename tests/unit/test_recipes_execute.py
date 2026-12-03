@@ -82,5 +82,5 @@ def test_supply_chain_gates() -> None:
     assert {Gate.VULNERABILITY, Gate.SCA, Gate.SBOM} <= set(GATE_RECIPES)
     assert GATE_RECIPES[Gate.SBOM].export == ("/hermes-out/sbom.json", SBOM_FILE)
     vuln = " ".join(GATE_RECIPES[Gate.VULNERABILITY].commands[0])
-    assert "--exit-code 1" in vuln
+    assert "--format json" in vuln
     assert "--scanners vuln" in vuln

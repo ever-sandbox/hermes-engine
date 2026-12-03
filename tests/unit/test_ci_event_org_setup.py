@@ -68,3 +68,22 @@ def test_merge_queue_tests_one_pr_at_a_time() -> None:
     queue = next(r for r in desired_ruleset(spec)["rules"] if r["type"] == "merge_queue")
     assert queue["parameters"]["max_entries_to_build"] == 1
     assert queue["parameters"]["max_entries_to_merge"] == 1
+
+
+def test_fork_branch_never_looks_like_a_hermes_branch() -> None:
+    def branch(ref: str, repo: dict[str, object] | None) -> str | None:
+        pr = {
+            "number": 1,
+            "head": {"sha": "a", "ref": ref, "repo": repo},
+            "base": {"sha": "b", "ref": "main", "repo": {"full_name": "acme/loja"}},
+        }
+        return facts_from_event("pull_request", {"pull_request": pr}, "a").pr_branch
+
+    own = {"full_name": "acme/loja"}
+    fork = {"full_name": "fulano/loja", "owner": {"login": "fulano"}}
+    name = "hermes/rollback-prod-abc1234"
+    assert branch(name, own) == name
+    assert branch(name, fork) == f"fulano:{name}"
+    assert branch(name, None) == f"fork:{name}"  # fork apagado
+    # A declaração de hotfix tem regras próprias (HOT001 a HOT005) e continua valendo em fork.
+    assert branch("hotfix/login", fork) == "hotfix/login"

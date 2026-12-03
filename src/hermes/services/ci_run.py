@@ -34,6 +34,7 @@ from hermes.domain.config_check import (
 from hermes.domain.findings import Finding, FindingClass, Severity, exit_code_for
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.recipes import SBOM_FILE
+from hermes.domain.source_scope import versioned_outputs
 from hermes.domain.status import CacheStatus, CheckStatus
 from hermes.domain.targets import Target, discover_targets
 from hermes.domain.waiving import waive
@@ -178,14 +179,20 @@ def _changed(repo: GitRepo, ctx: CiContext) -> tuple[str, ...] | None:
 
 
 def _with_overlays(
-    tree: Worktree, ctx: CiContext, changed: tuple[str, ...] | None, overlays: tuple[str, ...]
+    repo: GitRepo,
+    tree: Worktree,
+    ctx: CiContext,
+    changed: tuple[str, ...] | None,
+    overlays: tuple[str, ...],
 ) -> ExecOptions | None:
-    """Opções de execução com os digests a verificar (signature) e os overlays a validar."""
+    """Opções de execução com os digests a verificar (signature), os overlays a validar e o que
+    o scan de segredos lê além do código."""
     opts = ctx.exec_options
     if opts is None:
         return None
     verify = tuple(promoted_refs(changed, tree.read)) if changed is not None else ()
-    return replace(opts, verify=verify, overlays=overlays)
+    scan = versioned_outputs(repo.list_files(ctx.facts.head_sha))
+    return replace(opts, verify=verify, overlays=overlays, scan_paths=scan)
 
 
 def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> HermesReport:
@@ -208,7 +215,7 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
     findings += overlay_image_findings(tree, overlays)
     findings += _missing_bases(tree, outcome.plan, files)
     versions = _versions(repo, tree, outcome.plan, ctx)
-    opts = _with_overlays(tree, ctx, changed, overlays)
+    opts = _with_overlays(repo, tree, ctx, changed, overlays)
     plan = outcome.plan
     if opts is not None:
         # A linha não lê nem grava o cache por conteúdo: imagem dela nunca vira imagem da main.

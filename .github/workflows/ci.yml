@@ -41,6 +41,8 @@ jobs:
       - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes ci --execute --registry "${{ vars.HERMES_REGISTRY }}" --engine-ref "${{ inputs.engine-ref }}"
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          HERMES_ENGINE_REPO: ${{ vars.HERMES_ENGINE_REPO }}
+          HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
       # Relatório como comentário do PR (atualizado a cada execução). Passo separado: o token
       # de escrita nunca fica no mesmo passo que roda o código do PR. Nunca reprova o check.
       - if: always() && (github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
@@ -52,6 +54,7 @@ jobs:
         env:
           HERMES_TOKEN: ${{ secrets.hermes-token }}
           GITHUB_TOKEN: ${{ github.token }}
+          HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
           # Avisos no Teams (ADR 0024). Nunca no passo "hermes ci", que roda código do PR.
           HERMES_TEAMS_WEBHOOK: ${{ secrets.teams-webhook }}
           HERMES_TEAMS_CANAIS: ${{ secrets.teams-canais }}
@@ -91,6 +94,7 @@ jobs:
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           GITHUB_TOKEN: ${{ github.token }}
+          HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
           # Aviso "falha" só em push na main (ADR 0024).
           HERMES_TEAMS_WEBHOOK: ${{ secrets.teams-webhook }}
           HERMES_TEAMS_CANAIS: ${{ secrets.teams-canais }}

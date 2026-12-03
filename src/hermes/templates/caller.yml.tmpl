@@ -3,9 +3,9 @@ name: hermes
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited, labeled]   # edited: título; labeled: modo dev
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]   # edited: título e base; (un)labeled: modo dev
   pull_request_review:
-    types: [submitted]   # reavalia a aprovação de produção
+    types: [submitted, edited, dismissed]   # reavalia a aprovação de produção, dada ou retirada
   merge_group:
   push:
     branches: [main]   # com linhas de manutenção (ADR 0026): [main, 'release/**']

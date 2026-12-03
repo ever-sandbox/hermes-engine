@@ -11,7 +11,7 @@ from typing import Any
 
 from hermes.domain.maintenance import is_line_ref
 
-__all__ = ["EventFacts", "facts_from_event", "needs_verdict", "queue_pr_number"]
+__all__ = ["EventFacts", "facts_from_event", "head_branch", "needs_verdict", "queue_pr_number"]
 
 _ZERO_SHA = "0" * 40
 _QUEUE_REF = re.compile(r"/pr-(\d+)-[0-9a-f]{40}$")
@@ -42,11 +42,42 @@ class EventFacts:
     line_branch: str | None = None
     """Branch ``release/...`` do push ou base do PR (ADR 0026). Não é confiança: ``trusted``
     continua falso, e só a verificação da linha autoriza publicar."""
+    target_branch: str | None = None
+    """Branch contra a qual o evento é avaliado: base do PR ou da fila, branch do push."""
+
+    @property
+    def targets_default(self) -> bool:
+        """Avaliado contra a branch padrão: só assim (ou numa linha ligada) o ``Hermes CI`` vale."""
+        return self.target_branch == self.default_branch
+
+
+def _branch(ref: object) -> str | None:
+    """Nome da branch de uma ref; tag (ou nada) não é branch."""
+    text = str(ref or "")
+    if not text or (text.startswith("refs/") and not text.startswith("refs/heads/")):
+        return None
+    return text.removeprefix("refs/heads/")
 
 
 def _line(ref: object, default: str) -> str | None:
     branch = str(ref or "").removeprefix("refs/heads/")
     return branch if is_line_ref(branch) and branch != default else None
+
+
+def head_branch(pr: Mapping[str, Any]) -> str | None:
+    """Branch do PR. Em fork, ``hermes/...`` vem como ``<dono>:hermes/...``: o nome é escolha de
+    quem abriu, e branch do Hermes só existe no próprio repositório. Branches comuns (inclusive
+    ``hotfix/``, que tem regras próprias) seguem com o nome puro."""
+    head = pr.get("head") or {}
+    ref = head.get("ref")
+    if not str(ref or "").startswith("hermes/") or "repo" not in head:
+        return ref
+    own = ((pr.get("base") or {}).get("repo") or {}).get("full_name")
+    repo = head.get("repo") or {}
+    if repo.get("full_name") == own:
+        return ref
+    owner = (repo.get("owner") or {}).get("login") or "fork"
+    return f"{owner}:{ref}"
 
 
 def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: str) -> EventFacts:
@@ -60,11 +91,12 @@ def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: st
             pr["base"]["sha"],
             int(pr["number"]),
             pr_title=pr.get("title"),
-            pr_branch=pr["head"].get("ref"),
+            pr_branch=head_branch(pr),
             pr_author=(pr.get("user") or {}).get("login"),
             pr_body=pr.get("body"),
             default_branch=default,
             line_branch=_line(pr["base"].get("ref"), default),
+            target_branch=_branch(pr["base"].get("ref")),
         )
     if event_name == "merge_group":
         group = payload["merge_group"]
@@ -76,6 +108,7 @@ def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: st
             number,
             default_branch=default,
             line_branch=_line(group.get("base_ref"), default),
+            target_branch=_branch(group.get("base_ref")),
         )
     if event_name == "push":
         before = payload.get("before")
@@ -91,9 +124,11 @@ def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: st
             trusted=trusted,
             default_branch=default,
             line_branch=line,
+            target_branch=_branch(ref),
         )
     mapped = "dispatch" if event_name == "workflow_dispatch" else event_name
-    return EventFacts(mapped, github_sha, None)
+    branch = _branch(payload.get("ref")) if payload.get("ref") else None
+    return EventFacts(mapped, github_sha, None, default_branch=default, target_branch=branch)
 
 
 def needs_verdict(needs: Mapping[str, Any]) -> list[str]:

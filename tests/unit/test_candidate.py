@@ -7,6 +7,7 @@ from hermes.domain.promotion import EnvSpec, Origin, origin_path, overlay_path
 from hermes.domain.release import Candidate, candidate_path, rc_tag, rc_tag_args, rc_tags
 from hermes.services.candidate import ReleaseContext, open_candidate, promote_candidate
 from hermes.services.overlays import SUPERSEDED_LABEL
+from tests.unit.pr_fakes import BranchFakes
 
 D1, D2 = "sha256:" + "1" * 64, "sha256:" + "2" * 64
 HOMOLOG = EnvSpec("homolog", "dev", False, False, ())
@@ -14,7 +15,7 @@ PROD = EnvSpec("prod", "homolog", False, True, ("ana",))
 CTX = ReleaseContext("a" * 40, "main")
 
 
-class FakePRs:
+class FakePRs(BranchFakes):
     repo = "acme/servico"
     reviews_asked: list[tuple[int, tuple[str, ...], tuple[str, ...]]]
 

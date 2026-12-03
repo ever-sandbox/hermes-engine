@@ -32,6 +32,8 @@ class FreezeCheck:
     changed: Sequence[str]
     read_base: Reader
     read_head: Reader
+    rollback: Callable[[], bool] = lambda: False
+    """O PR é um rollback do Hermes com prova? (só consultado com ambiente congelado)"""
 
 
 def paused_in(read: Reader) -> tuple[str, ...]:
@@ -78,4 +80,4 @@ def frozen_environment_findings(check: FreezeCheck) -> list[Finding]:
     paused = paused_in(check.read_base)
     if not paused:
         return []
-    return freeze_findings(touched_environments(check), paused, check.pr)
+    return freeze_findings(touched_environments(check), paused, check.rollback())

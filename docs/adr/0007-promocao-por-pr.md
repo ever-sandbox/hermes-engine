@@ -19,3 +19,14 @@ digest**.
 **Consequências.** Toda mudança de ambiente é um PR com trilha. Os PRs precisam ser abertos
 com `HERMES_PAT`, porque os abertos com `GITHUB_TOKEN` não disparam o CI. Smoke pós-deploy,
 candidata rc e rollback assistido ficam como próximos passos.
+
+**Atualização: reexecução.** Promoção, candidata, PR urgente e rollback podem ser reexecutados
+depois de uma queda no meio ("Re-run" do job). Para o mesmo commit:
+- PR já mergeado: nada é feito, nem fechamento de outros PRs;
+- branch existente: o que falta é gravado e o que já está certo não ganha commit novo (a
+  aprovação dada continua valendo). Branch com arquivo a mais é refeita;
+- PR já aberto: atualizado no lugar, com o auto-merge e o pedido de revisão que faltarem;
+- PR urgente de hotfix: o número já usado pelo commit é mantido;
+- rollback de outro target no mesmo commit entra no PR já aberto, sem desfazer o primeiro.
+
+Reexecutar um commit antigo ainda abre a promoção **daquele** commit e substitui a aberta.

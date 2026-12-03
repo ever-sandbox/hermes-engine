@@ -66,6 +66,16 @@ def test_approval_rules() -> None:
     assert not approval_ok([("caio", "APPROVED")], "bob", {"ana"})
 
 
+def test_comment_after_the_approval_does_not_cancel_it() -> None:
+    approved = [("ana", "APPROVED")]
+    assert approval_ok([*approved, ("ana", "COMMENTED")], "bob", {"ana"})
+    assert approval_ok([*approved, ("ana", "PENDING")], "bob", {"ana"})
+    for cancels in ("CHANGES_REQUESTED", "DISMISSED"):
+        assert not approval_ok([*approved, ("ana", cancels)], "bob", {"ana"})
+        assert not approval_ok([*approved, ("ana", cancels), ("ana", "COMMENTED")], "bob", None)
+    assert not approval_ok([("ana", "COMMENTED")], "bob", {"ana"})
+
+
 CONFIG = HermesRepoConfig.model_validate(
     {
         "version": 2,

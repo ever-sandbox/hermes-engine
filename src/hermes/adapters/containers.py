@@ -11,7 +11,7 @@ import sys
 import time
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import dagger
@@ -19,14 +19,27 @@ from dagger import dag
 
 from hermes.domain.config_check import KUBECONFORM_IMAGE, KUSTOMIZE_IMAGE
 from hermes.domain.recipes import SOURCE_MOUNT, Recipe
+from hermes.domain.registry import is_registry_failure
 from hermes.domain.release import CRANE_IMAGE
 from hermes.domain.signature import COSIGN_IMAGE
 
-__all__ = ["OPA_IMAGE", "ContainerRunner", "CosignAccess", "RunResult", "ToolError", "session"]
+__all__ = [
+    "OPA_IMAGE",
+    "ContainerInfraError",
+    "ContainerRunner",
+    "CosignAccess",
+    "RunResult",
+    "ToolError",
+    "session",
+]
 
 
 class ToolError(Exception):
     """Ferramenta em contêiner falhou (a mensagem traz o fim do log)."""
+
+
+class ContainerInfraError(Exception):
+    """Dagger ou registry indisponível: nada foi avaliado (código de saída 4)."""
 
 
 @dataclass(frozen=True)
@@ -63,6 +76,23 @@ def _tail(text: str) -> str:
     return text[-_LOG_TAIL:]
 
 
+def _failed(exc: dagger.DaggerError, started: float) -> RunResult:
+    """Comando que saiu com erro é do código; qualquer outra falha do Dagger é infraestrutura."""
+    seconds = time.monotonic() - started
+    if isinstance(exc, dagger.ExecError):
+        return RunResult(False, exc.exit_code, _tail(f"{exc.stdout}\n{exc.stderr}"), seconds)
+    return RunResult(False, -1, _tail(str(exc)), seconds, infra=True)
+
+
+def _build_failed(exc: dagger.DaggerError, started: float) -> RunResult:
+    """No build, erro de consulta também pode ser do Dockerfile (``COPY`` de arquivo que não
+    existe, imagem base inexistente); só rede e registry são infraestrutura."""
+    result = _failed(exc, started)
+    if isinstance(exc, dagger.QueryError) and not is_registry_failure(result.log):
+        return replace(result, infra=False)
+    return result
+
+
 @dataclass(frozen=True)
 class ContainerRunner:
     """Executa receitas sobre um diretório do host. Use dentro de ``dagger.connection()``."""
@@ -84,7 +114,7 @@ class ContainerRunner:
         return ctr
 
     async def run(self, recipe: Recipe) -> RunResult:
-        """Roda a receita; falha de comando vira ``ok=False`` com o log, nunca exceção."""
+        """Roda a receita; falha vira ``ok=False`` com o log (``infra`` se não é do comando)."""
         started = time.monotonic()
         ctr = self._container(recipe)
         try:
@@ -92,9 +122,8 @@ class ContainerRunner:
             if recipe.export is not None:
                 inside, host = recipe.export
                 await ctr.file(inside).export(str(self.root / host))
-        except dagger.ExecError as exc:
-            log = _tail(f"{exc.stdout}\n{exc.stderr}")
-            return RunResult(False, exc.exit_code, log, time.monotonic() - started)
+        except dagger.DaggerError as exc:
+            return _failed(exc, started)
         return RunResult(True, 0, _tail(out), time.monotonic() - started)
 
     async def smoke(
@@ -125,11 +154,8 @@ class ContainerRunner:
         ]
         try:
             out = await curl.with_exec(command).stdout()
-        except dagger.ExecError as exc:
-            log = _tail(f"{exc.stdout}\n{exc.stderr}")
-            return RunResult(False, exc.exit_code, log, time.monotonic() - started)
         except dagger.DaggerError as exc:
-            return RunResult(False, -1, _tail(str(exc)), time.monotonic() - started, infra=True)
+            return _failed(exc, started)
         return RunResult(True, 0, _tail(out), time.monotonic() - started)
 
     async def cosign(self, args: Sequence[str], ref: str, access: CosignAccess) -> RunResult:
@@ -190,9 +216,8 @@ class ContainerRunner:
                 )
                 .stdout()
             )
-        except dagger.ExecError as exc:
-            log = _tail(f"{exc.stdout}\n{exc.stderr}")
-            return RunResult(False, exc.exit_code, log, time.monotonic() - started)
+        except dagger.DaggerError as exc:
+            return _failed(exc, started)
         return RunResult(True, 0, _tail(out), time.monotonic() - started)
 
     def _image(self, dockerfile: str) -> dagger.Container:
@@ -204,19 +229,26 @@ class ContainerRunner:
         started = time.monotonic()
         try:
             await self._image(dockerfile).sync()
-        except dagger.ExecError as exc:
-            log = _tail(f"{exc.stdout}\n{exc.stderr}")
-            return RunResult(False, exc.exit_code, log, time.monotonic() - started)
         except dagger.DaggerError as exc:
-            return RunResult(False, -1, _tail(str(exc)), time.monotonic() - started)
+            return _build_failed(exc, started)
         return RunResult(True, 0, "", time.monotonic() - started)
 
-    async def publish_image(self, dockerfile: str, address: str, username: str, token: str) -> str:
-        """Build da imagem (o mesmo do dry run) e push; retorna a referência com digest."""
+    async def publish_image(
+        self, dockerfile: str, address: str, username: str, token: str
+    ) -> RunResult:
+        """Build da imagem (o mesmo do dry run) e push; o log é a referência com digest."""
+        built = await self.build_image(dockerfile)
+        if not built.ok:
+            return built
+        started = time.monotonic()
         secret = dag.set_secret("hermes-registry-token", token)
         registry = address.split("/", 1)[0]
         image = self._image(dockerfile)
-        return await image.with_registry_auth(registry, username, secret).publish(address)
+        try:
+            ref = await image.with_registry_auth(registry, username, secret).publish(address)
+        except dagger.DaggerError as exc:
+            return RunResult(False, -1, _tail(str(exc)), time.monotonic() - started, infra=True)
+        return RunResult(True, 0, ref, time.monotonic() - started)
 
 
 def _nonroot_tool(image: str, ref: str, auth: tuple[str, str] | None) -> dagger.Container:
@@ -234,16 +266,17 @@ async def _exec_tool(ctr: dagger.Container, args: Sequence[str]) -> RunResult:
     started = time.monotonic()
     try:
         out = await ctr.with_exec(list(args), use_entrypoint=True).stdout()
-    except dagger.ExecError as exc:
-        log = _tail(f"{exc.stdout}\n{exc.stderr}")
-        return RunResult(False, exc.exit_code, log, time.monotonic() - started)
     except dagger.DaggerError as exc:
-        return RunResult(False, -1, _tail(str(exc)), time.monotonic() - started, infra=True)
+        return _failed(exc, started)
     return RunResult(True, 0, _tail(out), time.monotonic() - started)
 
 
 @asynccontextmanager
 async def session(root: Path) -> AsyncIterator[ContainerRunner]:
     """Abre a sessão do Dagger (provisiona o engine se preciso) e entrega o runner."""
-    async with dagger.connection(dagger.Config(log_output=sys.stderr)):
-        yield ContainerRunner(root)
+    try:
+        async with dagger.connection(dagger.Config(log_output=sys.stderr)):
+            yield ContainerRunner(root)
+    except dagger.DaggerError as exc:
+        msg = f"Dagger indisponível: {_tail(str(exc))}"
+        raise ContainerInfraError(msg) from exc

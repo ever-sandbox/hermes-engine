@@ -14,6 +14,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from hermes import __version__
+from hermes.adapters.containers import ContainerInfraError
 from hermes.adapters.git import GitError, GitRepo
 from hermes.adapters.github import GitHubError
 from hermes.adapters.worktree import Worktree
@@ -155,7 +156,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         code: int = args.handler(args)
-    except (GitError, GitHubError) as exc:
+    except (GitError, GitHubError, ContainerInfraError) as exc:
         sys.stderr.write(f"✗ infraestrutura: {exc}\n")
         return ExitCode.INFRASTRUCTURE_ERROR
     except (ContractError, FileNotFoundError, ValueError) as exc:

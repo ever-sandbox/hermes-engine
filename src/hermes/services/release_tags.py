@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from hermes.adapters.containers import ContainerRunner, RunResult, session
+from hermes.adapters.containers import ContainerInfraError, ContainerRunner, RunResult, session
 from hermes.domain.registry import TagState, tag_status
 from hermes.domain.release import Candidate, candidate_path, rc_tag_args, rc_tags
 
@@ -68,7 +68,13 @@ async def _tag(root: Path, items: Sequence[ImageTag], auth: tuple[str, str] | No
 
 def tag_images(root: Path, items: Sequence[ImageTag], auth: tuple[str, str] | None) -> list[str]:
     """Grava cada etiqueta no digest; uma linha por etiqueta."""
-    return asyncio.run(_tag(root, items, auth)) if items else []
+    if not items:
+        return []
+    try:
+        return asyncio.run(_tag(root, items, auth))
+    except ContainerInfraError as exc:
+        names = ", ".join(dict.fromkeys(i.tag for i in items))
+        return [f"✗ {names} não gravada: {str(exc).splitlines()[0]}"]
 
 
 def tag_candidate(

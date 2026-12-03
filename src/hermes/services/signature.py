@@ -19,6 +19,7 @@ from hermes.domain.logs import summarize_log
 from hermes.domain.promotion import parse_overlay_path
 from hermes.domain.signature import SignerIdentity, sign_args, verify_args
 from hermes.domain.status import CheckStatus
+from hermes.services.infra import infra_judged
 
 __all__ = ["SignatureJob", "promoted_refs", "run_signature"]
 
@@ -66,6 +67,9 @@ def promoted_refs(
 
 def _judge(job: SignatureJob, target: str, result: RunResult, rule: str, what: str) -> Judged:
     ok = result.ok
+    if result.infra:
+        doing = f"{what} do alvo {target}"
+        return infra_judged(Gate.SIGNATURE, job.enforcement, doing, result.log, target)
     gate = GateResult(
         gate=Gate.SIGNATURE,
         target=target,

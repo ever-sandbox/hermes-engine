@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from hermes.adapters.containers import RunResult
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import dump_yaml
 from hermes.domain.branch_protection import desired_lines_ruleset, protection_gaps
@@ -145,9 +146,9 @@ def test_line_publishes_only_its_target(tmp_path: Path) -> None:
     published: list[str] = []
 
     class Runner:
-        async def publish_image(self, dockerfile: str, address: str, *_: str) -> str:
+        async def publish_image(self, dockerfile: str, address: str, *_: str) -> RunResult:
             published.append(address)
-            return f"{address}@sha256:{'1' * 64}"
+            return RunResult(True, 0, f"{address}@sha256:{'1' * 64}", 0)
 
         async def crane(self, args: Any, *_: Any) -> Any:
             return SimpleNamespace(ok=True, log="")

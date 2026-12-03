@@ -20,7 +20,7 @@
 | ACE001 | block | não | PR da candidata sem aceite (UAT) de quem pode aceitar (o autor não conta) |
 | REL001 | block | não | o PR altera ou remove arquivo já liberado em `infra/releases/` |
 | REL002 | block | não | digest novo em overlay de produção fora de uma candidata aceita (ou do registro de um PR urgente de hotfix válido, ADR 0020) |
-| PRD001 | block | não | PR de promoção para produção sem APPROVED de aprovador permitido (o autor não conta). `aprovadores: []` herda `aprovadores_padrao` da org |
+| PRD001 | block | não | PR de promoção para produção sem APPROVED de aprovador permitido (o autor não conta). Comentário depois da aprovação não a anula; pedido de mudança e revisão descartada anulam. `aprovadores: []` herda `aprovadores_padrao` da org |
 | ENV001 | block | não | o PR altera overlay (`infra/kubernetes/kustomize/<alvo>/overlays/<env>/`), candidata ou aceite de um ambiente em `ciclo.entrega.pausar` da branch base. Descongele num PR próprio antes. O PR de rollback do Hermes (título `hermes: rollback`, branch `hermes/rollback-`) passa se só devolve overlays a digests que o ambiente já usou |
 | HOT001 | block | não | PR de branch `hotfix/` com o hotfix desligado na base (falta `ciclo.hotfix` ou `hotfix_pr` em `ciclo.canais`, ou `hermes.yml` da base inválido) |
 | HOT002 | block | não | autor do PR `hotfix/` fora de `ciclo.hotfix.declarantes` (login ou time `<org>*<time>`) |
@@ -41,8 +41,9 @@
 | LIN008 | block/warn | não | a entrega da linha rebaixaria ou trocaria a produção (bloqueia a entrega; no PR para a linha é aviso); ou PR de produção da main sem a correção que a linha já levou, ou com versão da série da linha |
 | LIN009 | warn | — | `ciclo.linhas_de_manutencao: true` sem hotfix ligado ou sem `release/**` no caller |
 | LIN010 | warn | — | cherry-pick adaptado: o diff do PR difere do commit da main |
+| INF001 | block/warn | não | a infraestrutura falhou (Dagger, registry, API do GitHub, download de banco ou regras do scanner) e algo não pôde ser avaliado: código de saída 4, gate `error`. Reexecute o job. Em gate que não bloqueia no nível/modo, é aviso |
 | TST001 | block/warn | sim | build ou testes de um alvo falharam |
-| BLD001 | block/warn | não | em PR, fila de merge ou dispatch, o build da imagem de um alvo afetado (sem publicar) falhou. A mensagem traz o fim do erro e o comando para reproduzir na raiz do repo: `docker build -f <alvo>/Dockerfile .` (ADR 0021) |
+| BLD001 | block/warn | não | o build da imagem de um alvo falhou: em PR, fila de merge ou dispatch, sem publicar; na main, ao publicar (aí sempre bloqueia). Registry ou rede fora do ar é INF001. A mensagem traz o fim do erro e o comando para reproduzir na raiz do repo: `docker build -f <alvo>/Dockerfile .` (ADR 0021) |
 | SEC001 | block | não | gitleaks encontrou segredo |
 | SAS001 | block/warn | sim | Semgrep encontrou achado |
 | ENG001 | info | — | gates do nível ainda não executados por esta versão do engine |

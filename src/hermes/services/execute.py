@@ -7,27 +7,36 @@ aqui, o push confiável publica as imagens; os demais eventos só constroem (gat
 
 import asyncio
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from hermes.adapters.containers import ContainerRunner, CosignAccess, RunResult, session
+from hermes.adapters.containers import (
+    ContainerInfraError,
+    ContainerRunner,
+    CosignAccess,
+    RunResult,
+    session,
+)
 from hermes.contracts.report import Artifact, GateResult
 from hermes.domain.content_hash import cache_tag
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.logs import summarize_log
 from hermes.domain.recipes import GATE_RECIPES, image_name, recipe_for_target
+from hermes.domain.registry import TagState, tag_status
 from hermes.domain.signature import SignerIdentity
 from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Target
 from hermes.domain.versioning import build_tag
 from hermes.domain.waiving import GATE_RULE
 from hermes.services.config_validation import validate_overlays
-from hermes.services.image_build import build_waves
+from hermes.services.image_build import build_waves, judge_build
+from hermes.services.infra import infra_finding, infra_judged
 from hermes.services.signature import SignatureJob, run_signature
 
 __all__ = ["EXECUTED_GATES", "ExecOptions", "ExecOutcome", "execute_plan"]
 
+Judged = tuple[GateResult, Finding | None]
 EXECUTED_GATES = frozenset({Gate.TEST, Gate.BUILD, Gate.SIGNATURE, *GATE_RECIPES})
 _FIX = {
     Gate.TEST: "Reproduza localmente com o comando do log e corrija build/testes do alvo.",
@@ -88,12 +97,14 @@ class ExecOutcome:
 def _judge(
     gate: Gate, enforcement: Enforcement, result: RunResult, target: str | None
 ) -> tuple[GateResult, Finding | None]:
+    where = f"alvo {target}" if target else "repositório"
+    if result.infra:
+        return infra_judged(gate, enforcement, f"{gate} no {where}", result.log, target)
     status = CheckStatus.PASSED if result.ok else CheckStatus.FAILED
     gate_result = GateResult(gate=gate, target=target, enforcement=enforcement, status=status)
     if result.ok:
         return gate_result, None
     severity = enforcement.severity
-    where = f"alvo {target}" if target else "repositório"
     message = f"{gate} falhou no {where} (exit {result.exit_code}):\n{summarize_log(result.log)}"
     finding = Finding(
         GATE_RULE[gate][0], severity, FindingClass.VALIDATION, message, _FIX[gate], target
@@ -125,10 +136,13 @@ async def _waves(
 
 async def _images(
     runner: ContainerRunner, root: Path, targets: Sequence[Target], opts: ExecOptions
-) -> tuple[list[Artifact], frozenset[str]]:
-    """Publica a imagem de cada alvo com Dockerfile; reaproveita a do mesmo hash de conteúdo."""
+) -> tuple[list[Artifact], frozenset[str], list[Judged]]:
+    """Publica a imagem de cada alvo com Dockerfile; reaproveita a do mesmo hash de conteúdo.
+
+    Para na primeira falha: o que já foi publicado segue no relatório e a reexecução reaproveita.
+    """
     if not (opts.publish and opts.registry and opts.token):
-        return [], frozenset()
+        return [], frozenset(), []
     artifacts: list[Artifact] = []
     reused: set[str] = set()
     for target in targets:
@@ -137,7 +151,11 @@ async def _images(
         if not (root / target.dockerfile).is_file():
             continue
         image = image_name(opts.registry, target)
-        digest, cached = await _image_digest(runner, target, image, opts)
+        found, cached = await _image_digest(runner, target, image, opts)
+        if not found.ok:
+            failed = [judge_build(target, Enforcement.BLOCK, found)]
+            return artifacts, frozenset(reused), failed
+        digest = found.log
         if cached:
             reused.add(target.id)
         ref = f"{image}@{digest}"
@@ -154,23 +172,29 @@ async def _images(
                 version=opts.versions.get(target.id),
             )
         )
-    return artifacts, frozenset(reused)
+    return artifacts, frozenset(reused), []
 
 
 async def _image_digest(
     runner: ContainerRunner, target: Target, image: str, opts: ExecOptions
-) -> tuple[str, bool]:
-    """Digest da imagem do hash de conteúdo, se já publicada; senão, build e push."""
+) -> tuple[RunResult, bool]:
+    """Digest (no log) da imagem do hash de conteúdo, se já publicada; senão, build e push.
+
+    Registry que não responde não é imagem ausente. Acesso negado segue para o build: o GHCR
+    responde assim para um pacote que ainda não existe, e o push dirá se falta permissão.
+    """
     auth = (opts.username, opts.token or "")
     content = opts.hashes.get(target.id)
     address = f"{image}:{cache_tag(content)}" if content else f"{image}:sha-{opts.head_sha[:12]}"
     if content:
-        found = await runner.crane(["digest", address], address, auth)
-        digest = found.log.strip().splitlines()[-1] if found.ok and found.log.strip() else ""
-        if digest.startswith("sha256:"):
-            return digest, True
-    ref = await runner.publish_image(target.dockerfile, address, auth[0], auth[1])
-    return ref.split("@", 1)[1], False
+        result = await runner.crane(["digest", address], address, auth)
+        found = tag_status(result.ok, result.log)
+        if found.state is TagState.FOUND:
+            return replace(result, log=found.digest), True
+        if found.state is TagState.ERROR:
+            return replace(result, ok=False, infra=True), False
+    pushed = await runner.publish_image(target.dockerfile, address, auth[0], auth[1])
+    return (replace(pushed, log=pushed.log.split("@", 1)[1]) if pushed.ok else pushed), False
 
 
 async def _tags(
@@ -206,8 +230,7 @@ async def _images_or_build(
 ) -> tuple[list[Artifact], frozenset[str], list[tuple[GateResult, Finding | None]]]:
     """Push confiável: publica (build + push). Demais eventos: só build, sem publicar."""
     if opts.publish:
-        artifacts, reused = await _images(runner, root, [t for w in waves for t in w], opts)
-        return artifacts, reused, []
+        return await _images(runner, root, [t for w in waves for t in w], opts)
     build = enforcement.get(Gate.BUILD, Enforcement.OFF)
     return [], frozenset(), await build_waves(runner, root, waves, build)
 
@@ -246,5 +269,11 @@ def execute_plan(
     enforcement: Mapping[Gate, Enforcement],
     opts: ExecOptions,
 ) -> ExecOutcome:
-    """Executa gates e alvos selecionados em contêiner; publica imagens se pedido."""
-    return asyncio.run(_run(root, waves, enforcement, opts))
+    """Executa gates e alvos selecionados em contêiner; publica imagens se pedido.
+
+    Dagger fora do ar vira INF001: o relatório sai mesmo assim, com código 4.
+    """
+    try:
+        return asyncio.run(_run(root, waves, enforcement, opts))
+    except ContainerInfraError as exc:
+        return ExecOutcome((), (infra_finding("execução em contêiner", str(exc)),), ())

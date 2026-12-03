@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from hermes.adapters.containers import RunResult, session
+from hermes.adapters.containers import ContainerInfraError, RunResult, session
 from hermes.contracts.repo_config import SmokeCheck
 
 __all__ = ["SmokeResult", "run_smoke"]
@@ -68,4 +68,8 @@ def run_smoke(
     """
     if not any(t in checks for t in digests):
         return []
-    return asyncio.run(_run(root, env, digests, checks, auth))
+    try:
+        return asyncio.run(_run(root, env, digests, checks, auth))
+    except ContainerInfraError as exc:
+        detail = f"smoke indisponível: {str(exc)[:200]}"
+        return [SmokeResult(t, False, detail, infra=True) for t in digests if t in checks]

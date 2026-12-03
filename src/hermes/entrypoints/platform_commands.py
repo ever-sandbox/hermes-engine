@@ -12,11 +12,12 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from hermes.adapters.git import GitRepo
+from hermes.adapters.containers import ContainerInfraError
+from hermes.adapters.git import GitError, GitRepo
 from hermes.adapters.github import GitHubClient, GitHubError, client_from_env
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree, write_output
-from hermes.adapters.yaml_loader import load_contract, parse_contract
+from hermes.adapters.yaml_loader import ContractError, load_contract, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import HermesReport
@@ -52,10 +53,11 @@ from hermes.services.ci_run import CiContext, run_ci
 from hermes.services.execute import ExecOptions
 from hermes.services.freeze import FreezeCheck, frozen_environment_findings
 from hermes.services.hotfix_rules import HotfixCheck, hotfix_findings, overdue_warning
+from hermes.services.infra import aborted_report, infra_finding
 from hermes.services.org_setup import apply_steps, plan_setup
 from hermes.services.release_policy import ReleaseCheck, release_findings
 from hermes.services.report_markdown import COMMENT_MARKER, report_markdown
-from hermes.services.validation import load_org
+from hermes.services.validation import config_error, load_org
 
 __all__ = ["register"]
 
@@ -164,6 +166,40 @@ def _line_prs(slug: str) -> PullRequests:
 
 
 def _ci(args: argparse.Namespace) -> int:
+    """``hermes ci``. Se a avaliação não termina, o relatório sai com o motivo (o portal e o
+    comentário do PR dependem dele) e o erro segue para o código de saída de sempre."""
+    try:
+        return _evaluate(args)
+    except (GitError, GitHubError, ContainerInfraError) as exc:
+        _write_aborted(args, infra_finding("hermes ci", str(exc)))
+        raise
+    except (ContractError, FileNotFoundError, ValueError) as exc:
+        fix = "Corrija a configuração indicada na mensagem."
+        _write_aborted(args, config_error("CFG001", str(exc), fix, "."))
+        raise
+
+
+def _evaluated_sha(args: argparse.Namespace) -> str:
+    """Commit avaliado (head do PR); se nem o evento puder ser lido, o do job."""
+    try:
+        return event_facts(args).head_sha
+    except (GitError, GitHubError, OSError, KeyError, ValueError):
+        return os.environ.get("GITHUB_SHA", "")
+
+
+def _write_aborted(args: argparse.Namespace, finding: Finding) -> None:
+    sha = _evaluated_sha(args)
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
+    report = aborted_report(slug, sha, event, args.engine_ref, run_url(), finding)
+    if report is not None:
+        write_output(args.report, report.model_dump_json(by_alias=True, indent=2) + "\n")
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary:
+            write_output(Path(summary), report_markdown(report), append=True)
+
+
+def _evaluate(args: argparse.Namespace) -> int:
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     org, org_source = org_text(args, slug)
     floor, policy = load_org(org, org_source)

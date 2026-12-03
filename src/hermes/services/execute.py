@@ -24,6 +24,7 @@ from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.logs import summarize_log
 from hermes.domain.recipes import GATE_RECIPES, image_name, recipe_for_target
 from hermes.domain.registry import TagState, tag_status
+from hermes.domain.scan_reports import read_report
 from hermes.domain.signature import SignerIdentity
 from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Target
@@ -72,6 +73,8 @@ class ExecOptions:
     """Alvo -> hash de conteúdo; imagem com ``hash-<40>`` já publicada é reaproveitada."""
     publish_only: frozenset[str] | None = None
     """Alvos que podem ser publicados (``None`` = todos); numa linha, só o dela (ADR 0026)."""
+    scan_paths: tuple[str, ...] = ()
+    """Pastas de build versionadas, que o scan de segredos também lê."""
 
     def signature_job(
         self, enforcement: Enforcement, artifacts: Sequence[Artifact]
@@ -100,16 +103,27 @@ def _judge(
     where = f"alvo {target}" if target else "repositório"
     if result.infra:
         return infra_judged(gate, enforcement, f"{gate} no {where}", result.log, target)
+    scan = read_report(gate, result.report) if result.report is not None else None
+    if result.report is not None and scan is None:
+        what = f"{gate} no {where} (relatório ilegível)"
+        return infra_judged(gate, enforcement, what, result.log, target)
+    if scan is not None and scan.lines:
+        result = replace(result, ok=False)
     status = CheckStatus.PASSED if result.ok else CheckStatus.FAILED
     gate_result = GateResult(gate=gate, target=target, enforcement=enforcement, status=status)
     if result.ok:
         return gate_result, None
     severity = enforcement.severity
-    message = f"{gate} falhou no {where} (exit {result.exit_code}):\n{summarize_log(result.log)}"
+    if scan is not None:
+        message = f"{gate}: {len(scan.lines)} achado(s) no {where}:\n{scan.summary()}"
+    else:
+        detail = summarize_log(result.log)
+        message = f"{gate} falhou no {where} (exit {result.exit_code}):\n{detail}"
     finding = Finding(
         GATE_RULE[gate][0], severity, FindingClass.VALIDATION, message, _FIX[gate], target
     )
-    return gate_result, finding
+    # CRITICAL nunca é dispensável, qualquer que seja o waiver (``domain/waiving``).
+    return gate_result, replace(finding, waivable=scan is None or not scan.critical)
 
 
 async def _repo_gates(
@@ -241,7 +255,7 @@ async def _run(
     enforcement: Mapping[Gate, Enforcement],
     opts: ExecOptions,
 ) -> ExecOutcome:
-    async with session(root) as runner:
+    async with session(root, opts.scan_paths) as runner:
         judged = await _repo_gates(runner, enforcement)
         config = await validate_overlays(runner, opts.overlays)
         test_enforcement = enforcement.get(Gate.TEST, Enforcement.OFF)

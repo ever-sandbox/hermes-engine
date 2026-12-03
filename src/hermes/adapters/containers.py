@@ -7,6 +7,7 @@ receita roda isolada; caches de pacote são volumes nomeados do Dagger.
 import base64
 import json
 import posixpath
+import re
 import sys
 import time
 from collections.abc import AsyncIterator, Sequence
@@ -22,6 +23,7 @@ from hermes.domain.recipes import SOURCE_MOUNT, Recipe
 from hermes.domain.registry import is_registry_failure
 from hermes.domain.release import CRANE_IMAGE
 from hermes.domain.signature import COSIGN_IMAGE
+from hermes.domain.source_scope import EXCLUDED
 
 __all__ = [
     "OPA_IMAGE",
@@ -50,7 +52,6 @@ class CosignAccess:
     oidc: tuple[str, str] | None = None
 
 
-_EXCLUDE = [".git", "**/node_modules", "**/bin", "**/obj", "**/target", "**/dist", ".venv"]
 _LOG_TAIL = 20000
 CURL_IMAGE = "curlimages/curl:8.11.1"
 # openpolicyagent/opa:1.23.0-static
@@ -70,10 +71,17 @@ class RunResult:
     seconds: float
     infra: bool = False
     """Falha de infraestrutura (registry, engine), não do código ou do app."""
+    report: str | None = None
+    """Relatório JSON do scanner, inteiro."""
 
 
 def _tail(text: str) -> str:
     return text[-_LOG_TAIL:]
+
+
+def _escape(path: str) -> str:
+    """Caminho como padrão literal do filtro do Dagger."""
+    return re.sub(r"([\\*?\[\]{}!])", r"\\\1", path)
 
 
 def _failed(exc: dagger.DaggerError, started: float) -> RunResult:
@@ -98,15 +106,30 @@ class ContainerRunner:
     """Executa receitas sobre um diretório do host. Use dentro de ``dagger.connection()``."""
 
     root: Path
+    versioned: tuple[str, ...] = ()
+    """Pastas de build versionadas (``versioned_outputs``): só o scan de segredos as vê."""
 
     def _source(self) -> dagger.Directory:
-        return dag.host().directory(str(self.root), exclude=_EXCLUDE)
+        return dag.host().directory(str(self.root), exclude=list(EXCLUDED))
+
+    def _scanned(self, recipe: Recipe) -> dagger.Directory:
+        source = self._source()
+        if not (recipe.versioned and self.versioned):
+            return source
+        escaped = [_escape(p) for p in self.versioned]
+        include = [*escaped, *(f"{p}/**" for p in escaped)]
+        extra = dag.host().directory(str(self.root), include=include, exclude=[".git"])
+        return source.with_directory("/", extra)
 
     def _container(self, recipe: Recipe) -> dagger.Container:
         ctr = dag.container().from_(recipe.image)
-        ctr = ctr.with_mounted_directory(SOURCE_MOUNT, self._source()).with_workdir(SOURCE_MOUNT)
-        if recipe.export is not None:
-            ctr = ctr.with_directory(posixpath.dirname(recipe.export[0]), dag.directory())
+        ctr = ctr.with_mounted_directory(recipe.mount, self._scanned(recipe))
+        ctr = ctr.with_workdir(recipe.workdir)
+        for path, content in recipe.files:
+            ctr = ctr.with_new_file(path, content)
+        output = recipe.report or (recipe.export[0] if recipe.export else None)
+        if output is not None:
+            ctr = ctr.with_directory(posixpath.dirname(output), dag.directory())
         if recipe.cache_path and recipe.cache_key:
             ctr = ctr.with_mounted_cache(recipe.cache_path, dag.cache_volume(recipe.cache_key))
         for command in recipe.commands:
@@ -117,14 +140,18 @@ class ContainerRunner:
         """Roda a receita; falha vira ``ok=False`` com o log (``infra`` se não é do comando)."""
         started = time.monotonic()
         ctr = self._container(recipe)
+        report: str | None = None
         try:
             out = await ctr.stdout()
+            if recipe.report is not None:
+                report = await ctr.file(recipe.report).contents()
             if recipe.export is not None:
                 inside, host = recipe.export
                 await ctr.file(inside).export(str(self.root / host))
         except dagger.DaggerError as exc:
-            return _failed(exc, started)
-        return RunResult(True, 0, _tail(out), time.monotonic() - started)
+            result = _failed(exc, started)
+            return replace(result, infra=result.infra or recipe.report is not None)
+        return RunResult(True, 0, _tail(out), time.monotonic() - started, report=report)
 
     async def smoke(
         self, image_ref: str, port: int, path: str, url: str | None, auth: tuple[str, str] | None
@@ -272,11 +299,11 @@ async def _exec_tool(ctr: dagger.Container, args: Sequence[str]) -> RunResult:
 
 
 @asynccontextmanager
-async def session(root: Path) -> AsyncIterator[ContainerRunner]:
+async def session(root: Path, versioned: Sequence[str] = ()) -> AsyncIterator[ContainerRunner]:
     """Abre a sessão do Dagger (provisiona o engine se preciso) e entrega o runner."""
     try:
         async with dagger.connection(dagger.Config(log_output=sys.stderr)):
-            yield ContainerRunner(root)
+            yield ContainerRunner(root, tuple(versioned))
     except dagger.DaggerError as exc:
         msg = f"Dagger indisponível: {_tail(str(exc))}"
         raise ContainerInfraError(msg) from exc

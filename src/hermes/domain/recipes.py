@@ -15,6 +15,7 @@ from hermes.domain.targets import Stack, Target
 __all__ = [
     "GATE_RECIPES",
     "SBOM_FILE",
+    "SECRETS_MOUNT",
     "SOURCE_MOUNT",
     "Recipe",
     "image_name",
@@ -34,6 +35,16 @@ class Recipe:
     cache_key: str | None = None
     export: tuple[str, str] | None = None
     """(arquivo no contêiner, nome no host) exportado após sucesso, ex.: o SBOM."""
+    report: str | None = None
+    """Relatório JSON que decide o resultado (``domain/scan_reports``). Com ele, comando que sai
+    com erro é falha da ferramenta, não achado."""
+    mount: str = SOURCE_MOUNT
+    """Onde o código é montado."""
+    workdir: str = SOURCE_MOUNT
+    files: tuple[tuple[str, str], ...] = ()
+    """(caminho, conteúdo) que o engine põe no contêiner: a configuração fixa da ferramenta."""
+    versioned: bool = False
+    """Monta também as pastas de build que estiverem versionadas."""
 
 
 def _dotnet(target: Target) -> Recipe:
@@ -73,16 +84,51 @@ def recipe_for_target(target: Target) -> Recipe:
     return builders[target.stack](target)
 
 
+# Scanners: a configuração é do engine, nunca do repositório. Os arquivos que cada ferramenta
+# procura sozinha no repo (.gitleaks.toml, .gitleaksignore, .trivyignore, trivy.yaml,
+# .semgrepignore) e os comentários (gitleaks:allow, nosemgrep) não dispensam achado; exceção só
+# por waiver. Trivy e Semgrep os leem do diretório atual: por isso rodam em "/".
+_CFG, _OUT, _REPORT = "/hermes-cfg", "/hermes-out", "/hermes-out/report.json"
+# O gitleaks sempre lê o .gitleaksignore da pasta escaneada: o repo fica um nível abaixo dela.
+_SECRETS_ROOT = "/hermes-scan"
+SECRETS_MOUNT = f"{_SECRETS_ROOT}/repo"
+_GITLEAKS_CONFIG = "[extend]\nuseDefault = true\n"
 _TRIVY = "aquasec/trivy:0.58.1"
 _TRIVY_CACHE_PATH, _TRIVY_CACHE_KEY = "/root/.cache/trivy", "hermes-trivy"
-_TRIVY_FS = ("trivy", "fs", "--quiet", "--exit-code", "1", "--severity", "HIGH,CRITICAL")
+_TRIVY_FIXED = ("--config", f"{_CFG}/trivy.yaml", "--ignorefile", f"{_CFG}/trivyignore")
+_TRIVY_FILES = ((f"{_CFG}/trivy.yaml", ""), (f"{_CFG}/trivyignore", ""))
+_TRIVY_FS = ("trivy", "fs", "--quiet", *_TRIVY_FIXED, "--severity", "HIGH,CRITICAL")
 SBOM_FILE = "hermes-sbom.cdx.json"
 
 GATE_RECIPES: Mapping[Gate, Recipe] = MappingProxyType(
     {
         Gate.SECRETS: Recipe(
             image="zricethezav/gitleaks:v8.21.2",
-            commands=(("gitleaks", "dir", SOURCE_MOUNT, "--redact", "--no-banner"),),
+            commands=(
+                (
+                    "gitleaks",
+                    "dir",
+                    _SECRETS_ROOT,
+                    "--redact",
+                    "--no-banner",
+                    "--ignore-gitleaks-allow",
+                    "--config",
+                    f"{_CFG}/gitleaks.toml",
+                    "--gitleaks-ignore-path",
+                    f"{_CFG}/nenhum",
+                    "--exit-code",
+                    "0",
+                    "--report-format",
+                    "json",
+                    "--report-path",
+                    _REPORT,
+                ),
+            ),
+            report=_REPORT,
+            mount=SECRETS_MOUNT,
+            workdir="/",
+            files=((f"{_CFG}/gitleaks.toml", _GITLEAKS_CONFIG),),
+            versioned=True,
         ),
         Gate.SAST: Recipe(
             image="semgrep/semgrep:1.95.0",
@@ -92,24 +138,46 @@ GATE_RECIPES: Mapping[Gate, Recipe] = MappingProxyType(
                     "scan",
                     "--config",
                     "p/default",
-                    "--error",
                     "--metrics=off",
                     "--quiet",
+                    "--disable-nosem",
+                    "--json",
+                    "--output",
+                    _REPORT,
                     SOURCE_MOUNT,
                 ),
             ),
+            report=_REPORT,
+            workdir="/",
         ),
         # Dependências com CVE HIGH/CRITICAL que já têm correção.
         Gate.VULNERABILITY: Recipe(
             image=_TRIVY,
-            commands=((*_TRIVY_FS, "--scanners", "vuln", "--ignore-unfixed", SOURCE_MOUNT),),
+            commands=(
+                (
+                    *_TRIVY_FS,
+                    "--scanners",
+                    "vuln",
+                    "--ignore-unfixed",
+                    "--format",
+                    "json",
+                    "--output",
+                    _REPORT,
+                    SOURCE_MOUNT,
+                ),
+            ),
+            report=_REPORT,
+            workdir="/",
+            files=_TRIVY_FILES,
             cache_path=_TRIVY_CACHE_PATH,
             cache_key=_TRIVY_CACHE_KEY,
         ),
         # Licenças proibidas (CRITICAL) ou restritas (HIGH) nas dependências.
         Gate.SCA: Recipe(
             image=_TRIVY,
-            commands=((*_TRIVY_FS, "--scanners", "license", SOURCE_MOUNT),),
+            commands=((*_TRIVY_FS, "--exit-code", "1", "--scanners", "license", SOURCE_MOUNT),),
+            workdir="/",
+            files=_TRIVY_FILES,
             cache_path=_TRIVY_CACHE_PATH,
             cache_key=_TRIVY_CACHE_KEY,
         ),

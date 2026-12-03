@@ -16,6 +16,7 @@
 | GOV009 | block | não | o PR afrouxa `seguranca` em relação à base |
 | WAI001 | warn | não | waiver expirado |
 | WAI002 | block | não | validade do waiver acima de `waivers.max_dias` da org |
+| WAI004 | block | não | waiver com `criado` no futuro (data UTC). Como `criado` não passa de hoje, o limite de `max_dias` vale também a partir de hoje |
 | WAI003 | block | não | waiver para regra que nunca pode ser dispensada |
 | ACE001 | block | não | PR da candidata sem aceite (UAT) de quem pode aceitar (o autor não conta) |
 | REL001 | block | não | o PR altera ou remove arquivo já liberado em `infra/releases/` |
@@ -44,14 +45,14 @@
 | INF001 | block/warn | não | a infraestrutura falhou (Dagger, registry, API do GitHub, download de banco ou regras do scanner) e algo não pôde ser avaliado: código de saída 4, gate `error`. Reexecute o job. Em gate que não bloqueia no nível/modo, é aviso |
 | TST001 | block/warn | sim | build ou testes de um alvo falharam |
 | BLD001 | block/warn | não | o build da imagem de um alvo falhou: em PR, fila de merge ou dispatch, sem publicar; na main, ao publicar (aí sempre bloqueia). Registry ou rede fora do ar é INF001. A mensagem traz o fim do erro e o comando para reproduzir na raiz do repo: `docker build -f <alvo>/Dockerfile .` (ADR 0021) |
-| SEC001 | block | não | gitleaks encontrou segredo |
-| SAS001 | block/warn | sim | Semgrep encontrou achado |
+| SEC001 | block | não | gitleaks encontrou segredo, inclusive em pasta de build versionada (`bin/`, `dist/`, `obj/`, `target/`...). `.gitleaks.toml`, `.gitleaksignore` e `gitleaks:allow` do repositório não dispensam |
+| SAS001 | block/warn | sim | Semgrep encontrou achado. `.semgrepignore` e `nosemgrep` do repositório não dispensam: use waiver |
 | ENG001 | info | — | gates do nível ainda não executados por esta versão do engine |
 | DEV001 | warn | — | modo desenvolvimento ativo: o autor pode aprovar a própria promoção via etiqueta `hermes:aprovado` |
 | DEV002 | warn | — | modo desenvolvimento expirado: ignorado |
 | DEV003 | warn | — | modo desenvolvimento com validade acima de 90 dias: ignorado |
 | DEV004 | warn | — | `modo_dev` no `hermes.yml`, mas a org não permite (`governanca.modo_dev_no_repo`): ignorado |
-| VUL001 | block/warn | sim | Trivy: dependência com CVE HIGH/CRITICAL corrigível |
+| VUL001 | block/warn | sim | Trivy: dependência com CVE HIGH/CRITICAL corrigível. `.trivyignore` e `trivy.yaml` do repositório não dispensam. Com CRITICAL no relatório, não é dispensável |
 | SCA001 | block/warn | sim | Trivy: licença proibida/restrita em dependência |
 | SBM001 | block/warn | sim | Syft não gerou o SBOM |
 | SIG001 | block/warn | não | cosign não assinou a imagem publicada (sem `id-token: write`, por exemplo); bloqueante: a imagem não é promovida |
@@ -59,11 +60,11 @@
 
 ## Como um waiver dispensa um achado
 
-O waiver ativo (`.hermes/waivers.yml` da branch base, validado por WAI001–WAI003) tem `regra`
+O waiver ativo (`.hermes/waivers.yml` da branch base, validado por WAI001–WAI004) tem `regra`
 igual ao nome de um gate executado (`test`, `sast`, `vulnerability`, `sca`, `sbom`) e `alvo` igual ao caminho de um target, ou nenhum `alvo` para valer no
 repositório inteiro. O achado desse gate nesse target continua no relatório, como `info` e com
 "dispensado por waiver de <dono> até <data>", e o resultado do gate fica `waived`. Achados não
-dispensáveis (coluna acima, incluindo os de `signature` e `build`) e vulnerabilidades CRITICAL nunca
-são dispensados.
+dispensáveis (coluna acima, incluindo os de `signature` e `build`) e vulnerabilidades CRITICAL
+(pelo relatório estruturado do Trivy, não pelo texto) nunca são dispensados.
 
 As regras de PR (CMT001, ENV001, ACE001, PRD001, REL001, REL002, HOT001 a HOT008 e LIN001 a LIN008) rodam no evento `pull_request` e, desde a v0.24.0, também na fila de merge (`merge_group`), contra a `main` atual (ADR 0018).

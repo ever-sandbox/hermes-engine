@@ -3,9 +3,9 @@
 O waiver (``.hermes/waivers.yml``, lido da branch base e já validado) dispensa um gate por nome
 (``regra: sast``) num target (``alvo: <caminho do target>``) ou no repositório inteiro (sem
 ``alvo``). O achado dispensado continua no relatório como informação, com dono e validade, e o
-resultado do gate fica ``waived``. Achado marcado como não dispensável nunca é dispensado, e uma
-vulnerabilidade CRITICAL não é dispensada nem por waiver de ``vulnerability``
-(``critical-vuln`` está entre os nunca dispensáveis da org).
+resultado do gate fica ``waived``. Achado marcado como não dispensável nunca é dispensado. É o caso
+do que traz uma vulnerabilidade CRITICAL: quem marca é o relatório estruturado do Trivy
+(``domain/scan_reports``), não o texto do achado.
 """
 
 from collections.abc import Iterable, Mapping
@@ -42,8 +42,6 @@ def _matching(
 ) -> tuple[WaiverEntry, Gate] | None:
     gate = gate_of(finding.rule_id)
     if gate is None or not finding.waivable:
-        return None
-    if gate is Gate.VULNERABILITY and "CRITICAL" in finding.message:
         return None
     path = paths.get(finding.location or "")
     for waiver in waivers:

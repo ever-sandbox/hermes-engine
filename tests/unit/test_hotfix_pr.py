@@ -202,7 +202,7 @@ def test_hotfix_release_items_use_the_record(tmp_path: Path) -> None:
 
 
 def test_rerun_reuses_the_hotfix_number_of_the_commit() -> None:
-    """Sem isto, reexecutar o job abria um segundo PR urgente com o número seguinte."""
+    """O PR urgente é um só por commit."""
     prs = FakePRs()
     branch = f"hermes/hotfix-4-{SHA[:7]}"
     prs.known = {branch: BranchPr(8, "n", "https://example/pr/8", "open")}

@@ -50,6 +50,10 @@ def _check_waiver(
     if waiver.rule in never:
         fix = "Remova o waiver e corrija o achado."
         return _policy("WAI003", f"{where}: '{waiver.rule}' nunca pode ser dispensado.", fix)
+    if waiver.created > today:
+        fix = "Use em 'criado' a data de hoje (UTC) ou anterior: waiver não vale adiantado."
+        return _policy("WAI004", f"{where}: 'criado' no futuro ({waiver.created}).", fix)
+    # 'criado' não passa de hoje: o limite vale, portanto, também a partir de hoje.
     if (waiver.expires - waiver.created).days > max_days:
         fix = f"Reduza a validade para no máximo {max_days} dias (hermes-org.yml)."
         return _policy("WAI002", f"{where}: validade acima do máximo da org.", fix)

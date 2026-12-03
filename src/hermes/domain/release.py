@@ -7,7 +7,7 @@
 - Produção só recebe digest que está numa candidata aceita (ADR 0012).
 - Etiqueta ``rc.<N>`` no registry, no mesmo digest de cada imagem da candidata (só rótulo: o
   deploy segue por digest). Antes do merge o número pode ser reaproveitado por uma candidata que
-  substitui a anterior, e a etiqueta acompanha; depois do merge, nunca muda.
+  substitui a anterior, e a etiqueta acompanha; com o manifesto na main, ela nunca mais muda.
 """
 
 import hashlib
@@ -89,17 +89,6 @@ def rc_tags(number: int, version: str | None) -> list[str]:
 def rc_tag_args(image: str, digest: str, tag: str) -> list[str]:
     """``crane tag``: grava a etiqueta no digest sem baixar nem refazer a imagem."""
     return ["tag", f"{image}@{digest}", tag]
-
-
-def existing_tag_digest(log: str) -> str:
-    """Digest que ``crane digest <imagem>:<tag>`` devolveu; vazio se a etiqueta não existe."""
-    last = (log.strip().splitlines() or [""])[-1].strip()
-    return last if last.startswith("sha256:") else ""
-
-
-def tag_conflict(existing: str, digest: str) -> bool:
-    """Etiqueta já aponta para outro digest: regravar a moveria (etiquetas são imutáveis)."""
-    return bool(existing) and existing != digest
 
 
 def manifest_hash(text: str) -> str:

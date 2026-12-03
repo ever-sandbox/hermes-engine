@@ -177,6 +177,10 @@ class PullRequests:
         who = ", ".join([*(f"@{u}" for u in people), *(f"time {t}" for t in teams)])
         return f"PR #{number}: revisão pedida a {who}"
 
+    def file_exists(self, branch: str, path: str) -> bool:
+        """Se o arquivo existe na branch agora (pela API, não pelo checkout)."""
+        return self.gh.get(f"/repos/{self.repo}/contents/{path}?ref={branch}") is not None
+
     def pr_for_branch(self, branch: str) -> BranchPr | None:
         """PR desta branch (do próprio repositório): o aberto, senão o mergeado, senão o fechado."""
         head = f"{self.repo.split('/', 1)[0]}:{quote(branch, safe='')}"

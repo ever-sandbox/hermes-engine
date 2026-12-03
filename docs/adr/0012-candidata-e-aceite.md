@@ -15,8 +15,12 @@ congelava a candidata e exigia aceite antes da produção.
     `hermes:substituido`. Candidata fechada sem essa etiqueta foi reprovada.
   - depois de abrir o PR, o Hermes grava a etiqueta `rc.<N>` em cada imagem, no mesmo digest
     (`crane tag`). É só rótulo: o deploy segue por digest. Antes do merge, uma candidata que
-    substitui a anterior reaproveita o número e move a etiqueta; depois do merge, o número não
-    volta a ser usado. Falha ao etiquetar aparece nas ações do relatório e não desfaz a candidata.
+    substitui a anterior reaproveita o número e move a etiqueta (`rc.<N>` e
+    `vX.Y.Z-rc.<N>`); senão o rótulo ficaria na imagem da candidata descartada. Com o manifesto
+    `candidata-<N>.yaml` na branch padrão (conferido na API na hora de etiquetar, não no
+    checkout), o número não volta a ser usado e a etiqueta nunca mais se move. Registry que não
+    responde, ou que nega acesso, não conta como "etiqueta inexistente": nada é gravado e a
+    linha aparece nas ações. `vX.Y.Z` nunca se move. Falha ao etiquetar aparece nas ações do relatório e não desfaz a candidata.
 - **Aceite (UAT).** ACE001 bloqueia o PR da candidata até haver APPROVED de quem pode aceitar:
   `aceite` do ambiente de produção ou, se vazio, `aprovadores`; o autor não conta. Fechar o
   PR é reprovar.

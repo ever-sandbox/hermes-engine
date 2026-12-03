@@ -53,6 +53,7 @@ max-args = 6
 "tests/**" = ["S101", "S106", "PLR2004", "S603", "S607", "TID251"]
 "src/hermes/adapters/git.py" = ["TID251", "S603", "S607"]
 "src/hermes/adapters/opa.py" = ["TID251", "S603", "S607"]
+"src/hermes/adapters/app_setup.py" = ["TID251", "S603", "S607"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "subprocess".msg = "Só hermes.adapters executa processos externos."

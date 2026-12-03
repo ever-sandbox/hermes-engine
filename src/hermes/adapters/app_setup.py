@@ -158,7 +158,7 @@ def app_client(key: AppKey) -> GitHubClient:
     message = _b64(b'{"alg":"RS256","typ":"JWT"}') + b"." + _b64(json.dumps(claims).encode())
     command = ["openssl", "dgst", "-sha256", "-sign", str(key.pem)]
     try:
-        done = subprocess.run(command, input=message, capture_output=True, check=True)  # noqa: S603
+        done = subprocess.run(command, input=message, capture_output=True, check=True)
     except (OSError, subprocess.CalledProcessError) as error:
         msg = f"não foi possível assinar com a chave {key.pem} (o openssl está instalado?)"
         raise ValueError(msg) from error

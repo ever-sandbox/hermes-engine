@@ -51,7 +51,8 @@ class GitHubClient:
             data=data,
             method=method,
             headers={
-                "Authorization": f"Bearer {self.token}",
+                # Sem token só na troca do código de um App, que é pública.
+                **({"Authorization": f"Bearer {self.token}"} if self.token else {}),
                 "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28",
                 "User-Agent": "hermes-engine",

@@ -15,6 +15,8 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes rollback --ambiente X [--target T] [--motivo M]` | Abre o PR que devolve o ambiente ao digest anterior (histórico do overlay). Requer `HERMES_TOKEN` | não |
 | `hermes status [--report F]` | Publica o commit status `Hermes CI` a partir de `NEEDS_JSON` (job pulado = falha). Em push na main vermelha, o relatório diz quais targets avisar; em PR ou push de linha de manutenção ligada, publica também `Hermes Linha` (ADR 0026) | não |
 | `hermes comment [--report hermes-report.json]` | Cria ou atualiza o comentário do Hermes no PR com o relatório (em `pull_request` e `pull_request_review`, para refletir aprovações; exige `HERMES_TOKEN`; nunca reprova) | não |
+| `hermes apps criar ORG --config hermes-org.yml [--prefixo P] [--nome APP=NOME] [--app APP] [--repos-entrega A,B] [--chaves DIR]` | Cria os GitHub Apps do Hermes pelo navegador. Veja abaixo | não |
+| `hermes apps conferir ORG --config hermes-org.yml [--app APP] [--repos-entrega A,B] [--chaves DIR]` | Compara permissões e repositórios dos Apps com o esperado (1 = difere) | não |
 | `hermes setup org ORG --config hermes-org.yml [--apply]` | Aplica arquivo da org, variables, rulesets e Environments. Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
 | `hermes politicas auditar --org ORG --catalogo catalogo.yml --regras policy/ --saida DIR [--apenas-coletar] [--opa container\|local]` | Coleta o estado da org (só leitura) e avalia as políticas no OPA (ADR 0023). Sai com 0 mesmo com regras não conformes. Requer `GH_TOKEN` | não |
 | `hermes notificar teste [--org F] [--repositorio O/R] [--canal C \| --target ID [--hermes-yml F]]` | Manda um card de exemplo a um canal do Teams para validar a configuração (ADR 0024/0025): `padrao` (`HERMES_TEAMS_WEBHOOK`), o canal `--canal` (`HERMES_TEAMS_CANAIS`) ou o canal que o target `--target` usa pelo `hermes.yml`. Canal sem webhook sai com 2; falha no envio sai com 4 | não |
@@ -242,6 +244,31 @@ ciclo:
 
 Arquivo de governança que existe na linha e não existe mais na main precisa ser apagado no PR
 (`git rm`). As recusas são as regras LIN001 a LIN008 ([regras](regras.md)).
+
+## `hermes apps`
+
+Três Apps, cada um só com o que precisa:
+
+| App (`--app`) | Nome padrão | Para quê | Onde instalar |
+|---|---|---|---|
+| `entrega` | Hermes Entrega | PRs de promoção, rollback e hotfix; tags e Releases | repos de produto; nunca o engine nem o `.github` |
+| `governanca` | Hermes Governanca | `hermes setup org` | `.github` e os repos governados |
+| `leitura` | Hermes Leitura | ler times e o `hermes-org.yml` no CI | só o `.github` |
+
+```bash
+hermes apps criar acme --config hermes-org.yml
+hermes apps criar acme --config hermes-org.yml --prefixo "Acme CICD"       # Acme CICD Entrega...
+hermes apps criar acme --config hermes-org.yml --nome entrega="Robo de Entrega"
+hermes apps conferir acme --config hermes-org.yml
+```
+
+- O GitHub pede uma confirmação por App na criação e outra na instalação; não há API para isso.
+- O nome de um App é **único no GitHub inteiro** e tem até 34 caracteres. Se estiver em uso, troque
+  na própria tela de criação ou use `--prefixo`/`--nome`. Renomear depois não muda ID nem chave.
+- As chaves ficam em `~/.hermes-apps/<org>/` (`0600`), nunca aparecem na tela e nunca são
+  sobrescritas. App que já tem chave ali é pulado.
+- `conferir` reprova permissão ou repositório a mais ou a menos, instalação em todos os
+  repositórios e instalação suspensa. Requer `openssl`.
 
 ## `hermes setup org`
 

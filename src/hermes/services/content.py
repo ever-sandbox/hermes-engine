@@ -3,7 +3,14 @@
 from collections.abc import Mapping, Sequence
 
 from hermes.adapters.git import GitRepo
-from hermes.domain.content_hash import closure, content_hash, in_root_target, in_target_content
+from hermes.domain.content_hash import (
+    closure,
+    content_hash,
+    in_root_target,
+    in_target_content,
+    is_shared_input,
+    outside_targets,
+)
 from hermes.domain.targets import Target
 
 __all__ = ["target_hashes"]
@@ -12,15 +19,20 @@ __all__ = ["target_hashes"]
 def target_hashes(
     repo: GitRepo, rev: str, targets: Sequence[Target], graph: Mapping[str, frozenset[str]]
 ) -> dict[str, str]:
-    """Alvo -> hash dos arquivos dele e das dependências internas na revisão."""
+    """Alvo -> hash dos arquivos dele, das dependências internas e das entradas compartilhadas
+    do build (``is_shared_input``) na revisão."""
+    every = repo.tree_entries(rev, ())
+    loose = [e for e in every if outside_targets(e[0], targets)]
     by_id = {t.id: t for t in targets}
     hashes: dict[str, str] = {}
     for target in targets:
         if not target.path:
-            entries = [e for e in repo.tree_entries(rev, ()) if in_root_target(e[0])]
+            entries = [e for e in every if in_root_target(e[0])]
             hashes[target.id] = content_hash(entries)
             continue
-        paths = tuple(sorted(by_id[i].path for i in closure(target.id, graph) if i in by_id))
-        files = repo.tree_entries(rev, paths)
-        hashes[target.id] = content_hash(e for e in files if in_target_content(e[0], paths))
+        owners = frozenset(i for i in closure(target.id, graph) if i in by_id)
+        paths = tuple(sorted(by_id[i].path for i in owners))
+        files = [e for e in repo.tree_entries(rev, paths) if in_target_content(e[0], paths)]
+        shared = [e for e in loose if is_shared_input(e[0], owners, targets)]
+        hashes[target.id] = content_hash([*files, *shared])
     return hashes

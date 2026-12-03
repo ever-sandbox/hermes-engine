@@ -21,16 +21,15 @@ from hermes.domain.targets import Target, owner_of
 
 __all__ = [
     "ALWAYS_INERT",
+    "BUILD_INPUTS",
     "DEFAULT_GLOBAL_INPUTS",
     "DEFAULT_INERT",
     "Selection",
+    "context_group",
     "select_targets",
 ]
 
-DEFAULT_GLOBAL_INPUTS: tuple[str, ...] = (
-    "hermes.yml",
-    ".hermes/*",
-    ".github/*",
+BUILD_INPUTS: tuple[str, ...] = (
     "global.json",
     "Directory.Build.props",
     "Directory.Build.targets",
@@ -38,6 +37,9 @@ DEFAULT_GLOBAL_INPUTS: tuple[str, ...] = (
     "nuget.config",
     "package-lock.json",
 )
+"""Arquivos compartilhados que mudam o resultado do build: entram também no hash de conteúdo."""
+
+DEFAULT_GLOBAL_INPUTS: tuple[str, ...] = ("hermes.yml", ".hermes/*", ".github/*", *BUILD_INPUTS)
 # Nunca reconstroem target, nem um target na raiz do repo (que "possui" todos os arquivos):
 # overlays de promoção em infra/ não podem disparar build, senão cada promoção gera outra.
 ALWAYS_INERT: tuple[str, ...] = ("infra/*", "observability/*", "docs/*")
@@ -69,7 +71,7 @@ def _matches(path: str, patterns: Sequence[str]) -> bool:
     return any(fnmatch(path, p) for p in patterns)
 
 
-def _context_group(path: str, targets: Sequence[Target]) -> tuple[str, list[str]] | None:
+def context_group(path: str, targets: Sequence[Target]) -> tuple[str, list[str]] | None:
     """Bounded context mais profundo em ``apps/`` que contém o arquivo e agrupa targets."""
     directory = posixpath.dirname(path)
     while directory.count("/") >= 2 and directory.startswith("apps/"):
@@ -96,7 +98,7 @@ def _direct(
             hits, why = everyone, f"entrada global alterada: {path}"
         elif owner is not None:
             hits, why = [owner.id], f"arquivo alterado: {path}"
-        elif (group := _context_group(path, targets)) is not None:
+        elif (group := context_group(path, targets)) is not None:
             hits, why = group[1], f"raiz do bounded context {group[0]} alterada: {path}"
         elif _matches(path, inert):
             continue

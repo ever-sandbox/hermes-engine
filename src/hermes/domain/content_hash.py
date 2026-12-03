@@ -1,12 +1,16 @@
 """Hash de conteúdo do target: identidade do que entra na imagem, independente do commit.
 
-Mesmos arquivos (do target e das dependências internas) = mesmo hash = mesma imagem. O build
+Mesmos arquivos (do target, das dependências internas e as entradas compartilhadas do build) =
+mesmo hash = mesma imagem. O build
 da main reaproveita a imagem já publicada com a etiqueta ``hash-<40>`` em vez de reconstruir,
 e o digest não muda quando só a configuração do repositório mudou.
 """
 
 import hashlib
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
+
+from hermes.domain.impact import BUILD_INPUTS, context_group
+from hermes.domain.targets import Target, owner_of
 
 __all__ = [
     "CACHE_TAG_PREFIX",
@@ -17,6 +21,8 @@ __all__ = [
     "content_hash",
     "in_root_target",
     "in_target_content",
+    "is_shared_input",
+    "outside_targets",
 ]
 
 CACHE_TAG_PREFIX = "hash-"
@@ -25,6 +31,9 @@ DOCS_EXCLUDED = ("docs/", "mkdocs.yml", "catalog-info.yaml")
 imagem, em nenhum target (ADR 0016)."""
 ROOT_EXCLUDED = (".github/", ".hermes/", "hermes.yml", "infra/", *DOCS_EXCLUDED)
 """O que não é do target na raiz: ambientes, workflows, configuração do Hermes e documentação."""
+
+
+_BUILD_NAMES = frozenset(name.lower() for name in BUILD_INPUTS)
 
 
 def in_root_target(path: str) -> bool:
@@ -44,6 +53,29 @@ def in_target_content(path: str, roots: Iterable[str]) -> bool:
         return True
     relative = path[len(max(owners, key=len)) :]
     return not relative.startswith(DOCS_EXCLUDED)
+
+
+def outside_targets(path: str, targets: Sequence[Target]) -> bool:
+    """Arquivo que não é de nenhum target em subpasta (o target na raiz contém tudo)."""
+    owner = owner_of(path, targets)
+    return owner is None or not owner.path
+
+
+def is_shared_input(path: str, owners: frozenset[str], targets: Sequence[Target]) -> bool:
+    """Arquivo fora dos targets (``outside_targets``) que muda o build de um dos ``owners`` (IDs).
+
+    - entrada compartilhada (``BUILD_INPUTS``, em qualquer caixa) na raiz do repositório ou numa
+      pasta acima de um deles: o .NET e o npm sobem as pastas procurando esses arquivos;
+    - raiz do bounded context de um deles, fora a documentação.
+    """
+    folder, _, name = path.rpartition("/")
+    if name.lower() in _BUILD_NAMES:
+        above = folder + "/" if folder else ""
+        return any(t.id in owners and t.path.startswith(above) for t in targets)
+    group = context_group(path, targets)
+    if group is None or not in_target_content(path, (group[0],)):
+        return False
+    return not owners.isdisjoint(group[1])
 
 
 def closure(target: str, graph: Mapping[str, frozenset[str]]) -> frozenset[str]:

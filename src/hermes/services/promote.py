@@ -99,6 +99,11 @@ def env_specs(config: HermesRepoConfig) -> list[EnvSpec]:
     ]
 
 
+def _touched(changed: Sequence[str]) -> list[str]:
+    """Targets com overlay alterado no commit."""
+    return [p[0] for p in map(parse_overlay_path, changed) if p is not None]
+
+
 def _open(prs: PullRequests, tree: Worktree, move: Move, data: PromoteInput) -> list[str]:
     return open_promotion(prs, tree, data.release, move)
 
@@ -121,7 +126,9 @@ def _after_promotion(
         failed = [r.target for r in results if not r.ok]
         if failed:
             reason = f"smoke falhou em {current.name}: {', '.join(failed)}"
-            data.outbox.add(failure(f"smoke em {current.name}", reason, failed))
+            data.outbox.add(
+                failure(f"smoke em {current.name}", f"smoke falhou em {current.name}", failed)
+            )
             return lines + hooks.rollback(current, failed, reason)
     nxt = next_environment(envs, current.name)
     if nxt is None:
@@ -165,8 +172,7 @@ def promote(
         lines = ["merge de rollback: cadeia de promoção suspensa até o próximo build"]
         env = promoted_environment(data.changed, envs)
         if env:
-            touched = [p[0] for p in map(parse_overlay_path, data.changed) if p is not None]
-            data.outbox.add(rollback_done(env, touched))
+            data.outbox.add(rollback_done(env, _touched(data.changed)))
         return lines + (refresh_promotions(prs, env, facts.head_sha) if env else [])
     candidate = merged_candidate(data.changed)
     if candidate is not None:
@@ -206,9 +212,8 @@ def _from_overlays(
         return [f"{current} voltou a um digest anterior (rollback): cadeia suspensa"]
     env = next(e for e in envs if e.name == current)
     if promotion:
-        merged_notice(
-            prs, tree, data.outbox, current, (data.facts.head_sha, is_hotfix_commit(subject))
-        )
+        head = (data.facts.head_sha, is_hotfix_commit(subject), _touched(data.changed))
+        merged_notice(prs, tree, data.outbox, current, head)
     stale = prs.close_open_with_prefix(
         rollback_branch(current, ""),
         0,

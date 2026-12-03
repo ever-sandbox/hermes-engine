@@ -43,6 +43,22 @@ def test_merged_promotion_notifies_promoted_and_the_next_pending_pr(tmp_path: Pa
     assert pending.targets == ("apps-api",)
 
 
+def test_only_changed_targets_are_notified(tmp_path: Path) -> None:
+    """Merge de um target não avisa o squad dos outros targets do mesmo ambiente."""
+    path = overlay_path("apps-api", "dev")
+    _write(tmp_path, path, _overlay(D2))
+    for env in ("dev", "homolog"):
+        _write(tmp_path, overlay_path("outro-api", env), _overlay(D2))
+    outbox = Outbox(ALL_EVENTS)
+    data = PromoteInput(
+        CONFIG, TRUSTED, None, [path], "main", "chore(hermes): promover dev", outbox=outbox
+    )
+    promote(ReleasePRs([("ana", "APPROVED")]), Worktree(tmp_path), data)  # type: ignore[arg-type]
+    done, pending = outbox.notices
+    assert done.targets == ("apps-api",)
+    assert pending.targets == ("apps-api",)
+
+
 def test_disabled_outbox_records_nothing_and_asks_nothing(tmp_path: Path) -> None:
     path = overlay_path("apps-api", "dev")
     _write(tmp_path, path, _overlay(D2))
@@ -97,7 +113,7 @@ def test_smoke_failure_is_a_failure_notice(tmp_path: Path) -> None:
     promote(FakePRs(), _repo_with(tmp_path, "dev"), data, _hooks(False, []))  # type: ignore[arg-type]
     (notice,) = outbox.notices
     assert (notice.event, notice.title) == (E.FAILURE, "Falha: smoke em dev")
-    assert dict(notice.facts)["Detalhe"] == "smoke falhou em dev: apps-api"
+    assert dict(notice.facts)["Detalhe"] == "smoke falhou em dev"
     assert notice.targets == ("apps-api",)
 
 
@@ -129,5 +145,5 @@ def test_hotfix_opened_and_merged(tmp_path: Path) -> None:
     assert opened.links == (("Abrir PR", "https://example/pr/50"),)
     assert opened.targets == ("apps-api",)
     outbox.notices.clear()
-    merged_notice(FakePRs(), Worktree(tmp_path), outbox, "prod", (hotfix.SHA, True))  # type: ignore[arg-type]
+    merged_notice(FakePRs(), Worktree(tmp_path), outbox, "prod", (hotfix.SHA, True, {"apps-api"}))  # type: ignore[arg-type]
     assert _events(outbox) == [(E.HOTFIX, "Hotfix em prod")]

@@ -8,6 +8,7 @@
 | CFG011 | block | não | imagem de overlay sem `digest: sha256:...` ou com tag |
 | CFG012 | block | não | target do plano com Dockerfile sem `infra/kubernetes/kustomize/<alvo>/base/kustomization.yaml` (a promoção geraria overlay que não renderiza) |
 | CFG013 | block | não | `notificacoes.teams.targets` no `hermes.yml` com chave que não é ID de target nem contexto (prefixo do ID antes de `-`) do repositório |
+| CFG014 | warn | — | ambiente com `smoke: true` e nenhum target do repositório com check em `alvos.smoke`: o smoke passa sem testar nada (ADR 0010) |
 | POL001 | block | não | `seguranca` abaixo do piso da org |
 | CMT001 | block | não | título do PR (vira o assunto do squash e a versão; o corpo do PR vira o corpo) fora de Conventional Commits; PRs do próprio Hermes (branch `hermes/`) ficam de fora |
 | GOV001 | info | — | adoção: a base não tem `hermes.yml`, então vale o do head |

@@ -64,6 +64,7 @@ def validate_worktree(tree: Worktree, org_text: str | None, today: date) -> tupl
         *_hotfix_findings(config),
         *_line_findings(tree, config),
         *_notification_findings(tree, config),
+        *_smoke_findings(tree, config),
     )
 
 
@@ -108,6 +109,32 @@ def _notification_findings(tree: Worktree, config: HermesRepoConfig) -> list[Fin
     )
     fix = f"Use um dos targets: {', '.join(sorted(ids)) or '(nenhum descoberto)'}."
     return [config_error("CFG013", message, fix, CONFIG_FILE)]
+
+
+def _smoke_findings(tree: Worktree, config: HermesRepoConfig) -> list[Finding]:
+    """CFG014 (aviso): ambiente com ``smoke: true`` e nenhum target com check em ``alvos.smoke``."""
+    envs = [e.nome for e in config.ciclo.ambientes if e.smoke]
+    if not envs:
+        return []
+    try:
+        ids = {t.id for t in discover_targets(tree.list_files())}
+    except ValueError:  # ID duplicado: outro achado (plano) já explica
+        return []
+    if not ids or ids & set(config.alvos.smoke):
+        return []
+    return [
+        Finding(
+            "CFG014",
+            Severity.WARN,
+            FindingClass.CONFIG,
+            f"smoke: true em {', '.join(envs)}, mas nenhum target tem check em alvos.smoke: o "
+            "smoke passa sem testar nada.",
+            "Declare alvos.smoke (ex.: "
+            f"{sorted(ids)[0]}: {{porta: 8080, caminho: /health}}) ou tire smoke: true.",
+            CONFIG_FILE,
+            waivable=False,
+        )
+    ]
 
 
 def _line_trigger(caller: str) -> bool:

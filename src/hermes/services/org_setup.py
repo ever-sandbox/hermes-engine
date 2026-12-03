@@ -15,6 +15,7 @@ from hermes.adapters.worktree import read_template
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig
 from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.domain.callers import TEAMS_SECRETS, missing_teams_secrets
 from hermes.domain.dev_mode import ruleset_approvals
 from hermes.domain.org_setup import (
     RULESET_NAME,
@@ -23,6 +24,7 @@ from hermes.domain.org_setup import (
     desired_ruleset,
     desired_variables,
 )
+from hermes.services.scaffold import CALLER_FILES
 
 __all__ = ["ORG_FILE", "Step", "apply_steps", "plan_setup"]
 
@@ -172,6 +174,31 @@ def _merge_settings(gh: GitHubClient, repo: str, info: dict[str, Any]) -> Step:
     )
 
 
+def _teams_secrets(gh: GitHubClient, org: str, repo: str) -> list[str]:
+    """Secrets do Teams criados na org ou no repo (só o nome; o valor nunca é lido)."""
+    places = (f"/orgs/{org}", f"/repos/{repo}")
+    return [
+        name
+        for name in TEAMS_SECRETS
+        if any(gh.get(f"{place}/actions/secrets/{name}") is not None for place in places)
+    ]
+
+
+def _teams(gh: GitHubClient, repo: str) -> Iterator[Step]:
+    """Secret do Teams criado, mas algum caller do repo não o repassa."""
+    wanted = _teams_secrets(gh, repo.split("/", maxsplit=1)[0], repo)
+    if not wanted:
+        return
+    for path in CALLER_FILES:
+        found = gh.read_file(repo, path)
+        missing = missing_teams_secrets(found[0], wanted) if found else []
+        if missing:
+            lines = ", ".join(
+                f"{TEAMS_SECRETS[name]}: ${{{{ secrets.{name} }}}}" for name in missing
+            )
+            yield Step("pendente", f"{repo} teams", f"{path} não repassa; adicione {lines}")
+
+
 @dataclass(frozen=True)
 class _Gov:
     """Governança da org para os rulesets; ``today`` decide se o modo dev do repo vale."""
@@ -223,6 +250,8 @@ def _repo_steps(gh: GitHubClient, repo: str, gov: _Gov) -> Iterator[Step]:
     yield _security(gh, repo, info)
     yield _ruleset(gh, repo, *_wanted(gov, config))
     yield from _environments(gh, repo, config)
+    if not isinstance(config, str):
+        yield from _teams(gh, repo)
 
 
 def plan_setup(

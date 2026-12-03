@@ -29,8 +29,9 @@ herança **org → repo → target/contexto**, campo a campo.
   overlays do PR ou pela candidata), hotfix, rollback, smoke que falhou e release (por
   target). O evento é filtrado na rota de cada target; os targets que sobram são agrupados por
   canal e cada canal recebe **um card só com os seus targets** (versões, botões de release).
-  Avisos sem target (falha do build/gates na `main`, vinda do `hermes status`, que não tem o
-  plano) vão para a rota do repositório.
+  Na falha da `main`, o `hermes status` lê o `hermes-report.json` deste commit: os targets que
+  falharam avisam os seus canais; gate do repositório, erro de infraestrutura ou execução sem
+  relatório avisam a rota do repositório.
 - **Nunca quebra a entrega.** Canal sem webhook vira `⚠ canal X sem webhook em
   HERMES_TEAMS_CANAIS; usando o padrao` (uma vez por execução) e o card vai para o `padrao`,
   se existir. JSON inválido, nome inválido ou valor sem `https://` viram `⚠` sem mostrar o
@@ -57,5 +58,7 @@ herança **org → repo → target/contexto**, campo a campo.
   `canal`/`targets` exigem que o `engine.ref` daquele repo já seja a versão nova.
 - Callers antigos (sem `teams-canais`) continuam com o canal `padrao`; para canais nomeados,
   o caller passa `teams-canais: ${{ secrets.HERMES_TEAMS_CANAIS }}` (o `hermes init` já gera).
-- A falha do build na `main` ainda não é roteada por target (o `hermes status` não tem o
-  plano); vai para o canal do repositório.
+- O `Detalhe` do card de falha na `main` cita só os jobs, e o `Motivo` do rollback por smoke
+  não cita targets: um canal não vê os targets do outro.
+- `hermes doctor` avisa quando um caller não repassa os secrets; `hermes setup org` também,
+  mas só quando o secret existe na org ou no repo.

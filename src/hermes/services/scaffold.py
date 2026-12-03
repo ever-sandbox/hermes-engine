@@ -16,6 +16,7 @@ from hermes.services.snapshot import CONFIG_FILE
 
 __all__ = [
     "CALLER_FILE",
+    "CALLER_FILES",
     "PROMOTE_CALLER_FILE",
     "InitOptions",
     "InitResult",
@@ -26,11 +27,13 @@ __all__ = [
 
 CALLER_FILE = ".github/workflows/hermes.yml"
 PROMOTE_CALLER_FILE = ".github/workflows/hermes-promover.yml"
+ROLLBACK_CALLER_FILE = ".github/workflows/hermes-rollback.yml"
+CALLER_FILES = (CALLER_FILE, ROLLBACK_CALLER_FILE, PROMOTE_CALLER_FILE)
 _FILES: Mapping[str, str] = {
     CONFIG_FILE: "hermes.yml.tmpl",
     ".hermes/waivers.yml": "waivers.yml.tmpl",
     CALLER_FILE: "caller.yml.tmpl",
-    ".github/workflows/hermes-rollback.yml": "rollback-caller.yml.tmpl",
+    ROLLBACK_CALLER_FILE: "rollback-caller.yml.tmpl",
     PROMOTE_CALLER_FILE: "promote-caller.yml.tmpl",
 }
 

@@ -13,10 +13,11 @@ from hermes.adapters.git import GitError, GitRepo
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.domain.callers import missing_teams_secrets
 from hermes.domain.config_check import base_file, targets_without_base
 from hermes.domain.findings import Severity
 from hermes.domain.targets import discover_targets
-from hermes.services.scaffold import CALLER_FILE, PROMOTE_CALLER_FILE
+from hermes.services.scaffold import CALLER_FILE, CALLER_FILES, PROMOTE_CALLER_FILE
 from hermes.services.snapshot import CONFIG_FILE
 from hermes.services.validation import validate_worktree
 
@@ -81,6 +82,19 @@ def _promote_caller(tree: Worktree) -> Check:
     return Check("promover", True, "promoção sob demanda disponível (Actions ou portal)")
 
 
+def _teams(tree: Worktree) -> Check:
+    """Callers que não repassam os secrets do Teams. Não bloqueia: os avisos são opcionais."""
+    missing = [
+        f"{path} ({', '.join(found)})"
+        for path in CALLER_FILES
+        if (found := missing_teams_secrets(tree.read(path) or ""))
+    ]
+    if missing:
+        detail = "callers que não repassam os secrets do Teams: " + "; ".join(missing)
+        return Check("teams", False, detail + "; sem eles não há avisos", blocking=False)
+    return Check("teams", True, "callers repassam os secrets do Teams (opcionais)")
+
+
 def _targets(tree: Worktree) -> Check:
     try:
         targets = discover_targets(tree.list_files())
@@ -130,6 +144,7 @@ def run_doctor(tree: Worktree, repo: GitRepo, org_text: str | None, today: date)
         lambda: _contracts(tree, org_text, today),
         lambda: _caller(tree),
         lambda: _promote_caller(tree),
+        lambda: _teams(tree),
         lambda: _targets(tree),
         lambda: _layout(tree),
         lambda: _bases(tree),

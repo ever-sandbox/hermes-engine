@@ -4,8 +4,10 @@ O token vem de ``GH_TOKEN`` ou ``GITHUB_TOKEN`` e nunca é registrado em log nem
 """
 
 import base64
+import http.client
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Mapping
@@ -18,6 +20,10 @@ API = "https://api.github.com"
 _TIMEOUT_SECONDS = 30
 _PAGE_SIZE = 100
 _MAX_PAGES = 100
+_RETRY_WAITS = (1.0, 3.0)
+_RETRY_STATUS = frozenset({502, 503, 504})
+# Conexão derrubada no meio da resposta não vira URLError: vem de http.client ou do socket.
+_NETWORK_ERRORS = (OSError, http.client.HTTPException)
 
 
 class GitHubError(Exception):
@@ -55,28 +61,45 @@ class GitHubClient:
             raw = response.read()
         return json.loads(raw) if raw else None
 
+    def _read(self, path: str) -> Any:
+        """GET com novas tentativas em falha passageira (rede, 502-504).
+
+        Só leitura: repetir uma escrita cuja resposta se perdeu poderia duplicá-la.
+        """
+        for wait in _RETRY_WAITS:
+            try:
+                return self._request("GET", path, None)
+            except urllib.error.HTTPError as exc:
+                if exc.code not in _RETRY_STATUS:
+                    raise
+                exc.close()
+            except _NETWORK_ERRORS:
+                pass
+            time.sleep(wait)
+        return self._request("GET", path, None)
+
     def call(self, method: str, path: str, body: Mapping[str, Any] | None = None) -> Any:
         """Executa a chamada; erro HTTP vira ``GitHubError`` com a mensagem da API."""
         try:
-            return self._request(method, path, body)
+            return self._read(path) if method == "GET" else self._request(method, path, body)
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode(errors="ignore")[:300]
             msg = f"GitHub {method} {path}: HTTP {exc.code} {detail}"
             raise GitHubError(msg, exc.code) from exc
-        except (urllib.error.URLError, TimeoutError) as exc:
+        except _NETWORK_ERRORS as exc:
             msg = f"GitHub {method} {path}: {exc}"
             raise GitHubError(msg) from exc
 
     def get(self, path: str) -> Any:
         """GET que trata 404 como ausência (``None``)."""
         try:
-            return self._request("GET", path, None)
+            return self._read(path)
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
                 return None
             msg = f"GitHub GET {path}: HTTP {exc.code}"
             raise GitHubError(msg, exc.code) from exc
-        except (urllib.error.URLError, TimeoutError) as exc:
+        except _NETWORK_ERRORS as exc:
             msg = f"GitHub GET {path}: {exc}"
             raise GitHubError(msg) from exc
 
@@ -96,10 +119,10 @@ class GitHubClient:
     def probe(self, path: str) -> int:
         """Código HTTP de um GET, sem tratar o corpo (ex.: 204 ligado, 404 desligado)."""
         try:
-            self._request("GET", path, None)
+            self._read(path)
         except urllib.error.HTTPError as exc:
             return exc.code
-        except (urllib.error.URLError, TimeoutError) as exc:
+        except _NETWORK_ERRORS as exc:
             msg = f"GitHub GET {path}: {exc}"
             raise GitHubError(msg) from exc
         return 200

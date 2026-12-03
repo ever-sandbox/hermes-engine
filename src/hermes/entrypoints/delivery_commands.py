@@ -117,7 +117,11 @@ def _hooks(
     hooks = PromoteHooks(
         smoke=smoke,
         rollback=lambda env, targets, reason: open_rollback(
-            prs, repo, RollbackRequest(env, targets, reason, head, base, identity, outbox)
+            prs,
+            repo,
+            RollbackRequest(
+                env, targets, reason, head, base, identity, outbox, f"smoke falhou em {env.name}"
+            ),
         ),
         was_rolled_back=lambda env: was_rolled_back(repo, head, env),
         tag_candidate=lambda candidate: tag_candidate(args.repo, candidate, _registry_auth()),

@@ -47,6 +47,8 @@ class RollbackRequest:
     brand: Brand = DEFAULT_BRAND
     outbox: Outbox | None = None
     """Avisos desta execução (Teams, ADR 0024)."""
+    notice_reason: str | None = None
+    """Motivo no aviso, quando ``reason`` cita targets de outros canais (ADR 0025)."""
 
 
 def _image_of(repo: GitRepo, rev: str, path: str) -> tuple[str, str] | None:
@@ -133,7 +135,8 @@ def open_rollback(prs: PullRequests, repo: GitRepo, req: RollbackRequest) -> lis
     lines = [f"PR de rollback #{number} aberto: {url}"]
     if req.outbox is not None:
         targets = sorted(p[0] for p in map(parse_overlay_path, files) if p is not None)
-        req.outbox.add(rollback_opened(env.name, req.reason, targets).with_link("Abrir PR", url))
+        reason = req.notice_reason or req.reason
+        req.outbox.add(rollback_opened(env.name, reason, targets).with_link("Abrir PR", url))
     if env.automatic:
         lines += try_auto_merge(prs, number, node_id)
     if env.production and env.approvers:

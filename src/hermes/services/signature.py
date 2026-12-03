@@ -30,6 +30,11 @@ _NO_OIDC = (
     "ou copie o caller atualizado)."
 )
 
+_NO_IDENTITY = (
+    "identidade de assinatura desconhecida: falta engine.repo do hermes-org.yml (ou, sem org, a "
+    "variable HERMES_ENGINE_REPO)"
+)
+
 _UNSIGNED = (
     "Só imagem construída e assinada pelo Hermes (push na main) pode ser promovida; "
     "promova a partir de um build novo."
@@ -122,6 +127,17 @@ def _skipped(job: SignatureJob) -> list[Judged]:
     return [(GateResult(gate=Gate.SIGNATURE, enforcement=job.enforcement, status=status), None)]
 
 
+def _no_identity(job: SignatureJob) -> list[Judged]:
+    """Assinatura exigida sem saber quem assina não é "não aplicável": falha cada alvo."""
+    result = RunResult(False, -1, _NO_IDENTITY, 0)
+    signing = [_judge(job, a.target, result, "SIG001", "assinatura") for a in job.artifacts]
+    checking = [
+        _judge(job, target, result, "SIG002", f"verificação de {ref.split('@')[0]}")
+        for target, ref in job.verify
+    ]
+    return signing + checking
+
+
 async def run_signature(
     runner: ContainerRunner, job: SignatureJob
 ) -> tuple[list[Artifact], list[Judged]]:
@@ -129,8 +145,11 @@ async def run_signature(
     if job.enforcement is Enforcement.OFF:
         return list(job.artifacts), []
     identity = job.identity
-    if identity is None or not (job.artifacts or job.verify):
+    if not (job.artifacts or job.verify):
         return list(job.artifacts), _skipped(job)
+    if identity is None:
+        kept = [] if job.enforcement is Enforcement.BLOCK else list(job.artifacts)
+        return kept, _no_identity(job)
     kept, judged = await _sign(runner, job, identity) if job.artifacts else ([], [])
     judged += await _verify(runner, job, identity) if job.verify else []
     return kept, judged

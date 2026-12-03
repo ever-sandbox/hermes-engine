@@ -271,6 +271,15 @@ def _status(args: argparse.Namespace) -> int:
     return ExitCode.CHECK_FAILED if failures else ExitCode.PASS
 
 
+def _org_or_none(args: argparse.Namespace, slug: str) -> OrgText:
+    """Identidade da org para o comentário, que nunca falha por causa dela."""
+    try:
+        return org_text(args, slug)
+    except (GitHubError, OSError) as error:
+        sys.stderr.write(f"⚠ comentário sem a identidade da org: {error}\n")
+        return None, "hermes-org.yml"
+
+
 def _comment(args: argparse.Namespace) -> int:
     """Publica (ou atualiza) o relatório como comentário do PR. Nunca reprova o check."""
     facts = event_facts(args)
@@ -279,7 +288,7 @@ def _comment(args: argparse.Namespace) -> int:
         sys.stdout.write("sem PR, HERMES_TOKEN ou relatório: comentário não publicado\n")
         return ExitCode.PASS
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
-    org, org_source = org_text(args, slug)
+    org, org_source = _org_or_none(args, slug)
     report = HermesReport.model_validate_json(args.report.read_text(encoding="utf-8"))
     body = report_markdown(report, brand(org, org_source, slug))
     try:

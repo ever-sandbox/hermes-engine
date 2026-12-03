@@ -38,6 +38,7 @@ jobs:
       - run: uvx --from "git+https://github.com/${{ vars.HERMES_ENGINE_REPO }}@${{ inputs.engine-ref }}" hermes rollback --ambiente "$HERMES_AMBIENTE" --motivo "$HERMES_MOTIVO"
         env:
           HERMES_TOKEN: ${{ secrets.hermes-token }}
+          HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
           HERMES_TEAMS_WEBHOOK: ${{ secrets.teams-webhook }}
           HERMES_TEAMS_CANAIS: ${{ secrets.teams-canais }}
           # Texto livre de quem disparou: só por variável de ambiente, nunca no comando.

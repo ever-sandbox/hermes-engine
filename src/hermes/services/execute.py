@@ -61,6 +61,8 @@ class ExecOptions:
     run_number: int | None = None
     hashes: Mapping[str, str] = field(default_factory=dict)
     """Alvo -> hash de conteúdo; imagem com ``hash-<40>`` já publicada é reaproveitada."""
+    publish_only: frozenset[str] | None = None
+    """Alvos que podem ser publicados (``None`` = todos); numa linha, só o dela (ADR 0026)."""
 
     def signature_job(
         self, enforcement: Enforcement, artifacts: Sequence[Artifact]
@@ -130,6 +132,8 @@ async def _images(
     artifacts: list[Artifact] = []
     reused: set[str] = set()
     for target in targets:
+        if opts.publish_only is not None and target.id not in opts.publish_only:
+            continue
         if not (root / target.dockerfile).is_file():
             continue
         image = image_name(opts.registry, target)

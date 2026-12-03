@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from hermes.adapters.github import GitHubError
 from hermes.adapters.github_prs import PullRequests
-from hermes.adapters.worktree import Worktree
+from hermes.adapters.worktree import FileTree
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
 from hermes.domain.branding import DEFAULT_BRAND, Brand
 from hermes.domain.notifications import Notice
@@ -43,7 +43,7 @@ SUPERSEDED_LABEL = "hermes:substituido"
 """Etiqueta dos PRs que o Hermes fechou por abrir um mais novo (fechado sem ela = reprovado)."""
 
 
-def digests_in(tree: Worktree, env: str) -> dict[str, tuple[str, str]]:
+def digests_in(tree: FileTree, env: str) -> dict[str, tuple[str, str]]:
     """Alvo -> (imagem, digest) de cada overlay do ambiente."""
     found: dict[str, tuple[str, str]] = {}
     for path in tree.list_files():
@@ -58,7 +58,7 @@ def digests_in(tree: Worktree, env: str) -> dict[str, tuple[str, str]]:
 
 
 def origins_in(
-    tree: Worktree, env: str, digests: Mapping[str, tuple[str, str]]
+    tree: FileTree, env: str, digests: Mapping[str, tuple[str, str]]
 ) -> dict[str, Origin]:
     """Origens gravadas no ambiente que ainda batem com os digests (as demais ficam de fora)."""
     found: dict[str, Origin] = {}
@@ -71,7 +71,7 @@ def origins_in(
 
 
 def overlay_files(
-    tree: Worktree,
+    tree: FileTree,
     env: str,
     digests: Mapping[str, tuple[str, str]],
     origins: Origins | None = None,

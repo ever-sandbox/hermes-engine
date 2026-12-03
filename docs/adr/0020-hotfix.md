@@ -1,5 +1,8 @@
 # 0020 — Hotfix: correção urgente direto para produção
 
+> Linha `release/X.Y` (corrigir só a versão em produção): ver
+> [ADR 0026](0026-linha-de-manutencao.md), que reaproveita o PR urgente daqui.
+
 **Contexto.** O caminho normal até a produção é longo de propósito: build, dev, homolog,
 candidata, aceite (UAT) e aprovação (ADR 0007, 0012). Quando a produção está quebrada, esse
 caminho atrasa a correção. O `hermes.yml` v2 já tinha o canal `hotfix_pr` e o bloco
@@ -67,8 +70,8 @@ ciclo:
   do PAT é o autor do PR urgente e nunca conta como aprovador dele (fora do modo dev). Quando
   houver um GitHub App, dá para exigir também o autor do PR.
 - O hotfix sai da `main`. Se a `main` já tem outra mudança ainda não liberada **no mesmo
-  target**, ela vai junto. Linhas `release/X.Y` (corrigir só a versão em produção) ficam para
-  um passo seguinte.
+  target**, ela vai junto. Para corrigir só a versão em produção, use a linha
+  `release/X.Y` (ADR 0026).
 - Ambiente congelado (`ciclo.entrega.pausar`) continua barrando o PR urgente (ENV001). O PR é
   aberto mesmo assim, com um aviso; depois de descongelar, atualize a branch dele.
 - Os digests do registro não têm ligação criptográfica com o build. A garantia vem do HOT008,

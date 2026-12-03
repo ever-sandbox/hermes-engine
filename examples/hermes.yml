@@ -18,6 +18,8 @@ ciclo:
     declarantes: [acme*leads]
     aprovadores: [acme*plataforma]
     posmortem_horas: 48
+  # Linha release/<alvo>/X.Y só com correções (ADR 0026). Vazio herda a org; exige hotfix.
+  # linhas_de_manutencao: true
   entrega:
     pausar: []
 

@@ -17,6 +17,9 @@ governanca:
   aprovacoes_minimas: 1                           # sandbox com uma pessoa: 0
   code_owners: true
   fila_de_merge: false
+  # Padrão das linhas de manutenção (ADR 0026); só depois que todos os repos usarem um engine
+  # que conheça o campo. O hermes.yml sobrescreve.
+  # linhas_de_manutencao: false
   # Só para validar a plataforma com uma pessoa. Temporário (máx. 90 dias) e visível (DEV001).
   # modo_dev:
   #   expira: 2026-12-31

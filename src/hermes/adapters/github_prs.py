@@ -3,6 +3,8 @@
 import base64
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
+from urllib.parse import quote
 
 from hermes.adapters.github import GitHubClient, GitHubError
 
@@ -30,6 +32,7 @@ class PrSummary:
     head_ref: str
     merged: bool
     merged_at: str | None = None
+    base_ref: str = ""
 
 
 @dataclass(frozen=True)
@@ -218,7 +221,12 @@ class PullRequests:
             head_ref=str((pr.get("head") or {}).get("ref", "")),
             merged=bool(pr.get("merged")),
             merged_at=pr.get("merged_at"),
+            base_ref=str((pr.get("base") or {}).get("ref", "")),
         )
+
+    def branch_rules(self, branch: str) -> list[dict[str, Any]]:
+        """Regras ativas (rulesets) da branch, pela API."""
+        return self.gh.get_all(f"/repos/{self.repo}/rules/branches/{quote(branch)}") or []
 
     def merged_files(self, number: int) -> tuple[str, ...] | None:
         """Arquivos de um PR mergeado; ``None`` se o PR não existe ou não foi mergeado."""

@@ -42,7 +42,7 @@ já tinha a regra (Conventional Commits por unidade do monorepo), validada com o
 **Consequências.**
 - Para a versão ficar certa, o checkout precisa de `fetch-depth: 0`, que já é exigido.
 - Sem tags no repositório, todo target começa em 0.1.0.
-- Ainda não tratado: a linha de manutenção `release/X.Y` (só patch).
+- A linha de manutenção `release/X.Y` (só patch) está no [ADR 0026](0026-linha-de-manutencao.md).
 - Desde a v0.21.0, o título do PR (que vira a mensagem do squash) precisa seguir Conventional
   Commits (CMT001, bloqueante e não dispensável), e o `hermes setup org` deixa só o squash
   ligado nos repositórios. Sem isso, um título fora do padrão gerava versão errada em silêncio.

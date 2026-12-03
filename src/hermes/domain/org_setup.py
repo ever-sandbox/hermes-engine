@@ -14,6 +14,7 @@ __all__ = [
     "REQUIRED_CHECK",
     "RULESET_NAME",
     "GovernanceSpec",
+    "base_rules",
     "contains",
     "desired_ruleset",
     "desired_variables",
@@ -64,13 +65,20 @@ def _merge_queue_rule() -> dict[str, Any]:
     }
 
 
-def desired_ruleset(spec: GovernanceSpec) -> dict[str, Any]:
-    """Ruleset do branch padrão: PR obrigatório, ``Hermes CI`` exigido, sem bypass."""
-    rules: list[dict[str, Any]] = [
+def base_rules(spec: GovernanceSpec) -> list[dict[str, Any]]:
+    """Regras comuns à main e às linhas de manutenção (ADR 0026)."""
+    return [
         {"type": "deletion"},
         {"type": "non_fast_forward"},
         {"type": "required_linear_history"},
         _pull_request_rule(spec),
+    ]
+
+
+def desired_ruleset(spec: GovernanceSpec) -> dict[str, Any]:
+    """Ruleset do branch padrão: PR obrigatório, ``Hermes CI`` exigido, sem bypass."""
+    rules: list[dict[str, Any]] = [
+        *base_rules(spec),
         {
             "type": "required_status_checks",
             "parameters": {

@@ -3,8 +3,19 @@
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
+from typing import Protocol
 
-__all__ = ["Worktree", "read_template", "write_output"]
+__all__ = ["FileTree", "Worktree", "read_template", "write_output"]
+
+
+class FileTree(Protocol):
+    """Leitura de arquivos: a cópia de trabalho ou uma revisão do git (``GitTree``)."""
+
+    def read(self, rel: str) -> str | None:
+        """Conteúdo do arquivo, ou ``None``."""
+
+    def list_files(self) -> tuple[str, ...]:
+        """Todos os arquivos."""
 
 
 @dataclass(frozen=True)

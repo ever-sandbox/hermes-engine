@@ -13,7 +13,7 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes promote [--report F]` | Em push confiável: abre o PR de promoção (primeiro ambiente com digests novos, o seguinte após merge de uma promoção, ou a candidata antes da produção). Roda o smoke. Grava `smoke` e `delivery` no relatório. Requer `HERMES_TOKEN` | não |
 | `hermes promote --ambiente X [--target T] [--motivo M]` | Promoção sob demanda (workflow `hermes-promover`): abre para o ambiente X o mesmo PR da cadeia automática, com os digests do ambiente anterior (`promove_de`). Veja abaixo. Requer `HERMES_TOKEN` | não |
 | `hermes rollback --ambiente X [--target T] [--motivo M]` | Abre o PR que devolve o ambiente ao digest anterior (histórico do overlay). Requer `HERMES_TOKEN` | não |
-| `hermes status [--report F]` | Publica o commit status `Hermes CI` a partir de `NEEDS_JSON` (job pulado = falha). Em push na main vermelha, o relatório diz quais targets avisar | não |
+| `hermes status [--report F]` | Publica o commit status `Hermes CI` a partir de `NEEDS_JSON` (job pulado = falha). Em push na main vermelha, o relatório diz quais targets avisar; em PR ou push de linha de manutenção ligada, publica também `Hermes Linha` (ADR 0026) | não |
 | `hermes comment [--report hermes-report.json]` | Cria ou atualiza o comentário do Hermes no PR com o relatório (em `pull_request` e `pull_request_review`, para refletir aprovações; exige `HERMES_TOKEN`; nunca reprova) | não |
 | `hermes setup org ORG --config hermes-org.yml [--apply]` | Aplica arquivo da org, variables, rulesets e Environments. Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
 | `hermes politicas auditar --org ORG --catalogo catalogo.yml --regras policy/ --saida DIR [--apenas-coletar] [--opa container\|local]` | Coleta o estado da org (só leitura) e avalia as políticas no OPA (ADR 0023). Sai com 0 mesmo com regras não conformes. Requer `GH_TOKEN` | não |
@@ -209,6 +209,40 @@ vira `⚠ canal X sem webhook em HERMES_TEAMS_CANAIS` e o card vai para o `padra
 JSON inválido vira `⚠` (sem mostrar o valor); falha no envio (depois de uma nova tentativa em
 429/5xx) vira aviso `⚠` na execução.
 
+## Linha de manutenção (`release/<alvo>/X.Y`)
+
+Corrige só a versão em produção (ADR 0026). Não há comando novo: `hermes ci`, `hermes status` e
+`hermes promote` reconhecem o push e o PR para `release/...`.
+
+```yaml
+# hermes.yml (main)
+ciclo:
+  canais: [pull_request, merge_main, hotfix_pr]
+  hotfix: {declarantes: [acme*plantao], aprovadores: [acme*lideres]}
+  linhas_de_manutencao: true    # vazio herda governanca.linhas_de_manutencao da org
+```
+
+1. Caller com `push: branches: [main, 'release/**']` e `hermes setup org ORG --config F --apply`
+   (cria o ruleset `hermes-linhas`).
+2. A correção entra na main (branch `fix/...`). Anote o SHA do squash.
+3. A linha nasce da tag: `git push origin 'api/v1.2.3^{commit}:refs/heads/release/api/1.2'`.
+4. Cherry-pick e PR para a linha, com a governança da main no mesmo PR:
+
+   ```bash
+   git switch -c fix/login-1.2 origin/release/api/1.2
+   git cherry-pick -x <sha-da-main>
+   git checkout origin/main -- hermes.yml .github .hermes/waivers.yml
+   git commit -m "chore: governança da main"     # só se algo mudou
+   gh pr create --base release/api/1.2 --title "fix(api): corrige login [INC-123]" \
+     --body "(cherry picked from commit <sha-da-main>)"
+   ```
+
+5. O merge publica a imagem `1.2.4-build...` e abre o PR urgente para a main, aprovado como
+   hotfix. O merge dele cria a tag `api/v1.2.4` e o Release.
+
+Arquivo de governança que existe na linha e não existe mais na main precisa ser apagado no PR
+(`git rm`). As recusas são as regras LIN001 a LIN008 ([regras](regras.md)).
+
 ## `hermes setup org`
 
 ```bash
@@ -221,3 +255,5 @@ Em cada repositório, deixa só o squash ligado, com o título e o corpo do PR c
 (`PR_TITLE`/`PR_BODY`, ADR 0016), além de auto-merge e apagar a branch depois do merge.
 O comando é idempotente. Repos vazios ou inexistentes são pulados. Valores de secrets nunca
 passam pelo Hermes: o comando só confere se `HERMES_PAT` existe e mostra como criá-lo.
+Com as linhas de manutenção ligadas (`governanca.linhas_de_manutencao` ou o `hermes.yml` do repo),
+o plano inclui o ruleset `hermes-linhas` em `release/**`. Desligar não o remove.

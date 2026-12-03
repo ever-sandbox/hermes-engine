@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from hermes.adapters.git import GitError, GitRepo
 from hermes.contracts.report import VersionInfo
 from hermes.domain.content_hash import DOCS_EXCLUDED, ROOT_EXCLUDED
+from hermes.domain.maintenance import LINE_PREFIX, VersionScope, main_version
 from hermes.domain.targets import Target
 from hermes.domain.versioning import (
     commit_level,
@@ -49,17 +50,33 @@ def target_versions(
     targets: Sequence[Target],
     all_ids: Sequence[str],
     pr: PrPreview | None = None,
+    lines: bool = False,
 ) -> tuple[VersionInfo, ...]:
     """Versão de cada target; sem tags ou histórico legível, devolve vazio (só informativo).
 
     Com ``pr``, a prévia é a do squash: commits da base desde a última tag mais o título do PR
-    (se o PR toca o target). Sem ``pr`` (push), valem os commits até ``head``.
+    (se o PR toca o target). Sem ``pr`` (push), valem os commits até ``head``. Com ``lines``
+    (linhas de manutenção ligadas, ADR 0026), as tags das linhas não são base da main.
     """
     try:
-        tags = repo.tags()
-        return tuple(_version(repo, head, t, tags, all_ids, pr) for t in targets)
+        scope = _scope(repo, pr.base_sha if pr else head) if lines else None
+        tags = scope.merged if scope else repo.tags()
+        ctx = _Context(tags, all_ids, pr, scope)
+        return tuple(_version(repo, head, t, ctx) for t in targets)
     except GitError:
         return ()
+
+
+def _scope(repo: GitRepo, rev: str) -> VersionScope:
+    return VersionScope(repo.tags_merged(rev), repo.tags(), repo.remote_branches(LINE_PREFIX))
+
+
+@dataclass(frozen=True)
+class _Context:
+    tags: Sequence[str]
+    all_ids: Sequence[str]
+    pr: PrPreview | None
+    scope: VersionScope | None
 
 
 def _messages(
@@ -73,22 +90,18 @@ def _messages(
     return (pr.title, *on_base) if touched else on_base
 
 
-def _version(
-    repo: GitRepo,
-    head: str,
-    target: Target,
-    tags: Sequence[str],
-    all_ids: Sequence[str],
-    pr: PrPreview | None,
-) -> VersionInfo:
+def _version(repo: GitRepo, head: str, target: Target, ctx: _Context) -> VersionInfo:
     prefix = tag_prefix(target.id, not target.path)
-    last = latest_stable(tags, prefix)
+    last = latest_stable(ctx.tags, prefix)
     since = release_tag(prefix, last) if last else None
-    messages = _messages(repo, head, since, target_paths(target), pr)
-    level = max_level(commit_level(m, target.id, all_ids) for m in messages)
+    messages = _messages(repo, head, since, target_paths(target), ctx.pr)
+    level = max_level(commit_level(m, target.id, ctx.all_ids) for m in messages)
+    version = next_version(last, level)
+    if ctx.scope is not None:
+        version = main_version(last, level, ctx.scope, prefix, version)
     return VersionInfo(
         target=target.id,
-        version=str(next_version(last, level)),
+        version=str(version),
         previous=str(last) if last else None,
         level=level,
     )

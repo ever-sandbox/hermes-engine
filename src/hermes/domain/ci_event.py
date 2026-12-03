@@ -9,6 +9,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from hermes.domain.maintenance import is_line_ref
+
 __all__ = ["EventFacts", "facts_from_event", "needs_verdict", "queue_pr_number"]
 
 _ZERO_SHA = "0" * 40
@@ -35,10 +37,21 @@ class EventFacts:
     pr_title: str | None = None
     pr_branch: str | None = None
     pr_author: str | None = None
+    pr_body: str | None = None
+    default_branch: str = "main"
+    line_branch: str | None = None
+    """Branch ``release/...`` do push ou base do PR (ADR 0026). Não é confiança: ``trusted``
+    continua falso, e só a verificação da linha autoriza publicar."""
+
+
+def _line(ref: object, default: str) -> str | None:
+    branch = str(ref or "").removeprefix("refs/heads/")
+    return branch if is_line_ref(branch) and branch != default else None
 
 
 def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: str) -> EventFacts:
     """Extrai head/base do payload. Sem base (agendado, dispatch, 1º push) = execução completa."""
+    default = str(payload.get("repository", {}).get("default_branch") or "main")
     if event_name in {"pull_request", "pull_request_review"}:
         pr = payload["pull_request"]
         return EventFacts(
@@ -49,17 +62,36 @@ def facts_from_event(event_name: str, payload: Mapping[str, Any], github_sha: st
             pr_title=pr.get("title"),
             pr_branch=pr["head"].get("ref"),
             pr_author=(pr.get("user") or {}).get("login"),
+            pr_body=pr.get("body"),
+            default_branch=default,
+            line_branch=_line(pr["base"].get("ref"), default),
         )
     if event_name == "merge_group":
         group = payload["merge_group"]
         number = queue_pr_number(group.get("head_ref"))
-        return EventFacts(event_name, group["head_sha"], group["base_sha"], number)
+        return EventFacts(
+            event_name,
+            group["head_sha"],
+            group["base_sha"],
+            number,
+            default_branch=default,
+            line_branch=_line(group.get("base_ref"), default),
+        )
     if event_name == "push":
         before = payload.get("before")
         base = before if before and before != _ZERO_SHA else None
-        default = payload.get("repository", {}).get("default_branch")
-        trusted = bool(default) and payload.get("ref") == f"refs/heads/{default}"
-        return EventFacts(event_name, github_sha, base, trusted=trusted)
+        known = payload.get("repository", {}).get("default_branch")
+        ref = str(payload.get("ref") or "")
+        trusted = bool(known) and ref == f"refs/heads/{known}"
+        line = _line(ref, default) if ref.startswith("refs/heads/") else None
+        return EventFacts(
+            event_name,
+            github_sha,
+            base,
+            trusted=trusted,
+            default_branch=default,
+            line_branch=line,
+        )
     mapped = "dispatch" if event_name == "workflow_dispatch" else event_name
     return EventFacts(mapped, github_sha, None)
 

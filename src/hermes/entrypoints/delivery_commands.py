@@ -31,8 +31,11 @@ from hermes.entrypoints.event_context import (
     org_text,
     repo_config,
 )
+from hermes.entrypoints.maintenance_context import LineEvent, line_event
 from hermes.entrypoints.notify_commands import flush, outbox_for
 from hermes.services.candidate import ReleaseContext
+from hermes.services.hotfix_pr import HotfixInput
+from hermes.services.maintenance_delivery import open_line_hotfix
 from hermes.services.on_demand import promote_on_demand, requested_targets
 from hermes.services.outbox import Outbox
 from hermes.services.pr_texts import ManualRequest
@@ -185,9 +188,40 @@ def _promote_on_demand(args: argparse.Namespace) -> int:
     return result.code
 
 
+def _promote_line(args: argparse.Namespace, event: LineEvent) -> int:
+    """Push da linha de manutenção: abre o PR urgente para a main (ADR 0026)."""
+    token, slug = os.environ.get("HERMES_TOKEN"), os.environ["GITHUB_REPOSITORY"]
+    report = _load_report(args.report)
+    if not event.is_push or event.line is None or report is None:
+        _write_lines(["linha de manutenção: nada a entregar neste evento"])
+        return ExitCode.PASS
+    if not token:
+        sys.stderr.write("✗ HERMES_TOKEN ausente: PR aberto com GITHUB_TOKEN não dispara o CI.\n")
+        return ExitCode.INFRASTRUCTURE_ERROR
+    outbox, facts = outbox_for(args, slug, event.config), event.facts
+    paused = tuple(event.config.ciclo.entrega.pausar)
+    ctx = ReleaseContext(
+        facts.head_sha, facts.default_branch, False, paused, _brand(args), outbox=outbox
+    )
+    data = HotfixInput(event.config, report, ctx, from_sha=event.main)
+    prs = PullRequests(GitHubClient(token), slug)
+    lines = open_line_hotfix(prs, event.line, data, facts.default_branch)
+    lines += flush(args, outbox, slug)
+    _save_report(args.report, report, [], lines)
+    _write_lines(lines)
+    return ExitCode.PASS
+
+
 def _promote(args: argparse.Namespace) -> int:
     if args.ambiente:
         return _promote_on_demand(args)
+    if os.environ.get("GITHUB_EVENT_NAME"):
+        facts = event_facts(args)
+        slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
+        on_line = facts.line_branch is not None
+        event = line_event(args, facts, org_text(args, slug)) if on_line else None
+        if event is not None:
+            return _promote_line(args, event)
     auto = _automation(args)
     if auto is None:
         return ExitCode.INFRASTRUCTURE_ERROR

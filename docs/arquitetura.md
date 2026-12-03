@@ -116,6 +116,10 @@ Correção urgente usa o **hotfix** (ADR 0020): PR de branch `hotfix/<nome>` par
 depois do merge, um PR urgente que leva só os targets corrigidos para produção, com aprovação
 de hotfix e pós-mortem obrigatório.
 
+Para corrigir só a versão em produção, sem levar o que a `main` ainda não liberou, há a **linha de
+manutenção** `release/<alvo>/X.Y` (ADR 0026, desligada por padrão): cherry-pick de correções já
+na `main`, só PATCH, governada pela `main` e entregue pelo mesmo PR urgente do hotfix.
+
 Cada passo pode virar um aviso no canal do time no Microsoft Teams (aprovação pendente,
 promovido, falha, hotfix, rollback, release), por webhook guardado como secret
 `HERMES_TEAMS_WEBHOOK` (ADR 0024).

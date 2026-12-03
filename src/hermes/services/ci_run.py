@@ -44,9 +44,17 @@ from hermes.services.signature import promoted_refs
 from hermes.services.validation import validate_worktree
 from hermes.services.versioning import PrPreview, target_versions
 
-__all__ = ["SBOM_ARTIFACT", "CiContext", "run_ci"]
+__all__ = ["SBOM_ARTIFACT", "CiContext", "LineRun", "run_ci"]
 
 SBOM_ARTIFACT = "hermes-sbom"  # nome do artefato no workflow ci.yml
+
+
+@dataclass(frozen=True)
+class LineRun:
+    """Evento de uma linha: quem governa (main), a versão da linha e o que pode ser publicado."""
+
+    governing_rev: str
+    versions: tuple[VersionInfo, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -61,6 +69,10 @@ class CiContext:
     waiver_policy: WaiverPolicy
     exec_options: ExecOptions | None = None
     extra_findings: tuple[Finding, ...] = ()
+    line: LineRun | None = None
+    """Evento de linha de manutenção (ADR 0026)."""
+    lines: bool = False
+    """Linhas ligadas: a versão da main ignora as tags delas."""
 
 
 def _to_model(f: Finding) -> FindingModel:
@@ -109,15 +121,16 @@ def _pr_preview(facts: EventFacts) -> PrPreview | None:
     return PrPreview(facts.base_sha, facts.pr_title)
 
 
-def _versions(
-    repo: GitRepo, tree: Worktree, plan: Plan, facts: EventFacts
-) -> tuple[VersionInfo, ...]:
-    """SemVer dos targets selecionados no plano."""
+def _versions(repo: GitRepo, tree: Worktree, plan: Plan, ctx: CiContext) -> tuple[VersionInfo, ...]:
+    """SemVer dos targets selecionados no plano (numa linha, só o alvo dela)."""
+    if ctx.line is not None:
+        return ctx.line.versions
+    facts = ctx.facts
     every = discover_targets(tree.list_files())
     selected = {t.id for t in plan.targets if t.selected}
     chosen = [t for t in every if t.id in selected]
     ids = [t.id for t in every]
-    return target_versions(repo, facts.head_sha, chosen, ids, _pr_preview(facts))
+    return target_versions(repo, facts.head_sha, chosen, ids, _pr_preview(facts), ctx.lines)
 
 
 def _paths(plan: Plan) -> dict[str, str]:
@@ -178,7 +191,12 @@ def _with_overlays(
 def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> HermesReport:
     """Valida, planeja, executa (se pedido) e monta o relatório."""
     started, facts = datetime.now(UTC), ctx.facts
-    policy = PlanPolicy(ctx.floor, ctx.waiver_policy, facts.trusted)
+    policy = PlanPolicy(
+        ctx.floor,
+        ctx.waiver_policy,
+        facts.trusted,
+        ctx.line.governing_rev if ctx.line else None,
+    )
     outcome = make_plan(repo, facts.base_sha, facts.head_sha, today, policy)
     findings = [*validate_worktree(tree, None, today), *outcome.findings, *ctx.extra_findings]
     enforcement = dict(outcome.security.effective_gates())
@@ -189,12 +207,16 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
     overlays = overlays_to_validate(files if changed is None else changed, files)
     findings += overlay_image_findings(tree, overlays)
     findings += _missing_bases(tree, outcome.plan, files)
-    versions = _versions(repo, tree, outcome.plan, facts)
+    versions = _versions(repo, tree, outcome.plan, ctx)
     opts = _with_overlays(tree, ctx, changed, overlays)
     plan = outcome.plan
     if opts is not None:
-        hashes = {t.id: t.content_hash for t in plan.targets if t.content_hash}
+        # A linha não lê nem grava o cache por conteúdo: imagem dela nunca vira imagem da main.
+        cached = plan.targets if ctx.line is None else ()
+        hashes = {t.id: t.content_hash for t in cached if t.content_hash}
         opts = replace(opts, versions={v.target: v.version for v in versions}, hashes=hashes)
+        if ctx.line is not None:
+            opts = replace(opts, publish_only=frozenset(v.target for v in versions))
         result = execute_plan(tree.root, _waves(tree, plan), enforcement, opts)
         artifacts = result.artifacts
         waived_findings, waived = waive(result.findings, outcome.waivers, _paths(plan))

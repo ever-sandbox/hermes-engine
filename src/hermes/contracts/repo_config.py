@@ -92,6 +92,13 @@ class Cycle(StrictModel):
     ambientes: tuple[Environment, ...] = Field(min_length=1)
     hotfix: HotfixPolicy | None = None
     entrega: Delivery = Delivery()
+    linhas_de_manutencao: bool | None = Field(
+        default=None,
+        description=(
+            "Linhas release/<alvo>/X.Y só com correções (ADR 0026). Vazio herda "
+            "governanca.linhas_de_manutencao da org; true/false sobrescreve. Exige hotfix ligado."
+        ),
+    )
 
     @model_validator(mode="after")
     def _linear_chain(self) -> Self:

@@ -84,6 +84,12 @@
           "title": "Fila De Merge",
           "type": "boolean"
         },
+        "linhas_de_manutencao": {
+          "default": false,
+          "description": "Padrão da org para as linhas release/<alvo>/X.Y (ADR 0026); o hermes.yml sobrescreve. Só adicione depois que todos os repos usarem um engine que conheça o campo.",
+          "title": "Linhas De Manutencao",
+          "type": "boolean"
+        },
         "modo_dev": {
           "anyOf": [
             {
@@ -330,6 +336,7 @@
         "aprovacoes_minimas": 1,
         "code_owners": true,
         "fila_de_merge": false,
+        "linhas_de_manutencao": false,
         "modo_dev": null,
         "modo_dev_no_repo": false,
         "repositorios": []

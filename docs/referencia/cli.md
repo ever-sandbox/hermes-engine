@@ -8,12 +8,12 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes validate` | Valida `hermes.yml`, `.hermes/waivers.yml` e o piso da org | não |
 | `hermes plan --base REV [--head REV] [--why] [--json]` | Diz quais alvos rodam, em que ordem e por quê | não |
 | `hermes init [--produto X] [--engine-repo O/R] [--engine-ref hermes/vX.Y.Z] [--registry R] [--nivel N] [--modo M] [--dry-run]` | Cria `hermes.yml`, `waivers.yml`, os callers e, com registry (flag ou `--org`), a base do Kustomize (Deployment) de cada target com Dockerfile. O produto vem do `hermes.yml` existente. Nunca sobrescreve | não |
-| `hermes doctor` | Checklist: git, contratos, caller alinhado ao engine, caller da promoção sob demanda (aviso), alvos | não |
+| `hermes doctor` | Checklist: git, contratos, caller alinhado ao engine, caller da promoção sob demanda (aviso), secrets do Teams nos callers (aviso), alvos | não |
 | `hermes ci [--report F] [--engine-ref R]` | No CI: lê o evento (`GITHUB_*`), valida, planeja, grava `hermes-report.json` e o resumo do job. Local: `--base/--head` | não |
 | `hermes promote [--report F]` | Em push confiável: abre o PR de promoção (primeiro ambiente com digests novos, o seguinte após merge de uma promoção, ou a candidata antes da produção). Roda o smoke. Grava `smoke` e `delivery` no relatório. Requer `HERMES_TOKEN` | não |
 | `hermes promote --ambiente X [--target T] [--motivo M]` | Promoção sob demanda (workflow `hermes-promover`): abre para o ambiente X o mesmo PR da cadeia automática, com os digests do ambiente anterior (`promove_de`). Veja abaixo. Requer `HERMES_TOKEN` | não |
 | `hermes rollback --ambiente X [--target T] [--motivo M]` | Abre o PR que devolve o ambiente ao digest anterior (histórico do overlay). Requer `HERMES_TOKEN` | não |
-| `hermes status` | Publica o commit status `Hermes CI` a partir de `NEEDS_JSON` (job pulado = falha) | não |
+| `hermes status [--report F]` | Publica o commit status `Hermes CI` a partir de `NEEDS_JSON` (job pulado = falha). Em push na main vermelha, o relatório diz quais targets avisar | não |
 | `hermes comment [--report hermes-report.json]` | Cria ou atualiza o comentário do Hermes no PR com o relatório (em `pull_request` e `pull_request_review`, para refletir aprovações; exige `HERMES_TOKEN`; nunca reprova) | não |
 | `hermes setup org ORG --config hermes-org.yml [--apply]` | Aplica arquivo da org, variables, rulesets e Environments. Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
 | `hermes politicas auditar --org ORG --catalogo catalogo.yml --regras policy/ --saida DIR [--apenas-coletar] [--opa container\|local]` | Coleta o estado da org (só leitura) e avalia as políticas no OPA (ADR 0023). Sai com 0 mesmo com regras não conformes. Requer `GH_TOKEN` | não |
@@ -198,7 +198,8 @@ notificacoes:
   que não casa com nenhum target do repositório é erro **CFG013**.
 - Um aviso que toca vários targets (ex.: promoção de `loja-api` e `pagamentos-api`) vira um
   card por canal, cada um só com os seus targets. Mesmo canal = um card só.
-- A falha do build/gates na `main` não tem target: vai para o canal do repositório.
+- Na falha da `main`, os targets que falharam avisam os seus canais; gate do repositório inteiro
+  ou execução sem relatório avisa o canal do repositório.
 - Contrato estrito: `notificacoes` (e o campo `canal`) só entram no `hermes-org.yml` depois que
   **todos** os repos usarem um engine que os conheça; no `hermes.yml`, depois que o
   `engine.ref` do repo for essa versão.

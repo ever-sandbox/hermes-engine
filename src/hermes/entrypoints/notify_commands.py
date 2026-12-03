@@ -15,10 +15,12 @@ from hermes.adapters.github import GitHubError
 from hermes.adapters.teams import CHANNELS_ENV, WEBHOOK_ENV, channels_from_env
 from hermes.adapters.yaml_loader import ContractError
 from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.contracts.report import HermesReport
 from hermes.domain.findings import ExitCode
 from hermes.domain.notification_routing import DEFAULT_CHANNEL, Routing
-from hermes.domain.notifications import ALL_EVENTS, NoticePrefs, failure, sample
+from hermes.domain.notifications import ALL_EVENTS, Notice, NoticePrefs, failure, sample
 from hermes.entrypoints.event_context import brand, org_text
+from hermes.services.failed_targets import failure_scope
 from hermes.services.notifications import (
     deliver,
     prepare_outbox,
@@ -45,13 +47,27 @@ def flush(args: argparse.Namespace, outbox: Outbox, slug: str) -> list[str]:
     return deliver(outbox, brand(*org_text(args, slug), slug), slug)
 
 
-def notify_failure(args: argparse.Namespace, slug: str, detail: str) -> None:
+def _failure_notices(args: argparse.Namespace, sha: str, detail: str) -> list[Notice]:
+    """Um aviso para os targets que falharam e outro se algo falhou no repositório inteiro."""
+    targets: tuple[str, ...] = ()
+    repo_wide = True
+    try:
+        text = Path(args.report).read_text(encoding="utf-8")
+        targets, repo_wide = failure_scope(HermesReport.model_validate_json(text), sha)
+    except (OSError, ValueError) as error:
+        sys.stdout.write(f"sem relatório para o aviso de falha: {type(error).__name__}\n")
+    notices = [failure("testes na main", detail, targets)] if targets else []
+    return [*notices, failure("build e gates na main", detail)] if repo_wide else notices
+
+
+def notify_failure(args: argparse.Namespace, slug: str, sha: str, detail: str) -> None:
     """Aviso ``falha`` do build/gates na main (``hermes status``). Nunca levanta exceção."""
     try:
         path = Path(args.repo) / "hermes.yml"
         text = path.read_text(encoding="utf-8") if path.is_file() else None
         outbox = outbox_for(args, slug, repo_text_config(text))
-        outbox.add(failure("build e gates na main", detail))
+        for notice in _failure_notices(args, sha, detail):
+            outbox.add(notice)
         lines = flush(args, outbox, slug)
     except (ContractError, GitHubError, OSError) as error:
         lines = [f"⚠ aviso de falha não enviado ao Teams: {error}"]

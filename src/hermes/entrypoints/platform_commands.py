@@ -182,7 +182,7 @@ def _status(args: argparse.Namespace) -> int:
     client_from_env().call("POST", f"/repos/{slug}/statuses/{facts.head_sha}", body)
     sys.stdout.write(f"{REQUIRED_CHECK}: {state} em {facts.head_sha[:7]}\n")
     if failures and facts.trusted:
-        notify_failure(args, slug, "; ".join(failures))
+        notify_failure(args, slug, facts.head_sha, "; ".join(failures))
     return ExitCode.CHECK_FAILED if failures else ExitCode.PASS
 
 
@@ -226,8 +226,8 @@ def register(sub: Any) -> None:
         cmd.add_argument("--repo", type=Path, default=Path())
         cmd.add_argument("--base", help="só local: base de comparação")
         cmd.add_argument("--head", default="HEAD", help="só local")
+        cmd.add_argument("--report", type=Path, default=Path("hermes-report.json"))
     ci = sub.choices["ci"]
-    ci.add_argument("--report", type=Path, default=Path("hermes-report.json"))
     ci.add_argument("--engine-ref", default="local")
     ci.add_argument("--org", help="caminho do hermes-org.yml")
     ci.add_argument("--execute", action="store_true", help="roda testes e scans em contêiner")

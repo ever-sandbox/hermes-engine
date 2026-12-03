@@ -50,6 +50,19 @@
             }
           ],
           "default": null
+        },
+        "linhas_de_manutencao": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Linhas release/<alvo>/X.Y só com correções (ADR 0026). Vazio herda governanca.linhas_de_manutencao da org; true/false sobrescreve. Exige hotfix ligado.",
+          "title": "Linhas De Manutencao"
         }
       },
       "required": [

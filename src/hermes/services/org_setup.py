@@ -15,10 +15,11 @@ from hermes.adapters.worktree import read_template
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig
 from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.domain.branch_protection import desired_lines_ruleset
 from hermes.domain.callers import TEAMS_SECRETS, missing_teams_secrets
 from hermes.domain.dev_mode import ruleset_approvals
+from hermes.domain.maintenance import lines_on
 from hermes.domain.org_setup import (
-    RULESET_NAME,
     GovernanceSpec,
     contains,
     desired_ruleset,
@@ -105,22 +106,25 @@ def _secret(gh: GitHubClient, org: str) -> Step:
     return Step("pendente", f"secret {PAT_SECRET}", hint)
 
 
-def _ruleset(gh: GitHubClient, repo: str, wanted: dict[str, Any], note: str) -> Step:
+def _ruleset(
+    gh: GitHubClient, repo: str, wanted: dict[str, Any], note: str, label: str = "ruleset"
+) -> Step:
     summaries = gh.get(f"/repos/{repo}/rulesets") or []
-    found = next((r for r in summaries if r.get("name") == RULESET_NAME), None)
+    found = next((r for r in summaries if r.get("name") == wanted["name"]), None)
+    target = f"{repo} {label}"
     if found is None:
         return Step(
             "criar",
-            f"{repo} ruleset",
+            target,
             f"Hermes CI obrigatório, sem bypass{note}",
             partial(gh.call, "POST", f"/repos/{repo}/rulesets", wanted),
         )
     path = f"/repos/{repo}/rulesets/{found['id']}"
     if contains(gh.get(path), wanted):
-        return Step("ok", f"{repo} ruleset", f"{RULESET_NAME}{note}")
+        return Step("ok", target, f"{wanted['name']}{note}")
     return Step(
         "atualizar",
-        f"{repo} ruleset",
+        target,
         f"divergente do desejado{note}",
         partial(gh.call, "PUT", path, wanted),
     )
@@ -206,17 +210,29 @@ class _Gov:
     spec: GovernanceSpec
     repo_dev_allowed: bool
     today: date
+    lines: bool = False
+    """Padrão da org para as linhas de manutenção (ADR 0026)."""
 
 
-def _wanted(gov: _Gov, config: HermesRepoConfig | str) -> tuple[dict[str, Any], str]:
-    """Ruleset desejado: em modo dev do repo (ADR 0022), sem aprovação obrigatória."""
+def _repo_spec(gov: _Gov, config: HermesRepoConfig | str) -> tuple[GovernanceSpec, str]:
+    """Governança do repo: em modo dev (ADR 0022), sem aprovação obrigatória."""
     dev = None if isinstance(config, str) else config.modo_dev
     until = dev.expira if dev is not None and dev.autoaprovacao else None
     approvals, active = ruleset_approvals(
         gov.spec.approvals, until, gov.repo_dev_allowed, gov.today
     )
     note = f"; 0 aprovações (modo desenvolvimento até {active})" if active else ""
-    return desired_ruleset(replace(gov.spec, approvals=approvals)), note
+    return replace(gov.spec, approvals=approvals), note
+
+
+def _line_ruleset(
+    gh: GitHubClient, repo: str, gov: _Gov, config: HermesRepoConfig | str
+) -> Iterator[Step]:
+    """Proteção de ``release/**``, só com as linhas ligadas (desligar não a remove)."""
+    own = None if isinstance(config, str) else config.ciclo.linhas_de_manutencao
+    if lines_on(gov.lines, own):
+        spec, note = _repo_spec(gov, config)
+        yield _ruleset(gh, repo, desired_lines_ruleset(spec), note, "ruleset das linhas")
 
 
 _SECURITY = ("secret_scanning", "secret_scanning_push_protection")
@@ -248,7 +264,9 @@ def _repo_steps(gh: GitHubClient, repo: str, gov: _Gov) -> Iterator[Step]:
     config = _repo_config(gh, repo)
     yield _merge_settings(gh, repo, info)
     yield _security(gh, repo, info)
-    yield _ruleset(gh, repo, *_wanted(gov, config))
+    spec, note = _repo_spec(gov, config)
+    yield _ruleset(gh, repo, desired_ruleset(spec), note)
+    yield from _line_ruleset(gh, repo, gov, config)
     yield from _environments(gh, repo, config)
     if not isinstance(config, str):
         yield from _teams(gh, repo)
@@ -264,6 +282,7 @@ def plan_setup(
         GovernanceSpec(gov.aprovacoes_minimas, gov.code_owners, gov.fila_de_merge),
         gov.modo_dev_no_repo,
         today or date.today(),
+        gov.linhas_de_manutencao,
     )
     steps = [
         _org_file(gh, org, config_text),

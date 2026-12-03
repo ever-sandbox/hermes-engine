@@ -8,7 +8,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-__all__ = ["GitError", "GitRepo"]
+__all__ = ["GitError", "GitRepo", "GitTree"]
 
 _TIMEOUT_SECONDS = 60
 
@@ -83,6 +83,49 @@ class GitRepo:
         """Tags do repositório (o checkout precisa de ``fetch-depth: 0``)."""
         return tuple(line for line in self._run("tag", "--list").splitlines() if line)
 
+    def tags_merged(self, rev: str) -> tuple[str, ...]:
+        """Tags alcançáveis a partir da revisão."""
+        return tuple(self._run("tag", "--list", "--merged", rev).split())
+
+    def tags_at(self, rev: str) -> tuple[str, ...]:
+        """Tags que apontam para o commit."""
+        return tuple(self._run("tag", "--list", "--points-at", rev).split())
+
+    def remote_branches(self, prefix: str) -> tuple[str, ...]:
+        """Branches de ``origin`` (já buscadas) sob ``prefix``."""
+        root = "refs/remotes/origin/"
+        out = self._run("for-each-ref", "--format=%(refname)", root + prefix.rstrip("/"))
+        return tuple(ref.removeprefix(root) for ref in out.split())
+
+    def merge_base(self, left: str, right: str) -> str:
+        """Ancestral comum mais recente."""
+        return self._run("merge-base", left, right).strip()
+
+    def is_ancestor(self, older: str, newer: str) -> bool:
+        """``older`` está no histórico de ``newer``? Revisão inexistente = não."""
+        try:
+            return self.merge_base(older, newer) == self.resolve(older)
+        except GitError:
+            return False
+
+    def commits(self, since: str, head: str) -> tuple[str, ...]:
+        """Commits de ``since..head``, do mais antigo para o mais novo."""
+        return tuple(self._run("rev-list", "--reverse", "--topo-order", f"{since}..{head}").split())
+
+    def parents(self, rev: str) -> tuple[str, ...]:
+        """Pais do commit."""
+        return tuple(self._run("rev-list", "--parents", "-n", "1", rev).split()[1:])
+
+    def message(self, rev: str) -> str:
+        """Mensagem completa do commit."""
+        return self._run("log", "-1", "--format=%B", rev).strip()
+
+    def changed_lines(self, base: str, head: str, paths: tuple[str, ...]) -> tuple[str, ...]:
+        """Linhas acrescentadas/removidas entre duas revisões (sem posição), ordenadas."""
+        out = self._run("diff", "-U0", "--no-renames", "--no-color", base, head, "--", *paths)
+        skip = ("diff ", "index ", "@@", "--- ", "+++ ")
+        return tuple(sorted(x for x in out.splitlines() if x and not x.startswith(skip)))
+
     def messages(self, since: str | None, head: str, paths: tuple[str, ...]) -> tuple[str, ...]:
         """Mensagens completas dos commits em ``since..head`` que tocam ``paths``."""
         rev = f"{since}..{head}" if since else head
@@ -92,3 +135,19 @@ class GitRepo:
     def subject(self, rev: str) -> str:
         """Primeira linha da mensagem do commit."""
         return self._run("log", "-1", "--format=%s", rev).strip()
+
+
+@dataclass(frozen=True)
+class GitTree:
+    """Arquivos de uma revisão com a mesma leitura da ``Worktree``, sem checkout."""
+
+    repo: GitRepo
+    rev: str
+
+    def read(self, rel: str) -> str | None:
+        """Conteúdo do arquivo na revisão, ou ``None``."""
+        return self.repo.read_file(self.rev, rel)
+
+    def list_files(self) -> tuple[str, ...]:
+        """Arquivos versionados na revisão."""
+        return self.repo.list_files(self.rev)

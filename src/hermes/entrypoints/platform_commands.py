@@ -13,13 +13,14 @@ from pathlib import Path
 from typing import Any
 
 from hermes.adapters.git import GitRepo
-from hermes.adapters.github import GitHubError, client_from_env
+from hermes.adapters.github import GitHubClient, GitHubError, client_from_env
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree, write_output
 from hermes.adapters.yaml_loader import load_contract, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import HermesReport
+from hermes.domain.branch_protection import LINE_CHECK
 from hermes.domain.ci_event import EventFacts, needs_verdict
 from hermes.domain.commits import title_finding
 from hermes.domain.findings import ExitCode, Finding
@@ -37,6 +38,12 @@ from hermes.entrypoints.event_context import (
     repo_config,
     run_url,
     trusted_repo_text,
+)
+from hermes.entrypoints.maintenance_context import (
+    line_checks_enabled,
+    line_event,
+    line_gate,
+    main_regressions,
 )
 from hermes.entrypoints.notify_commands import notify_failure
 from hermes.services.approvals import production_findings
@@ -61,7 +68,7 @@ def _oidc() -> tuple[str, str] | None:
 
 
 def _exec_options(
-    args: argparse.Namespace, facts: EventFacts, engine_repo: str | None
+    args: argparse.Namespace, facts: EventFacts, engine_repo: str | None, line_ok: bool = False
 ) -> ExecOptions | None:
     if not args.execute:
         return None
@@ -71,7 +78,7 @@ def _exec_options(
         product=product,
         head_sha=facts.head_sha,
         registry=args.registry,
-        publish=facts.trusted and bool(args.registry),
+        publish=(facts.trusted or line_ok) and bool(args.registry),
         username=os.environ.get("GITHUB_ACTOR", "hermes"),
         token=os.environ.get("GITHUB_TOKEN"),
         signer=SignerIdentity(engine_repo, slug) if engine_repo else None,
@@ -100,11 +107,12 @@ def _approval_findings(
     base_files, read_base = frozenset(repo.list_files(base)), partial(repo.read_file, base)
     # Aprovadores e ambientes vêm da base: o PR não aprova a si mesmo trocando o hermes.yml.
     config = repo_config(args, *org, base_text=read_base("hermes.yml"))
+    gate = line_gate(args, facts, prs, org)
     author = facts.pr_author or prs.author_and_reviews(facts.pr_number)[0]
     hotfix = hotfix_findings(
         prs,
         HotfixCheck(
-            pr, author, changed, base_files, read_base, tree.read, datetime.now(UTC), dev_mode
+            pr, author, changed, base_files, read_base, tree.read, datetime.now(UTC), dev_mode, gate
         ),
     )
     check = ReleaseCheck(
@@ -124,7 +132,8 @@ def _approval_findings(
         if is_hermes_hotfix(pr)
         else production_findings(prs, config, facts.pr_number, changed, dev_mode)
     )
-    return [*hotfix.findings, *production, *release_findings(prs, check)]
+    lost = main_regressions(args, check, pr, hotfix.allowed, gate is not None)
+    return [*hotfix.findings, *production, *release_findings(prs, check), *lost]
 
 
 def _overdue_findings(args: argparse.Namespace, facts: EventFacts) -> list[Finding]:
@@ -147,19 +156,41 @@ def _freeze_findings(args: argparse.Namespace, facts: EventFacts) -> list[Findin
     return frozen_environment_findings(check)
 
 
+def _line_prs(slug: str) -> PullRequests:
+    return PullRequests(client_from_env(), slug)
+
+
 def _ci(args: argparse.Namespace) -> int:
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     org, org_source = org_text(args, slug)
     floor, policy = load_org(org, org_source)
     facts = event_facts(args)
-    dev, dev_findings = dev_mode(org, org_source, trusted_repo_text(args, facts))
+    line = line_event(args, facts, (org, org_source))
+    trusted = line.main_text if line else trusted_repo_text(args, facts)
+    dev, dev_findings = dev_mode(org, org_source, trusted)
     title = title_finding(facts.pr_title, facts.pr_branch)
-    approvals = _approval_findings(args, facts, slug, dev, (org, org_source))
+    approvals = (
+        line.findings(_line_prs(slug))
+        if line
+        else _approval_findings(args, facts, slug, dev, (org, org_source))
+    )
     frozen = [*_freeze_findings(args, facts), *_overdue_findings(args, facts)]
     governed = governance_findings(org, org_source, slug)
     extra = (*dev_findings, *governed, *approvals, *frozen, *((title,) if title else ()))
-    exec_options = _exec_options(args, facts, _engine_repo(org, org_source))
-    ctx = CiContext(slug, facts, args.engine_ref, run_url(), floor, policy, exec_options, extra)
+    line_ok = line is not None and line.may_publish(extra)
+    exec_options = _exec_options(args, facts, _engine_repo(org, org_source), line_ok)
+    ctx = CiContext(
+        slug,
+        facts,
+        args.engine_ref,
+        run_url(),
+        floor,
+        policy,
+        exec_options,
+        extra,
+        line.run() if line else None,
+        line_checks_enabled(trusted, (org, org_source)),
+    )
     report = run_ci(GitRepo(args.repo), Worktree(args.repo), ctx, date.today())
     write_output(args.report, report.model_dump_json(by_alias=True, indent=2) + "\n")
     markdown = report_markdown(report, brand(org, org_source, slug))
@@ -168,18 +199,33 @@ def _ci(args: argparse.Namespace) -> int:
     return int(report.exit_code)
 
 
+def _contexts(
+    args: argparse.Namespace, gh: GitHubClient, slug: str, facts: EventFacts
+) -> list[str]:
+    """``Hermes CI`` e, em evento de linha com as linhas ligadas na main, ``Hermes Linha``.
+
+    O segundo é exigido pelo ruleset das linhas: um engine que não as conhece nunca o publica,
+    e o merge fica bloqueado (falha fechada, como no ADR 0006)."""
+    if facts.line_branch is None:
+        return [REQUIRED_CHECK]
+    main = gh.read_file(slug, "hermes.yml")
+    on = line_checks_enabled(main[0] if main else None, org_text(args, slug))
+    return [REQUIRED_CHECK, LINE_CHECK] if on else [REQUIRED_CHECK]
+
+
 def _status(args: argparse.Namespace) -> int:
     failures = needs_verdict(json.loads(os.environ.get("NEEDS_JSON", "{}")))
     facts = event_facts(args)
     state = "failure" if failures else "success"
     body = {
         "state": state,
-        "context": REQUIRED_CHECK,
         "description": ("; ".join(failures) or "todos os jobs passaram")[:140],
         "target_url": run_url(),
     }
     slug = os.environ["GITHUB_REPOSITORY"]
-    client_from_env().call("POST", f"/repos/{slug}/statuses/{facts.head_sha}", body)
+    gh = client_from_env()
+    for context in _contexts(args, gh, slug, facts):
+        gh.call("POST", f"/repos/{slug}/statuses/{facts.head_sha}", {**body, "context": context})
     sys.stdout.write(f"{REQUIRED_CHECK}: {state} em {facts.head_sha[:7]}\n")
     if failures and facts.trusted:
         notify_failure(args, slug, facts.head_sha, "; ".join(failures))

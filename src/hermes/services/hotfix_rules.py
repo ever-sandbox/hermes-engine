@@ -29,7 +29,7 @@ from hermes.domain.hotfix_rules import (
     record_edit_finding,
 )
 from hermes.services.approvals import approvers_of, is_allowed
-from hermes.services.hotfix_integrity import UrgentPr, verify_urgent_pr
+from hermes.services.hotfix_integrity import LineGate, UrgentPr, verify_urgent_pr
 from hermes.services.snapshot import CONFIG_FILE
 
 __all__ = [
@@ -115,6 +115,8 @@ class HotfixCheck:
     read_head: Reader
     now: datetime
     dev_mode: bool = False
+    line_gate: LineGate | None = None
+    """Confere registro vindo de linha de manutenção (ADR 0026); ``None`` = desligadas."""
 
 
 @dataclass(frozen=True)
@@ -158,6 +160,7 @@ def _urgent(prs: PullRequests, check: HotfixCheck, base: BaseHotfix) -> HotfixOu
         base_files=check.base_files,
         base_records=records_in(check.read_base, check.base_files),
         read_head=check.read_head,
+        line_gate=check.line_gate,
     )
     record, problems = verify_urgent_pr(prs, urgent)
     if record is None or base.policy is None:

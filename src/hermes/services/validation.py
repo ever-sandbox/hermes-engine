@@ -11,8 +11,10 @@ from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.governance import WAIVERS_FILE, WaiverEntry, evaluate_waivers
 from hermes.domain.hotfix_rules import config_finding
 from hermes.domain.levels import resolve_security
+from hermes.domain.maintenance_rules import config_finding as line_config_finding
 from hermes.domain.notification_routing import unknown_target_keys
 from hermes.domain.targets import discover_targets
+from hermes.services.scaffold import CALLER_FILE
 from hermes.services.snapshot import CONFIG_FILE
 
 __all__ = ["config_error", "load_org", "validate_worktree"]
@@ -60,6 +62,7 @@ def validate_worktree(tree: Worktree, org_text: str | None, today: date) -> tupl
         *security.findings,
         *findings,
         *_hotfix_findings(config),
+        *_line_findings(tree, config),
         *_notification_findings(tree, config),
     )
 
@@ -72,6 +75,19 @@ def _hotfix_findings(config: HermesRepoConfig) -> list[Finding]:
         any(e.producao for e in cycle.ambientes),
     )
     return [found] if found else []
+
+
+def _line_findings(tree: Worktree, config: HermesRepoConfig) -> list[Finding]:
+    """LIN009: linhas ligadas no hermes.yml, mas sem hotfix ou sem o gatilho no caller."""
+    cycle = config.ciclo
+    if not cycle.linhas_de_manutencao:
+        return []
+    missing: list[str] = []
+    if cycle.hotfix is None or Channel.HOTFIX_PR not in cycle.canais:
+        missing.append("o hotfix (ciclo.hotfix e o canal hotfix_pr)")
+    if not _line_trigger(tree.read(CALLER_FILE) or ""):
+        missing.append(f"'release/**' em push.branches de {CALLER_FILE}")
+    return [line_config_finding(m) for m in missing]
 
 
 def _notification_findings(tree: Worktree, config: HermesRepoConfig) -> list[Finding]:
@@ -92,3 +108,7 @@ def _notification_findings(tree: Worktree, config: HermesRepoConfig) -> list[Fin
     )
     fix = f"Use um dos targets: {', '.join(sorted(ids)) or '(nenhum descoberto)'}."
     return [config_error("CFG013", message, fix, CONFIG_FILE)]
+
+
+def _line_trigger(caller: str) -> bool:
+    return any("release/**" in line.split("#", 1)[0] for line in caller.splitlines())

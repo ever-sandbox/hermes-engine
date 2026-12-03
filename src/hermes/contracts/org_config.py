@@ -74,6 +74,13 @@ class Governance(StrictModel):
         default=False,
         description="Repos podem ligar o próprio modo desenvolvimento (modo_dev no hermes.yml).",
     )
+    linhas_de_manutencao: bool = Field(
+        default=False,
+        description=(
+            "Padrão da org para as linhas release/<alvo>/X.Y (ADR 0026); o hermes.yml sobrescreve. "
+            "Só adicione depois que todos os repos usarem um engine que conheça o campo."
+        ),
+    )
 
 
 class Identity(StrictModel):

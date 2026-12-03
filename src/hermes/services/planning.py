@@ -29,6 +29,8 @@ class PlanPolicy:
     floor: SecurityFloor = field(default_factory=SecurityFloor)
     waivers: WaiverPolicy = field(default_factory=WaiverPolicy)
     trusted: bool = False
+    governing_rev: str | None = None
+    """Revisão que governa no lugar da base: a main, num evento de linha (ADR 0026)."""
 
 
 @dataclass(frozen=True)
@@ -98,17 +100,20 @@ def make_plan(
     repo.ensure_full_history()
     head = take_snapshot(repo, head_rev)
     base = head if base_rev is None else take_snapshot(repo, base_rev)
-    config, findings = _governing_config(base, head, trusted)
+    line = policy.governing_rev is not None
+    governing = take_snapshot(repo, policy.governing_rev) if policy.governing_rev else base
+    config, findings = _governing_config(governing, head, trusted)
     security = resolve_security(
         floor.nivel_minimo, floor.modo_minimo, config.seguranca.nivel, config.seguranca.modo
     )
     findings.extend(security.findings)
     active_waivers, waiver_findings = evaluate_waivers(
-        base.waivers, today, waiver_policy.max_dias, waiver_policy.nunca_dispensaveis
+        governing.waivers, today, waiver_policy.max_dias, waiver_policy.nunca_dispensaveis
     )
     findings.extend(waiver_findings)
     changed = () if base_rev is None else repo.changed_files(base.sha, head.sha)
-    if head.config is not None and base.config is not None:
+    # Na linha, a governança é comparada byte a byte com a da main (LIN006).
+    if not line and head.config is not None and base.config is not None:
         findings.extend(
             compare_head(
                 security_of(base.config),

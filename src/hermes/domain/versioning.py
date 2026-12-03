@@ -24,6 +24,7 @@ __all__ = [
     "Version",
     "build_tag",
     "commit_level",
+    "explicit_levels",
     "latest_stable",
     "max_level",
     "next_version",
@@ -206,3 +207,12 @@ def release_notes(unit: str, units: Sequence[str], messages: Iterable[str]) -> s
 def commit_level(message: str, unit: str, units: Sequence[str]) -> str:
     """Nível que um commit que tocou ``unit`` pede para ela (regras no topo do módulo)."""
     return max_level(_section_level(s, unit, units) for s in _sections(message))
+
+
+def explicit_levels(message: str) -> frozenset[str]:
+    """Todos os níveis que a mensagem pede, por cabeçalho ou rodapé, sem escolher um por alvo."""
+    levels = [h.level for s in _sections(message) for h in _headers(s)]
+    levels += [level for _, level in _trailers(message)]
+    if "BREAKING CHANGE" in message:
+        levels.append("major")
+    return frozenset(levels)

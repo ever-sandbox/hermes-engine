@@ -59,6 +59,7 @@ def _with_queued_pr(facts: EventFacts) -> EventFacts:
         pr_title=pr.get("title"),
         pr_branch=pr.get("head", {}).get("ref"),
         pr_author=(pr.get("user") or {}).get("login"),
+        pr_body=pr.get("body"),
     )
 
 

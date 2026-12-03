@@ -8,13 +8,14 @@ linhas nas ações do relatório; produção já está no ar.
 """
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from hermes.adapters.git import GitRepo
 from hermes.adapters.github_releases import Releases
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import load_yaml
 from hermes.domain.hotfix import HotfixRecord, record_path
+from hermes.domain.maintenance import latest_in_series, parse_line, parse_version
 from hermes.domain.release import Candidate, candidate_path
 from hermes.domain.targets import Target, discover_targets
 from hermes.domain.versioning import latest_stable, release_notes, release_tag, tag_prefix
@@ -41,6 +42,8 @@ class ReleaseItem:
     candidate: int
     label: str = ""
     """De onde veio a liberação, no rodapé das notas (vazio = ``Candidata <N>``)."""
+    line: str = ""
+    """Linha de manutenção: as notas partem da versão anterior da mesma série (ADR 0026)."""
 
     @property
     def tag(self) -> str:
@@ -61,7 +64,11 @@ def hotfix_release_items(
     """Alvos do hotfix ``number`` em ``env``, como numa candidata (ADR 0020)."""
     path = record_path(number)
     record = HotfixRecord.from_doc(load_yaml(tree.read(path) or "", path) or {})
-    return _items(tree, env, record.digests, number, f"Hotfix {number}")
+    items, notes = _items(tree, env, record.digests, number, f"Hotfix {number}")
+    if record.line:
+        label = f"Hotfix {number} (linha {record.line})"
+        items = [replace(i, line=record.line, label=label) for i in items]
+    return items, notes
 
 
 def _items(
@@ -86,7 +93,9 @@ def _items(
 def _notes(repo: GitRepo, item: ReleaseItem, units: Sequence[str]) -> str:
     prefix = tag_prefix(item.target.id, not item.target.path)
     others = [t for t in repo.tags() if t != item.tag]
-    last = latest_stable(others, prefix)
+    line = parse_line(item.line)
+    below = parse_version(item.version)
+    last = latest_in_series(others, line, below) if line else latest_stable(others, prefix)
     since = release_tag(prefix, last) if last else None
     messages = repo.messages(since, item.commit, target_paths(item.target))
     previous = f"desde `{since}`" if since else "primeira versão"

@@ -37,6 +37,7 @@ nav:
       - 0023 Políticas da org: adr/0023-politicas-da-org.md
       - 0024 Notificações no Teams: adr/0024-notificacoes-no-teams.md
       - 0025 Canais do Teams por contexto: adr/0025-canais-do-teams-por-contexto.md
+      - 0026 Linha de manutenção: adr/0026-linha-de-manutencao.md
 
 plugins:
   - techdocs-core

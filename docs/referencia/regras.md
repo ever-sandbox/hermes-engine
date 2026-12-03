@@ -31,6 +31,16 @@
 | HOT007 | block | não | PR comum que cria, apaga ou altera `.hermes/hotfix/<N>.yml` além de preencher `posmortem_url` vazio com `https://...` |
 | HOT008 | block | não | PR urgente diferente do que o Hermes abriria: registro novo inválido, arquivo fora do hotfix, digest diferente do registro ou PR de origem que não é um `hotfix/` mergeado pelo declarante. Só sem HOT008 os digests do registro dispensam a candidata no REL002 |
 | HOT009 | warn | — | `ciclo.hotfix` escrito, mas sem efeito: falta `hotfix_pr` em `ciclo.canais` ou um ambiente de produção |
+| LIN001 | block | não | PR ou push em `release/` com as linhas ligadas e nome fora de `release/<alvo>/X.Y` (ou `release/X.Y` na raiz), target inexistente ou hotfix desligado na main (ADR 0026) |
+| LIN002 | block | não | linha que não nasceu do commit de uma tag da série, série que avançou fora dela, commit de merge ou commit que não entrou por PR para a linha |
+| LIN003 | block | não | mudança na linha (ou o commit da main que ela traz) que não é PATCH |
+| LIN004 | block | não | falta `(cherry picked from commit <sha>)` no corpo do PR, ou o commit não está na main, já está na linha ou é um merge |
+| LIN005 | block | não | arquivo fora do target da linha (e das dependências internas) ou que o commit da main não mudou |
+| LIN006 | block | não | `hermes.yml`, `.github/`, `.hermes/waivers.yml` ou CODEOWNERS da linha diferentes dos da main, ou outra versão do engine |
+| LIN007 | block | não | linha com menos proteção que a main (rulesets ativos). Rode `hermes setup org --apply` |
+| LIN008 | block/warn | não | a entrega da linha rebaixaria ou trocaria a produção (bloqueia a entrega; no PR para a linha é aviso); ou PR de produção da main sem a correção que a linha já levou, ou com versão da série da linha |
+| LIN009 | warn | — | `ciclo.linhas_de_manutencao: true` sem hotfix ligado ou sem `release/**` no caller |
+| LIN010 | warn | — | cherry-pick adaptado: o diff do PR difere do commit da main |
 | TST001 | block/warn | sim | build ou testes de um alvo falharam |
 | BLD001 | block/warn | não | em PR, fila de merge ou dispatch, o build da imagem de um alvo afetado (sem publicar) falhou. A mensagem traz o fim do erro e o comando para reproduzir na raiz do repo: `docker build -f <alvo>/Dockerfile .` (ADR 0021) |
 | SEC001 | block | não | gitleaks encontrou segredo |
@@ -55,4 +65,4 @@ repositório inteiro. O achado desse gate nesse target continua no relatório, c
 dispensáveis (coluna acima, incluindo os de `signature` e `build`) e vulnerabilidades CRITICAL nunca
 são dispensados.
 
-As regras de PR (CMT001, ENV001, ACE001, PRD001, REL001, REL002 e HOT001 a HOT008) rodam no evento `pull_request` e, desde a v0.24.0, também na fila de merge (`merge_group`), contra a `main` atual (ADR 0018).
+As regras de PR (CMT001, ENV001, ACE001, PRD001, REL001, REL002, HOT001 a HOT008 e LIN001 a LIN008) rodam no evento `pull_request` e, desde a v0.24.0, também na fila de merge (`merge_group`), contra a `main` atual (ADR 0018).

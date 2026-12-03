@@ -125,6 +125,10 @@ class HotfixRecord:
     posmortem_due: datetime
     targets: Mapping[str, HotfixTarget] = field(default_factory=dict)
     posmortem_url: str = ""
+    line: str = ""
+    """Linha de manutenção de onde a correção saiu (vazio = main; ADR 0026)."""
+    upstream: tuple[str, ...] = ()
+    """Commits da main que a linha trouxe por cherry-pick."""
 
     @classmethod
     def create(cls, number: int, merged_at: datetime, hours: int, **fields: Any) -> "HotfixRecord":
@@ -159,6 +163,7 @@ class HotfixRecord:
             "criado_em": _iso(self.created_at),
             "posmortem_ate": _iso(self.posmortem_due),
             "posmortem_url": self.posmortem_url,
+            **({"linha": self.line, "upstream": list(self.upstream)} if self.line else {}),
             "alvos": targets,
         }
 
@@ -185,6 +190,8 @@ class HotfixRecord:
                 for t, v in targets.items()
             },
             posmortem_url=str(doc.get("posmortem_url") or ""),
+            line=str(doc.get("linha") or ""),
+            upstream=tuple(str(u) for u in doc.get("upstream") or ()),
         )
 
 

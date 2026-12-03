@@ -14,11 +14,13 @@ from hermes.adapters.yaml_loader import ContractError, load_yaml
 from hermes.domain.findings import Finding
 from hermes.domain.hotfix import HOTFIX_BRANCH_PREFIX, HotfixRecord, parse_record_path
 from hermes.domain.hotfix_rules import integrity_finding
+from hermes.domain.maintenance import is_line_ref
 from hermes.domain.promotion import overlay_path, parse_overlay_path
 
 __all__ = ["UrgentPr", "verify_urgent_pr"]
 
 Reader = Callable[[str], str | None]
+LineGate = Callable[[HotfixRecord, Reader], list[str]]
 
 
 @dataclass(frozen=True)
@@ -32,6 +34,8 @@ class UrgentPr:
     base_files: frozenset[str]
     base_records: Sequence[HotfixRecord]
     read_head: Reader
+    line_gate: LineGate | None = None
+    """Confere registro de linha de manutenção (``None`` = linhas desligadas na base)."""
 
 
 def _load(read: Reader, path: str) -> HotfixRecord | None:
@@ -91,16 +95,28 @@ def _file_problems(record: HotfixRecord, pr: UrgentPr) -> list[str]:
     return problems
 
 
-def _origin_problems(prs: PullRequests, record: HotfixRecord) -> list[str]:
+def _origin_problems(prs: PullRequests, record: HotfixRecord, pr: UrgentPr) -> list[str]:
     origin = prs.summary(record.pr)
     if origin is None or not origin.merged:
         return [f"o PR #{record.pr} do registro não foi mergeado"]
     problems: list[str] = []
-    if not origin.head_ref.startswith(HOTFIX_BRANCH_PREFIX):
+    if record.line:
+        problems += _line_problems(record, origin.base_ref, pr)
+    elif pr.line_gate is not None and is_line_ref(origin.base_ref):
+        problems.append(f"o PR #{record.pr} entrou na linha {origin.base_ref}, não na main")
+    elif not origin.head_ref.startswith(HOTFIX_BRANCH_PREFIX):
         problems.append(f"o PR #{record.pr} não veio de uma branch {HOTFIX_BRANCH_PREFIX}")
     if origin.author != record.declarant:
         problems.append(f"o declarante do registro não é o autor do PR #{record.pr}")
     return problems
+
+
+def _line_problems(record: HotfixRecord, base_ref: str, pr: UrgentPr) -> list[str]:
+    if pr.line_gate is None:
+        return ["o registro vem de uma linha de manutenção, desligada na base"]
+    if base_ref != record.line:
+        return [f"o PR #{record.pr} não entrou na linha {record.line}"]
+    return pr.line_gate(record, pr.read_head)
 
 
 def verify_urgent_pr(prs: PullRequests, pr: UrgentPr) -> tuple[HotfixRecord | None, list[Finding]]:
@@ -112,5 +128,5 @@ def verify_urgent_pr(prs: PullRequests, pr: UrgentPr) -> tuple[HotfixRecord | No
     record, problems = _new_record(pr)
     if record is not None:
         problems += _record_problems(record, pr) + _file_problems(record, pr)
-        problems += _origin_problems(prs, record)
+        problems += _origin_problems(prs, record, pr)
     return record, [integrity_finding(p, location) for p in problems]

@@ -24,9 +24,10 @@ aceito não é editado: é substituído por outro.
 | [0017](0017-identidade-visual-nos-prs.md) | Identidade visual do Hermes nos PRs | aceito |
 | [0018](0018-fila-de-merge.md) | Fila de merge reavalia o PR contra a main atual | aceito |
 | [0019](0019-promocao-sob-demanda.md) | Promoção sob demanda pelo workflow_dispatch | aceito |
-| [0020](0020-hotfix.md) | Hotfix: correção urgente direto para produção | aceito |
+| [0020](0020-hotfix.md) | Hotfix: correção urgente direto para produção | aceito (linhas: 0026) |
 | [0021](0021-build-no-pr.md) | Build da imagem sem publicar no PR | aceito |
 | [0022](0022-modo-dev-no-repo.md) | Modo desenvolvimento no repositório | aceito |
 | [0023](0023-politicas-da-org.md) | Políticas da organização fora do engine (OPA) | aceito |
 | [0024](0024-notificacoes-no-teams.md) | Notificações no Teams | aceito (canais e config: 0025) |
 | [0025](0025-canais-do-teams-por-contexto.md) | Canais do Teams por contexto (org → repo → target) | aceito |
+| [0026](0026-linha-de-manutencao.md) | Linha de manutenção `release/X.Y` | aceito |

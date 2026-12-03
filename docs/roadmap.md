@@ -24,4 +24,6 @@ Estado do engine em relação ao catálogo de pipelines do padrão de monorepo.
 
 Gates executados: compliance, secrets (gitleaks), sast (Semgrep), test, vulnerability (Trivy deps), sca (Trivy licenças), sbom (Syft, CycloneDX), signature (cosign keyless, ADR 0011). Pendente: dast.
 
-Próximos passos: linha de manutenção `release/X.Y`, bloqueio de escrita das tags no registry, SBOM por imagem (atestação cosign), Kyverno `verifyImages`.
+Linha de manutenção `release/<alvo>/X.Y` (só PATCH, upstream first, ADR 0026): ✅ no engine, desligada por padrão; falta a validação ponta a ponta no GitHub.
+
+Próximos passos: bloqueio de escrita das tags no registry, SBOM por imagem (atestação cosign), Kyverno `verifyImages`.

@@ -8,7 +8,7 @@
   webhook cai no ``padrao``, se houver.
 """
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 from hermes.adapters.github import GitHubError
 from hermes.adapters.github_prs import PullRequests
@@ -105,9 +105,9 @@ def deliver(outbox: Outbox, brand: Brand, repo: str) -> list[str]:
     return lines
 
 
-def _versions(tree: Worktree, env: str) -> list[tuple[str, str]]:
-    """(target, texto) de cada target no ambiente: versão ou o começo do digest."""
-    digests = digests_in(tree, env)
+def _versions(tree: Worktree, env: str, touched: Collection[str]) -> list[tuple[str, str]]:
+    """(target, texto) dos targets que o merge mudou: versão ou o começo do digest."""
+    digests = {t: ref for t, ref in digests_in(tree, env).items() if t in touched}
     origins = origins_in(tree, env, digests)
     return [
         (t, f"{t} v{o.version}" if (o := origins.get(t)) and o.version else f"{t} {d[7:19]}")
@@ -128,17 +128,22 @@ def _approved_by(prs: PullRequests, sha: str) -> list[str]:
 
 
 def merged_notice(
-    prs: PullRequests, tree: Worktree, outbox: Outbox, env: str, head: tuple[str, bool]
+    prs: PullRequests,
+    tree: Worktree,
+    outbox: Outbox,
+    env: str,
+    head: tuple[str, bool, Collection[str]],
 ) -> None:
     """Aviso do merge de uma promoção (``promovido``) ou do PR urgente (``hotfix``).
 
-    ``head``: SHA do commit e se ele é o merge de um hotfix.
+    ``head``: SHA do commit, se ele é o merge de um hotfix e os targets que ele mudou (só eles
+    entram no aviso: os outros do ambiente não são assunto deste merge).
     """
-    sha, hotfix = head
+    sha, hotfix, touched = head
     if hotfix:
         if outbox.wants(NoticeEvent.HOTFIX):
-            outbox.add(hotfix_merged(env, _versions(tree, env)))
+            outbox.add(hotfix_merged(env, _versions(tree, env, touched)))
         return
     if outbox.wants(NoticeEvent.PROMOTED):
-        notice: Notice = promoted(env, _versions(tree, env), _approved_by(prs, sha))
+        notice: Notice = promoted(env, _versions(tree, env, touched), _approved_by(prs, sha))
         outbox.add(notice)

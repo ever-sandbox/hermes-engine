@@ -23,3 +23,11 @@ evento `edited` reavalia. Com as linhas desligadas, `release/**` é outra branch
 O caller também escuta `unlabeled` e as revisões `edited` e `dismissed`: aprovação retirada
 reavalia o PR. Repositórios já adotados precisam copiar o bloco `on:` do caller novo
 (`hermes init` não sobrescreve); sem isso, tudo funciona como antes.
+
+**Atualização: reexecução de um run antigo.** O "Re-run" repete o payload e o commit de merge da época.
+O `hermes ci` relê o PR pela API: título, corpo e autor são os de agora, e a base é a do merge avaliado.
+- Evento de outro commit, ou de um PR que mudou de base, é recusado (código 2): vale a execução nova. O
+  comentário do PR não é trocado pelo de um commit antigo.
+- Numa reexecução, se o `hermes.yml` ou o `.hermes/waivers.yml` da base mudou desde o evento, também:
+  atualize a branch do PR ou feche e reabra.
+- PR que não pode ser lido é erro de infraestrutura, nunca o payload.

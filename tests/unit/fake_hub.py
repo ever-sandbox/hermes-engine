@@ -186,7 +186,7 @@ class FakeHub(GitHubClient):
         if not route.startswith("/pulls/"):
             return None
         pr = self._pull(int(route.split("/")[2]))
-        return {"user": {"login": "bot"}, **pr, "head": {**pr["head"], "sha": "h"}}
+        return {"user": {"login": "bot"}, **pr, "head": {"sha": "h", **pr["head"]}}
 
     def _head(self, branch: str) -> str:
         """Head da branch; o teste pode ter mudado os arquivos dela à mão (push de alguém)."""
@@ -212,7 +212,9 @@ class FakeHub(GitHubClient):
 
     def _activity(self, branch: str) -> Any:
         people = ["bot", *self.pushers.get(branch, [])]
-        return [{"actor": {"login": p}, "after": "h", "activity_type": "push"} for p in people]
+        heads = (p["head"] for p in self.pulls if p["head"]["ref"] == branch)
+        sha = next((h["sha"] for h in heads if "sha" in h), "h")
+        return [{"actor": {"login": p}, "after": sha, "activity_type": "push"} for p in people]
 
     def _list(self, query: dict[str, list[str]]) -> Any:
         page, size = int(query.get("page", ["1"])[0]), int(query.get("per_page", ["30"])[0])

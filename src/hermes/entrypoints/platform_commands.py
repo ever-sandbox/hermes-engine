@@ -41,6 +41,7 @@ from hermes.entrypoints.event_context import (
     run_url,
     trusted_repo_text,
 )
+from hermes.entrypoints.live_pr import live_facts
 from hermes.entrypoints.loosening_context import cycle_loosening, org_approvers
 from hermes.entrypoints.maintenance_context import (
     LineEvent,
@@ -239,7 +240,7 @@ def _evaluate(args: argparse.Namespace) -> int:
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     org, org_source = org_text(args, slug)
     floor, policy = load_org(org, org_source)
-    facts = event_facts(args)
+    facts = live_facts(args, event_facts(args))
     line = line_event(args, facts, (org, org_source))
     trusted = line.main_text if line else trusted_repo_text(args, facts)
     history = dev_history(args, line.main if line else facts.base_sha)
@@ -350,7 +351,12 @@ def _comment(args: argparse.Namespace) -> int:
     report = HermesReport.model_validate_json(args.report.read_text(encoding="utf-8"))
     body = report_markdown(report, brand(org, org_source, slug))
     try:
-        prs = PullRequests(client_from_env({"GITHUB_TOKEN": token}), slug)
+        gh = client_from_env({"GITHUB_TOKEN": token})
+        prs = PullRequests(gh, slug)
+        pr = gh.get(f"/repos/{slug}/pulls/{facts.pr_number}") or {}
+        if (pr.get("head") or {}).get("sha", facts.head_sha) != facts.head_sha:
+            sys.stdout.write("o PR já tem outro commit: comentário não publicado\n")
+            return ExitCode.PASS
         prs.upsert_comment(facts.pr_number, COMMENT_MARKER, body)
     except GitHubError as error:
         sys.stderr.write(f"⚠ comentário não publicado: {error}\n")

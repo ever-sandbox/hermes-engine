@@ -17,6 +17,7 @@ from hermes.entrypoints import (
     delivery_commands,
     delivery_context,
     event_context,
+    live_pr,
     platform_commands,
     tokens,
 )
@@ -38,7 +39,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     found = new_world(root)
     git(tmp_path, "init", "-q", "--bare", "-b", "main", "origin.git")
     git(root, "remote", "add", "origin", str(tmp_path / "origin.git"))
-    for module in (platform_commands, event_context, tokens):
+    for module in (platform_commands, event_context, live_pr, tokens):
         monkeypatch.setattr(module, "client_from_env", lambda *_: found.hub)
     for module in (delivery_commands, delivery_context):
         monkeypatch.setattr(module, "GitHubClient", lambda _token: found.hub)

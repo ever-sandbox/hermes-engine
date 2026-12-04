@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -264,17 +264,22 @@ def test_before_is_the_parent_of_the_merge_checkout(repo: Path) -> None:
 class Hub(FakeHub):
     """API do GitHub com as revisões do PR e o hermes-org.yml."""
 
+    current: ClassVar[dict[str, Any]] = {}
+
     def get(self, path: str) -> Any:
         if path.endswith("/pulls/5"):
-            head = {"sha": "x", "ref": "pr", "repo": {"full_name": "acme/loja"}}
-            return {"user": {"login": "ana"}, "head": head}
+            return {**self.current["pr"], "user": {"login": "ana"}}
         if "/issues/5/events" in path:
             label = {"name": "hermes:aprovado"}
             return [{"event": "labeled", "label": label, "actor": {"login": "ana"}}]
         if "/activity" in path:
-            return [{"actor": {"login": u}, "after": "x"} for u in self.__dict__["pushers"]]
+            return [
+                {"actor": {"login": u}, "after": self.current["pr"]["head"]["sha"]}
+                for u in self.__dict__["pushers"]
+            ]
         if "/pulls/5/reviews" in path:
-            return list(self.__dict__.get("reviews", []))
+            sha = self.current["pr"]["head"]["sha"]
+            return [{"commit_id": sha, **r} for r in self.__dict__.get("reviews", [])]
         return None
 
     def call(self, method: str, path: str, body: Any = None) -> Any:
@@ -290,7 +295,8 @@ class Hub(FakeHub):
 @pytest.fixture
 def hub(monkeypatch: pytest.MonkeyPatch) -> Iterator[Hub]:
     found = Hub()
-    monkeypatch.setattr("hermes.entrypoints.event_context.client_from_env", lambda *_: found)
+    for module in ("event_context", "live_pr"):
+        monkeypatch.setattr(f"hermes.entrypoints.{module}.client_from_env", lambda *_: found)
     monkeypatch.setattr("hermes.entrypoints.tokens.client_from_env", lambda *_: found)
     monkeypatch.setattr(production_context, "kustomize_renderer", FakeKustomize())
     plan = platform_commands.run_ci
@@ -312,10 +318,11 @@ def _ci(repo: Path, monkeypatch: pytest.MonkeyPatch, change: Change) -> list[str
         "number": 5,
         "title": "chore: x",
         "user": {"login": "ana"},
-        "head": {"sha": head, "ref": "pr"},
+        "head": {"sha": head, "ref": "pr", "repo": {"full_name": "acme/loja"}},
         "base": {"sha": GitRepo(repo).resolve("main"), "ref": "main"},
     }
     event.write_text(json.dumps({"pull_request": pr, "repository": {"default_branch": "main"}}))
+    Hub.current["pr"] = pr
     env = {
         "GITHUB_EVENT_NAME": "pull_request",
         "GITHUB_EVENT_PATH": str(event),
@@ -390,7 +397,7 @@ def test_ci_only_counts_an_approver_who_did_not_push(
     repo: Path, hub: Hub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     replicas = _file(f"{ROOT}/base/deployment.yaml", DEPLOY.replace("1\n", "3\n"))
-    review = {"user": {"login": "lia"}, "state": "APPROVED", "commit_id": "x"}
+    review = {"user": {"login": "lia"}, "state": "APPROVED"}
     hub.__dict__.update(reviews=[review], pushers=["ana"])
     assert _ci(repo, monkeypatch, replicas) == []
     hub.__dict__["pushers"] = ["ana", "Lia"]

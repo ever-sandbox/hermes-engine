@@ -19,6 +19,7 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes comment [--report hermes-report.json]` | Cria ou atualiza o comentário do Hermes no PR com o relatório (em `pull_request` e `pull_request_review`, para refletir aprovações; usa o `GITHUB_TOKEN`; nunca reprova) | não |
 | `hermes apps criar ORG --config hermes-org.yml [--prefixo P] [--nome APP=NOME] [--app APP] [--repos-entrega A,B] [--chaves DIR]` | Cria os GitHub Apps do Hermes pelo navegador. Veja abaixo | não |
 | `hermes apps conferir ORG --config hermes-org.yml [--app APP] [--repos-entrega A,B] [--chaves DIR]` | Compara permissões e repositórios dos Apps com o esperado (1 = difere) | não |
+| `hermes apps registrar ORG --config hermes-org.yml --app APP [--id N --pem F] [--chaves DIR]` | Registra um App que já existe, ou o nome novo de um já registrado | não |
 | `hermes setup org ORG --config hermes-org.yml [--apply] [--sem-pat-mesmo-assim]` | Aplica arquivo da org, variables, rulesets e Environments (inclui os das Apps). Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
 | `hermes politicas auditar --org ORG --catalogo catalogo.yml --regras policy/ --saida DIR [--historico DIR] [--apenas-coletar] [--opa container\|local]` | Coleta o estado da org (só leitura) e avalia as políticas no OPA (ADR 0023). Sai com 0 mesmo com regras não conformes. Requer `GH_TOKEN` | não |
 | `hermes notificar teste [--org F] [--repositorio O/R] [--canal C \| --target ID [--hermes-yml F]]` | Manda um card de exemplo a um canal do Teams para validar a configuração (ADR 0024/0025): `padrao` (`HERMES_TEAMS_WEBHOOK`), o canal `--canal` (`HERMES_TEAMS_CANAIS`) ou o canal que o target `--target` usa pelo `hermes.yml`. Canal sem webhook sai com 2; falha no envio sai com 4 | não |
@@ -315,6 +316,14 @@ hermes apps conferir acme --config hermes-org.yml
   na própria tela de criação ou use `--prefixo`/`--nome`. Renomear depois não muda ID nem chave.
 - As chaves ficam em `~/.hermes-apps/<org>/` (`0600`), nunca aparecem na tela e nunca são
   sobrescritas. App que já tem chave ali é pulado.
+- **Criação interrompida.** O retorno do GitHub é guardado antes de ser trocado pela chave: rode o
+  `criar` de novo em até uma hora e ele termina, sem outro App. Se a chave se perdeu (código já usado
+  ou vencido), o comando para e explica: gere uma chave na página do App e use `registrar`.
+- **App que já existe** (criado à mão, chave perdida, outra máquina):
+  `hermes apps registrar acme --config hermes-org.yml --app entrega --id 123 --pem chave.pem`. A chave
+  só é gravada depois de o GitHub confirmar o App e a org. App já registrado nunca é trocado.
+- **Renomear:** troque o nome na página do App (o GitHub não tem API para isso) e rode `registrar` sem
+  `--id`, que atualiza o nome gravado. ID, chave e instalações não mudam.
 - `conferir` reprova permissão ou repositório a mais ou a menos, instalação em todos os
   repositórios e instalação suspensa. Requer `openssl`.
 

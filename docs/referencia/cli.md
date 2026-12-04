@@ -74,6 +74,10 @@ continuam valendo nele (ADR 0019).
 | `--target T` | Só este target. Repita a flag ou separe por vírgula. Vazio = todos os que diferem |
 | `--motivo M` | Vai para o PR, junto com quem pediu (`GITHUB_ACTOR`) |
 
+Fora do Actions, este comando e o `hermes rollback` agem no repositório do remote `origin` do clone
+(github.com) e na branch padrão dele, ou em `GITHUB_REPOSITORY=owner/nome`. Sem nenhum dos dois, saem
+com 2 e a explicação.
+
 O que acontece:
 
 - O Hermes lê os digests que estão hoje no overlay do ambiente de origem (`promove_de`) e

@@ -57,6 +57,7 @@ from hermes.entrypoints.production_context import (
     environment_changes,
 )
 from hermes.entrypoints.quarantine_commands import pr_quarantine_findings
+from hermes.entrypoints.repository import repo_slug
 from hermes.entrypoints.signing_commands import engine_repo, write_job_outputs
 from hermes.entrypoints.tokens import pull_requests, setup_token_problem
 from hermes.services.app_setup import REFUSED
@@ -303,7 +304,7 @@ def _contexts(facts: EventFacts, lines: bool) -> list[str]:
 
 
 def _status(args: argparse.Namespace) -> int:
-    facts, slug = event_facts(args), os.environ["GITHUB_REPOSITORY"]
+    facts, slug = event_facts(args), repo_slug(args)
     gh = client_from_env()
     lines = _lines_on(args, gh, slug, facts)
     needs = json.loads(os.environ.get("NEEDS_JSON", "{}"))

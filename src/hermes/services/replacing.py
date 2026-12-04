@@ -74,7 +74,16 @@ def _covered(plan: Plan, newer: list[OpenPr]) -> bool:
 
 
 def open_replacing(prs: PullRequests, ask: Replacement) -> tuple[int | None, list[str]]:
-    """(número do PR desejado ou ``None``, linhas do log)."""
+    """(número do PR desejado ou ``None``, linhas do log). No fim, apaga as branches da família
+    que sobraram de PRs já fechados (o PR aberto, o desta execução inclusive, fica)."""
+    number, lines = _replace(prs, ask)
+    gone = prs.delete_closed_branches(ask.family)
+    if gone:
+        lines = [*lines, f"branches de PRs fechados apagadas: {', '.join(gone)}"]
+    return number, lines
+
+
+def _replace(prs: PullRequests, ask: Replacement) -> tuple[int | None, list[str]]:
     sha = ask.sha
     for _ in range(_ROUNDS):
         older, newer = _split(prs, ask, sha)

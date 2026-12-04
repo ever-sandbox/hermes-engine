@@ -231,17 +231,37 @@ class PullRequests:
             closed.append(number)
         return closed
 
-    def _delete_hermes_branch(self, branch: str) -> None:
+    def delete_closed_branches(self, prefix: str) -> list[str]:
+        """Apaga as branches da família ``prefix`` que sobraram de PRs do Hermes já fechados ou
+        mergeados (fechados por versão sem a limpeza, à mão, ou com o repo sem
+        ``delete_branch_on_merge``); retorna as apagadas.
+
+        Branch de PR aberto nunca é apagada; branch sem PR também fica (pode ser de uma execução
+        que ainda vai abri-lo).
+        """
+        if not prefix.startswith(HERMES_BRANCH_PREFIX):
+            return []
+        refs = self.gh.get_all(f"/repos/{self.repo}/git/matching-refs/heads/{prefix}") or []
+        names = sorted({str(r["ref"]).removeprefix("refs/heads/") for r in refs})
+        gone: list[str] = []
+        for branch in (n for n in names if in_family(n, prefix)):
+            found = self.pr_for_branch(branch)
+            if found is not None and found.state != "open" and self._delete_hermes_branch(branch):
+                gone.append(branch)
+        return gone
+
+    def _delete_hermes_branch(self, branch: str) -> bool:
         """Apaga a branch do PR fechado, só se for do Hermes (GOV-BR-004: sem branch morta).
 
-        Falha (branch já apagada, sem permissão) não interrompe a entrega.
+        Falha (branch já apagada, sem permissão) não interrompe a entrega: retorna ``False``.
         """
         if not branch.startswith(HERMES_BRANCH_PREFIX):
-            return
+            return False
         try:
             self.gh.call("DELETE", f"/repos/{self.repo}/git/refs/heads/{branch}")
         except GitHubError:
-            return
+            return False
+        return True
 
     def upsert_comment(self, number: int, marker: str, body: str) -> None:
         """Cria ou atualiza o comentário do PR que contém ``marker`` (um só por PR)."""

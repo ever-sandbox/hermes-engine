@@ -33,6 +33,10 @@ entrega**. Não há serviço, banco nem comando agendado.
      empurrou commit nos substituídos. Pedir de novo o mesmo PR acrescenta a pessoa, e um PR que a
      esconderia não é mantido. Na produção, pessoas ilegíveis na API param a substituição.
    - Promoção que entra só fecha o rollback aberto dos **mesmos** targets.
+   - **Sem branch morta.** O PR fechado pelo Hermes leva a branch junto. No fim de cada
+     substituição, as branches `hermes/*` da família que sobraram de PRs já fechados ou mergeados
+     (fechados à mão, por versão antiga ou sem `delete_branch_on_merge`) são apagadas. A do PR
+     aberto e a que ainda não tem PR (execução no meio) ficam; branch já apagada não é erro.
 4. **Ordem por ancestralidade.** O job busca a ponta da main antes de agir. Sem ela, não entrega.
    - Commit fora do histórico da main: nada.
    - Build antigo: entrega só o target cujo código ainda é o da ponta e cujo ambiente não tem build

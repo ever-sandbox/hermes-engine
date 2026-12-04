@@ -76,6 +76,7 @@ class Lab:
     """``<ip>:5000`` do registry, como os contêineres o veem."""
     _ports: dict[str, int] = field(default_factory=dict)
     _hashes: dict[tuple[str, str], str] = field(default_factory=dict)
+    _built: list[str] = field(default_factory=list)
 
     def start(self) -> None:
         """Rede, espelho, registry com senha e engine do Dagger."""
@@ -138,6 +139,8 @@ class Lab:
         for kind in ("dagger", "registry", "mirror"):
             run(self.cli, "rm", "-f", "-v", f"{self.name}-{kind}", ok=False)
         run(self.cli, "network", "rm", self.name, ok=False)
+        for image in self._built:
+            run(self.cli, "rmi", image, ok=False)
 
     def dagger_env(self) -> dict[str, str]:
         """Variáveis do próprio Dagger que apontam para o engine do laboratório."""
@@ -165,7 +168,7 @@ class Lab:
         run(self.cli, "build", "-q", "-t", target, str(context))
         insecure = ["--tls-verify=false"] if "podman" in run(self.cli, "--version") else []
         run(self.cli, "push", *insecure, target)
-        run(self.cli, "rmi", "-f", target, ok=False)
+        self._built.append(target)  # removida só no fim: outra sessão pode usar as camadas
 
     # -------------------------------------------------------------- registry visto de fora
 

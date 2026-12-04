@@ -64,6 +64,9 @@ class StaleRollbackPRs(FakePRs):
     def files_at(self, number: int, branch: str) -> dict[str, str | None]:
         return {overlay_path("apps-api", "dev"): "images: []\n"}
 
+    def delete_closed_branches(self, prefix: str) -> list[str]:
+        return []
+
     def close_open_with_prefix(
         self, prefix: str, keep: int, comment: str, label: Any = None
     ) -> list[int]:

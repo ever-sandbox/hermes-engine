@@ -117,6 +117,9 @@ class FakePRs(BranchFakes):
         self.calls.append(f"pr {title}")
         return 9, "node", "https://example/pr/9"
 
+    def delete_closed_branches(self, prefix: str) -> list[str]:
+        return []
+
     def close_open_with_prefix(
         self, prefix: str, keep: int, comment: str, label: Any = None
     ) -> list[int]:

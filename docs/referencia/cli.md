@@ -338,6 +338,8 @@ hermes setup org <org> --config hermes-org.yml --apply    # aplica o mesmo plano
 
 Em cada repositório, deixa só o squash ligado, com o título e o corpo do PR como mensagem
 (`PR_TITLE`/`PR_BODY`, ADR 0016), além de auto-merge e apagar a branch depois do merge.
+O GitHub só apaga a branch de PR **mergeado**: a de PR fechado sem merge é o Hermes que apaga, ao
+fechar o PR e, na entrega seguinte do mesmo destino, as `hermes/*` que sobraram (ADR 0028).
 O comando é idempotente. Repos vazios ou inexistentes são pulados. Valores de secrets nunca
 passam pelo Hermes: ele confere se a chave de cada App existe no environment e mostra o que falta
 (`pendente`). Veja [GitHub Apps](apps.md).

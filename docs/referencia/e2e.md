@@ -45,6 +45,7 @@ Antes de criar a tag `hermes/vX.Y.Z`:
 | cosign | Binário oficial; confere os argumentos do Hermes. O **emissor** do certificado é uma autoridade local com os mesmos campos do Fulcio, e não há Rekor. |
 | git | Real, inclusive o `fetch` do job e as junções da fila. |
 | API do GitHub (REST e GraphQL) | Imitada sobre git bare + JSON em disco, com as permissões de cada token como na documentação. |
+| Apps Hermes Entrega e Leitura | Tokens imitados com as permissões e os repositórios pedidos no `create-github-app-token`; revogados no fim do job (ou pelo `hermes leitura`). |
 | semgrep, trivy | Imitados (relatório vazio): dependem de regras e bancos baixados na hora. |
 | Teams | Imitado (recebe os avisos). |
 | Runner, concorrência, environments, rulesets no servidor | Imitados: os jobs rodam em sequência. |

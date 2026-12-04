@@ -13,6 +13,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from hermes.adapters.github_prs import PullRequests
+from hermes.adapters.github_releases import Releases
 from hermes.adapters.worktree import FileTree
 from hermes.adapters.yaml_loader import ContractError
 from hermes.domain.hotfix import parse_record_path
@@ -106,7 +107,7 @@ def _failed(state: MainState, ask: CatchUp, commit: str) -> bool:
 
 
 def _done(prs: PullRequests, tree: FileTree, data: PromoteInput, commit: str) -> bool:
-    """A etapa do commit já deixou marca (PR ou tag), ou ele não pede etapa retomável."""
+    """A etapa do commit já deixou marca (PR ou Release), ou ele não pede etapa retomável."""
     if is_rollback_commit(data.head_subject):
         return True  # refazer PRs abertos a cada execução derrubaria aprovações
     envs = env_specs(data.config)
@@ -119,7 +120,7 @@ def _done(prs: PullRequests, tree: FileTree, data: PromoteInput, commit: str) ->
     env = touched.pop()
     nxt = next_environment(envs, env)
     if nxt is None:
-        return _released(tree, data, env)
+        return _released(prs, tree, data, env)
     branch = candidate_branch if nxt.production else promotion_branch
     return _any_pr(prs, [branch(nxt.name, commit), rollback_branch(env, commit)])
 
@@ -128,16 +129,17 @@ def _any_pr(prs: PullRequests, branches: Sequence[str]) -> bool:
     return any(prs.pr_for_branch(b) is not None for b in branches)
 
 
-def _released(tree: FileTree, data: PromoteInput, env: str) -> bool:
-    """Todas as versões que o commit liberou já têm tag?"""
+def _released(prs: PullRequests, tree: FileTree, data: PromoteInput, env: str) -> bool:
+    """Todas as versões que o commit liberou já têm Release? A tag Git é o primeiro passo da
+    liberação e o Release, o último: só ele prova que ela terminou."""
     if data.state is None:
         return True
-    tags = set(data.state.repo.tags())
     try:
         items = [i for path in data.changed for i in _items(tree, env, path)]
     except (AttributeError, ContractError, KeyError, TypeError, ValueError):
         return True
-    return all(i.tag in tags for i in items)
+    releases = Releases(prs.gh, prs.repo)
+    return all(releases.has_release(i.tag) for i in items)
 
 
 def _items(tree: FileTree, env: str, path: str) -> list[ReleaseItem]:

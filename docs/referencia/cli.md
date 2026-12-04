@@ -110,7 +110,7 @@ inputs chegam ao comando por variável de ambiente, nunca colados no shell.
 | Flag (input do `hermes-rollback`) | O que é |
 |---|---|
 | `--ambiente X` | Ambiente a voltar |
-| `--target T` | Só este target (repita ou separe por vírgula). Vazio = todos os do ambiente |
+| `--target T` | Só este target (repita ou separe por vírgula). Vazio = os que a última promoção ainda em vigor pôs no ambiente. `*` = todos |
 | `--digest D` | Digest completo que o target **já usou** nesse ambiente. Exige um target. Vazio = o último não rejeitado |
 | `--motivo M` | Vai para o PR |
 

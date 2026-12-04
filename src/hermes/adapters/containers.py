@@ -4,6 +4,7 @@ O código-fonte entra montado em ``/src`` (sem ``.git`` e sem diretórios de bui
 receita roda isolada; caches de pacote são volumes nomeados do Dagger.
 """
 
+import asyncio
 import base64
 import json
 import posixpath
@@ -58,6 +59,14 @@ CURL_IMAGE = "curlimages/curl:8.11.1"
 OPA_IMAGE = (
     "openpolicyagent/opa@sha256:5eda3af02ff7b2c5f12bbf893a5bdebfde3adb8d6338e7fcf1f37d90b819e88d"
 )
+SMOKE_SECONDS = 180
+"""Limite de uma tentativa do smoke, depois de as imagens serem baixadas."""
+_CURL = (
+    *("curl", "-fsS", "--retry", "15", "--retry-connrefused", "--retry-delay", "2"),
+    *("--retry-max-time", "150", "--max-time", "10"),
+)
+_CURL_NO_DNS = (5, 6)
+"""Saídas do curl em que o endereço nem foi resolvido."""
 _NONROOT_HOME = "/home/nonroot"  # usuário 65532 das imagens distroless do cosign e do crane
 
 
@@ -99,6 +108,26 @@ def _build_failed(exc: dagger.DaggerError, started: float) -> RunResult:
     if isinstance(exc, dagger.QueryError) and not is_registry_failure(result.log):
         return replace(result, infra=False)
     return result
+
+
+def _smoke_failed(exc: dagger.DaggerError, started: float, remote: bool) -> RunResult:
+    """Falha do health depois de as imagens serem baixadas: é do app, a menos que o Dagger ou o DNS
+    do runner tenha falhado."""
+    result = _failed(exc, started)
+    if isinstance(exc, dagger.ExecError):  # do curl ou do próprio serviço
+        no_dns = remote and result.exit_code in _CURL_NO_DNS
+        return replace(result, infra=no_dns, log=result.log.strip() or _tail(str(exc)))
+    if isinstance(exc, dagger.QueryError) and not is_registry_failure(result.log):
+        return replace(result, infra=False)  # ex.: imagem sem comando para rodar
+    return result
+
+
+def _app(image_ref: str, auth: tuple[str, str] | None) -> dagger.Container:
+    app = dag.container()
+    if auth is not None:
+        secret = dag.set_secret("hermes-registry-token", auth[1])
+        app = app.with_registry_auth(image_ref.split("/", 1)[0], auth[0], secret)
+    return app.from_(image_ref)
 
 
 @dataclass(frozen=True)
@@ -156,33 +185,33 @@ class ContainerRunner:
     async def smoke(
         self, image_ref: str, port: int, path: str, url: str | None, auth: tuple[str, str] | None
     ) -> RunResult:
-        """Health HTTP: na URL do ambiente, ou na imagem (por digest) subida como serviço."""
+        """Health HTTP: na URL do ambiente, ou na imagem (por digest) subida como serviço.
+
+        Imagem que não pôde ser baixada é infraestrutura; depois de baixada, o serviço que morre,
+        não abre a porta ou não responde é falha do app."""
         started = time.monotonic()
         curl = dag.container().from_(CURL_IMAGE)
-        if url is None:
-            app = dag.container()
-            if auth is not None:
-                secret = dag.set_secret("hermes-registry-token", auth[1])
-                app = app.with_registry_auth(image_ref.split("/", 1)[0], auth[0], secret)
-            service = app.from_(image_ref).with_exposed_port(port).as_service()
-            curl = curl.with_service_binding("app", service)
-            url = f"http://app:{port}"
-        command = [
-            "curl",
-            "-fsS",
-            "--retry",
-            "15",
-            "--retry-connrefused",
-            "--retry-delay",
-            "2",
-            "--max-time",
-            "10",
-            url.rstrip("/") + path,
-        ]
+        # Sem isto, um engine persistente devolveria o health de uma execução anterior.
+        curl = curl.with_env_variable("HERMES_NONCE", str(time.time_ns()))
+        app = _app(image_ref, auth).with_exposed_port(port) if url is None else None
         try:
-            out = await curl.with_exec(command).stdout()
+            for image in (curl, app):
+                if image is not None:
+                    await image.sync()
         except dagger.DaggerError as exc:
-            return _failed(exc, started)
+            return replace(_failed(exc, started), infra=True)
+        target = url or f"http://app:{port}"
+        if app is not None:
+            curl = curl.with_service_binding("app", app.as_service())
+        try:
+            # O Dagger espera a porta abrir sem limite próprio.
+            async with asyncio.timeout(SMOKE_SECONDS):
+                out = await curl.with_exec([*_CURL, target.rstrip("/") + path]).stdout()
+        except TimeoutError:
+            log = f"sem resposta em {SMOKE_SECONDS}s (a porta {port} abriu?)"
+            return RunResult(False, -1, log, time.monotonic() - started)
+        except dagger.DaggerError as exc:
+            return _smoke_failed(exc, started, url is not None)
         return RunResult(True, 0, _tail(out), time.monotonic() - started)
 
     async def cosign(self, args: Sequence[str], ref: str, access: CosignAccess) -> RunResult:

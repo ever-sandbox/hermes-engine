@@ -75,6 +75,8 @@ class World:
     hub: Hub = field(default_factory=Hub)
     broken: set[str] = field(default_factory=set)
     """Digests que falham no smoke."""
+    done: set[str] = field(default_factory=set)
+    """Commits cuja execução de entrega terminou."""
     smoked: list[str] = field(default_factory=list)
 
     @property
@@ -169,7 +171,7 @@ class World:
             req = RollbackRequest(env, targets, reason, tip, "main", quarantine=found)
             return open_rollback(self.prs, self.repo, req)
 
-        return PromoteHooks(smoke, rollback)
+        return PromoteHooks(smoke, rollback, delivered=self.done.__contains__)
 
     def run(self, sha: str, tip: str | None = None) -> list[str]:
         """O job de entrega do push ``sha``, com a ponta ``tip`` que ele enxerga."""
@@ -179,7 +181,9 @@ class World:
         tree, hooks = data.state.tree, self.hooks(data.state.tip)
         lines = promote(self.prs, tree, data, hooks)
         ask = CatchUp(lambda c: self.prs.check_state(c, "Hermes CI"))
-        return lines + catch_up(self.prs, tree, data, hooks, ask)
+        lines += catch_up(self.prs, tree, data, hooks, ask)
+        self.done.add(sha)
+        return lines
 
     def dispatch(self, env: str, *targets: str, by: str = "") -> OnDemandResult:
         """``hermes promote --ambiente``, pedido por ``by``."""

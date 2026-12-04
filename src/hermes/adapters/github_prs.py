@@ -308,9 +308,18 @@ class PullRequests:
 
     def check_state(self, sha: str, context: str) -> str | None:
         """Estado do commit status ``context`` no commit, ou ``None`` se não há."""
+        found = self._status(sha, context)
+        return str(found.get("state")) if found is not None else None
+
+    def check_description(self, sha: str, context: str) -> str | None:
+        """Descrição do commit status ``context``, se ele é sucesso."""
+        found = self._status(sha, context)
+        ok = found is not None and found.get("state") == "success"
+        return str(found.get("description") or "") if found is not None and ok else None
+
+    def _status(self, sha: str, context: str) -> dict[str, Any] | None:
         found = self.gh.get(f"/repos/{self.repo}/commits/{sha}/status?per_page=100") or {}
-        states = (s for s in found.get("statuses") or [] if s.get("context") == context)
-        return next((str(s.get("state")) for s in states), None)
+        return next((s for s in found.get("statuses") or [] if s.get("context") == context), None)
 
     def branch_rules(self, branch: str) -> list[dict[str, Any]]:
         """Regras ativas (rulesets) da branch, pela API."""

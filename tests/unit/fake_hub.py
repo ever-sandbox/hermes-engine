@@ -30,6 +30,7 @@ class FakeHub(GitHubClient):
             pushers={},
             before_write=None,
             heads={},
+            descriptions={},
         )
 
     def call(self, method: str, path: str, body: Mapping[str, Any] | None = None) -> Any:  # noqa: C901, PLR0911
@@ -177,7 +178,9 @@ class FakeHub(GitHubClient):
             return {"tree": {"sha": "tree-" + route.removeprefix("/git/commits/")}}
         if route.startswith("/commits/") and route.endswith("/status"):
             state = self.states.get(route.split("/")[2])
-            return {"statuses": [{"context": "Hermes CI", "state": state}] if state else []}
+            text = self.descriptions.get(route.split("/")[2])
+            found = {"context": "Hermes CI", "state": state, "description": text}
+            return {"statuses": [found] if state else []}
         if route.endswith("/files"):
             return self._files(int(route.split("/")[2]))
         if not route.startswith("/pulls/"):

@@ -10,7 +10,7 @@ from hermes.domain.findings import ExitCode
 from hermes.domain.quarantine import Rejected
 from hermes.services.promote import PromoteInput, SmokeUnavailableError, promote
 from hermes.services.quarantine import load_quarantine
-from hermes.services.rollback import RollbackRequest, rollback_problem
+from hermes.services.rollback import ALL_TARGETS, RollbackRequest, rollback_problem
 from hermes.services.smoke import SmokeResult
 from tests.integration.delivery_world import World, new_world, overlay
 from tests.integration.test_cli import commit, git, write
@@ -130,7 +130,7 @@ def test_rollback_of_one_target_leaves_the_others(world: World) -> None:
 
 def test_rollback_says_which_target_has_nowhere_to_go(world: World) -> None:
     _promoted(world, "v2")
-    lines = world.rollback("dev")
+    lines = world.rollback("dev", ALL_TARGETS)
     assert "⚠ web: sem digest anterior não rejeitado para voltar" in lines
 
 

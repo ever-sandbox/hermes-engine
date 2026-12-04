@@ -15,7 +15,7 @@ on:
         type: string
         required: true
       target:
-        description: Target a voltar (vazio = todos os do ambiente).
+        description: Target a voltar (vazio = os da última promoção em vigor; * = todos do ambiente).
         type: string
         required: false
         default: ""

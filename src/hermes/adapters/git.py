@@ -120,6 +120,11 @@ class GitRepo:
         out = self._run("log", "-1", "--first-parent", "--format=%H", revs, "--", pathspec)
         return out.strip() or None
 
+    def changes(self, revs: str, pathspec: str) -> tuple[str, ...]:
+        """Commits de ``revs`` (primeiro pai) que mudam ``pathspec``, do mais recente."""
+        out = self._run("log", "--first-parent", "--format=%H", revs, "--", pathspec)
+        return tuple(out.split())
+
     def commit_files(self, rev: str) -> tuple[str, ...]:
         """Arquivos que o commit mudou em relação ao primeiro pai."""
         args = ("--first-parent", "--diff-merges=first-parent", "--no-renames")

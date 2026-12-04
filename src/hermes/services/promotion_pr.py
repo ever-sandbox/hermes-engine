@@ -93,7 +93,7 @@ def _plan(tree: FileTree, ctx: ReleaseContext, move: Move, sha: str, extra: froz
         if not move.source:
             why = f"imagens iguais às de {env.name} (cache de conteúdo): nada a promover"
         if rejected:
-            why = f"nada a promover em {env.name}: o que difere está em quarentena"
+            why = f"nada a promover em {env.name}: o que difere está em quarentena ou em rollback"
         return Plan(None, left_out=left, why_not=why)
     pr = HermesPr(
         branch=promotion_branch(env.name, sha),

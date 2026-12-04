@@ -21,7 +21,7 @@ from hermes.adapters.yaml_loader import ContractError, load_contract
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import HermesReport
 from hermes.domain.branch_protection import LINE_CHECK
-from hermes.domain.ci_event import EventFacts, delivers, needs_verdict
+from hermes.domain.ci_event import DELIVERED, EventFacts, delivers, needs_verdict
 from hermes.domain.commits import title_finding
 from hermes.domain.findings import ExitCode, Finding
 from hermes.domain.freeze import PrIdentity
@@ -307,11 +307,13 @@ def _status(args: argparse.Namespace) -> int:
     gh = client_from_env()
     lines = _lines_on(args, gh, slug, facts)
     needs = json.loads(os.environ.get("NEEDS_JSON", "{}"))
-    failures = needs_verdict(needs, delivers(facts, lines))
+    delivering = delivers(facts, lines)
+    failures = needs_verdict(needs, delivering)
+    done = DELIVERED if delivering else "todos os jobs passaram"
     state = "failure" if failures else "success"
     body = {
         "state": state,
-        "description": ("; ".join(failures) or "todos os jobs passaram")[:140],
+        "description": ("; ".join(failures) or done)[:140],
         "target_url": run_url(),
     }
     contexts = _contexts(facts, lines)

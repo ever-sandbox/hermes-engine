@@ -28,7 +28,7 @@ from hermes.domain.findings import ExitCode
 from hermes.domain.notifications import released
 from hermes.domain.quarantine import Quarantine
 from hermes.domain.targets import discover_targets
-from hermes.entrypoints.delivery_context import check_reader, main_state
+from hermes.entrypoints.delivery_context import check_reader, delivered_reader, main_state
 from hermes.entrypoints.event_context import (
     brand,
     changed_files,
@@ -70,12 +70,13 @@ from hermes.services.release import (
 from hermes.services.release_tags import tag_candidate, tag_images
 from hermes.services.report_trust import ReportRefusedError
 from hermes.services.rollback import (
+    ALL_TARGETS,
     RollbackRequest,
     open_rollback,
     rollback_problem,
     was_rolled_back,
 )
-from hermes.services.smoke import SmokeResult, run_smoke
+from hermes.services.smoke import SmokeRequest, SmokeResult, run_smoke
 
 __all__ = ["register"]
 
@@ -171,7 +172,8 @@ def _hooks(
         return lambda found: outbox.add(released(env, found))
 
     def smoke(env: str, digests: dict[str, tuple[str, str]]) -> list[SmokeResult]:
-        results = run_smoke(args.repo, env, digests, config.alvos.smoke, _registry_auth())
+        ask = SmokeRequest(args.repo, env, digests, config.alvos.smoke, _registry_auth())
+        results = run_smoke(ask)
         collected.extend(
             SmokeEntry(target=r.target, environment=env, ok=r.ok, detail=r.detail) for r in results
         )
@@ -195,6 +197,7 @@ def _hooks(
             ),
         ),
         was_rolled_back=lambda env: was_rolled_back(repo, head, env),
+        delivered=delivered_reader(prs.repo, prs),
         tag_candidate=_tagger(args, prs, base),
         release=lambda env, number: _release(
             args.repo, prs, release_items(Worktree(args.repo), env, number), announce(env)
@@ -405,7 +408,7 @@ def _rollback(args: argparse.Namespace) -> int:
         quarantine=auto.quarantine,
         digest=args.digest or None,
     )
-    problem = _stale_request(state, env.name, targets)
+    problem = _stale_request(state, env.name, [t for t in targets if t != ALL_TARGETS])
     problem = problem or rollback_problem(state.repo, state.tip, req)
     if problem is not None:
         sys.stderr.write(f"✗ {problem}\n")
@@ -433,7 +436,9 @@ def register(sub: Any) -> None:
     rollback_cmd.add_argument("--repo", type=Path, default=Path())
     rollback_cmd.add_argument("--ambiente", required=True)
     rollback_cmd.add_argument(
-        "--target", action="append", help="repita ou separe por vírgula (vazio = todos)"
+        "--target",
+        action="append",
+        help="repita ou separe por vírgula (vazio = os da última promoção; * = todos)",
     )
     rollback_cmd.add_argument(
         "--digest", help="digest já usado no ambiente (sha256:...); exige um target"

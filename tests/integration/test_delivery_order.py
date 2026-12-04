@@ -14,7 +14,7 @@ from hermes.services.catch_up import ABANDONED_AFTER, CatchUp, catch_up
 from hermes.services.hotfix_pr import _targets
 from hermes.services.planning import PlanPolicy, make_plan
 from hermes.services.promote import promote
-from tests.integration.delivery_world import World, new_world, overlay
+from tests.integration.delivery_world import TARGETS, World, new_world, overlay
 from tests.integration.test_cli import git, write
 
 
@@ -394,6 +394,28 @@ def test_candidate_whose_run_failed_opens_production_later(world: World) -> None
     world.run(world.push("fix: web", web="v2"))
     assert world.promotion("prod").targets == {"loja", "pix", "web"}
     assert overlay("loja", "prod") in world.promotion("prod").files
+
+
+def test_release_whose_run_died_after_the_git_tag_is_finished_later(world: World) -> None:
+    """A tag Git é o primeiro passo da liberação; sem o Release, a etapa não terminou."""
+    [candidate] = world.open("hermes/candidata-prod-")
+    world.run(world.merge(candidate.number))
+    failed = world.merge(world.promotion("prod").number)
+    world.hub.states[failed] = "failure"
+    for target in TARGETS:
+        git(world.root, "tag", f"{target}/v1.0.0", failed)
+    write(world.root, "nota.md", "nota")
+    sha = world.push("docs: nota")
+    world.sync()
+    done: list[int] = []
+    data = world.data(sha)
+    hooks = replace(
+        world.hooks(world.tip),
+        release=lambda _e, n: [str(done.append(n))],  # type: ignore[func-returns-value]
+    )
+    ask = CatchUp(lambda c: world.prs.check_state(c, "Hermes CI"))
+    catch_up(world.prs, data.state.tree, data, hooks, ask)  # type: ignore[union-attr]
+    assert done
 
 
 def test_release_of_an_overtaken_production_is_not_tagged(world: World) -> None:

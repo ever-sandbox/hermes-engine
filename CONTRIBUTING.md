@@ -23,6 +23,13 @@ uv run python -m tools.guards workflows
 uv run python -m tools.guards literals
 ```
 
+O E2E (Dagger, registry, git e cosign de verdade) é separado e obrigatório **antes de criar a tag
+de uma versão**: veja [docs/referencia/e2e.md](docs/referencia/e2e.md).
+
+```bash
+uv run --group e2e pytest -m e2e tests/e2e
+```
+
 ## Regras de código (verificadas no CI)
 
 | Regra | Limite | Quem verifica |

@@ -11,6 +11,7 @@ nav:
       - CLI: referencia/cli.md
       - GitHub Apps: referencia/apps.md
       - Regras: referencia/regras.md
+      - E2E: referencia/e2e.md
   - ADRs:
       - Índice: adr/README.md
       - 0001 Orquestrador fino: adr/0001-orquestrador-fino.md

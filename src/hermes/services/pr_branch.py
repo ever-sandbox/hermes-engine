@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from hermes.adapters.github import GitHubError
-from hermes.adapters.github_prs import PullRequests
+from hermes.adapters.github_prs import BranchPr, PullRequests
 from hermes.domain.four_eyes import add_requesters, requesters_in
 
 __all__ = ["EnsuredPr", "PrSpec", "ensure_pr"]
@@ -64,7 +64,7 @@ def ensure_pr(prs: PullRequests, spec: PrSpec) -> EnsuredPr:
         else:
             _ensure_branch(prs, spec)
     else:
-        _ensure_branch(prs, spec)
+        _ensure_leftover_branch(prs, spec, found)
     if found is None or found.state != "open":
         try:
             number, node_id, url = prs.create(spec.branch, spec.base, spec.title, spec.body)
@@ -77,6 +77,18 @@ def ensure_pr(prs: PullRequests, spec: PrSpec) -> EnsuredPr:
     url = prs.update(found.number, spec.title, spec.body)
     line = f"PR #{found.number} já estava aberto: atualizado ({url})"
     return EnsuredPr(found.number, found.node_id, url, line)
+
+
+def _ensure_leftover_branch(prs: PullRequests, spec: PrSpec, found: BranchPr | None) -> None:
+    """Sem PR aberto, a branch pode ter sobrado (PR fechado, execução morta) já com os arquivos.
+    Quem pede à mão agora precisa ficar num commit dela: sem aprovação a perder, ela é refeita,
+    com quem pediu antes também (ADR 0030)."""
+    before = prs.requesters(found.number) if found is not None else frozenset()
+    if set(prs.requested_by) <= before or not prs.branch_exists(spec.branch):
+        _ensure_branch(prs, spec)
+        return
+    message = add_requesters(spec.message, before | set(prs.requested_by))
+    prs.rewrite_branch(spec.branch, spec.from_sha, spec.files, message)
 
 
 def _ensure_branch(prs: PullRequests, spec: PrSpec) -> None:

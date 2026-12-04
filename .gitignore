@@ -9,3 +9,4 @@ site/
 # Lista local de termos proibidos: nunca versionar.
 .hermes-forbidden
 .env
+e2e-saida/

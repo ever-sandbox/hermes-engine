@@ -28,6 +28,10 @@ class Releases:
         )
         return "created"
 
+    def has_release(self, tag: str) -> bool:
+        """Existe Release desta tag? É o último passo da liberação."""
+        return isinstance(self.gh.get(f"/repos/{self.repo}/releases/tags/{tag}"), dict)
+
     def create_release(self, tag: str, name: str, body: str) -> str:
         """Release da tag (idempotente); devolve a URL."""
         found = self.gh.get(f"/repos/{self.repo}/releases/tags/{tag}")

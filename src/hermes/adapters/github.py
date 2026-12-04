@@ -24,6 +24,10 @@ _RETRY_WAITS = (1.0, 3.0)
 _RETRY_STATUS = frozenset({502, 503, 504})
 # Conexão derrubada no meio da resposta não vira URLError: vem de http.client ou do socket.
 _NETWORK_ERRORS = (OSError, http.client.HTTPException)
+# Limite de taxa: o GitHub recusa sem executar, então repetir é seguro até numa escrita.
+_RATE_ATTEMPTS = 3
+_RATE_MAX_WAIT = 120.0
+_RATE_DEFAULT_WAIT = 60.0  # limite secundário sem Retry-After: a documentação pede ao menos 1 min
 
 
 class GitHubError(Exception):
@@ -62,6 +66,23 @@ class GitHubClient:
             raw = response.read()
         return json.loads(raw) if raw else None
 
+    def _send(self, method: str, path: str, body: Mapping[str, Any] | None) -> Any:
+        """Chamada que espera e repete quando o GitHub recusa por limite de taxa.
+
+        Espera o que o GitHub pede (``Retry-After`` ou ``x-ratelimit-reset``) até
+        ``_RATE_MAX_WAIT``; se ele pede mais, desiste na hora com o erro da API.
+        """
+        for _ in range(_RATE_ATTEMPTS - 1):
+            try:
+                return self._request(method, path, body)
+            except urllib.error.HTTPError as exc:
+                wait = _rate_limit_wait(exc)
+                if wait is None or wait > _RATE_MAX_WAIT:
+                    raise
+                exc.close()
+            time.sleep(wait)
+        return self._request(method, path, body)
+
     def _read(self, path: str) -> Any:
         """GET com novas tentativas em falha passageira (rede, 502-504).
 
@@ -69,7 +90,7 @@ class GitHubClient:
         """
         for wait in _RETRY_WAITS:
             try:
-                return self._request("GET", path, None)
+                return self._send("GET", path, None)
             except urllib.error.HTTPError as exc:
                 if exc.code not in _RETRY_STATUS:
                     raise
@@ -77,12 +98,12 @@ class GitHubClient:
             except _NETWORK_ERRORS:
                 pass
             time.sleep(wait)
-        return self._request("GET", path, None)
+        return self._send("GET", path, None)
 
     def call(self, method: str, path: str, body: Mapping[str, Any] | None = None) -> Any:
         """Executa a chamada; erro HTTP vira ``GitHubError`` com a mensagem da API."""
         try:
-            return self._read(path) if method == "GET" else self._request(method, path, body)
+            return self._read(path) if method == "GET" else self._send(method, path, body)
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode(errors="ignore")[:300]
             msg = f"GitHub {method} {path}: HTTP {exc.code} {detail}"
@@ -145,6 +166,25 @@ class GitHubClient:
         if current is not None:
             body["sha"] = current[1]
         self.call("PUT", f"/repos/{repo}/contents/{path}", body)
+
+
+def _rate_limit_wait(exc: urllib.error.HTTPError) -> float | None:
+    """Segundos a esperar se a recusa é por limite de taxa; ``None`` se é outra coisa."""
+    headers = exc.headers
+    if headers is None or exc.code not in (403, 429):
+        return None
+    retry_after = headers.get("Retry-After")
+    if retry_after is not None:
+        try:
+            return max(float(retry_after), 0.0)
+        except ValueError:
+            return _RATE_DEFAULT_WAIT
+    if headers.get("x-ratelimit-remaining") == "0":
+        try:
+            return max(float(headers.get("x-ratelimit-reset", "")) - time.time(), 0.0) + 1.0
+        except ValueError:
+            return _RATE_DEFAULT_WAIT
+    return _RATE_DEFAULT_WAIT if exc.code == 429 else None
 
 
 def client_from_env(env: Mapping[str, str] | None = None) -> GitHubClient:

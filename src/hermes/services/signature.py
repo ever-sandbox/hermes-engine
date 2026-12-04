@@ -18,7 +18,7 @@ from hermes.domain.findings import Finding, FindingClass
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.logs import summarize_log
 from hermes.domain.promotion import parse_overlay_path
-from hermes.domain.signature import SignerIdentity, sign_args, verify_args
+from hermes.domain.signature import ImageBinding, SignerIdentity, sign_args, verify_args
 from hermes.domain.status import CheckStatus
 from hermes.services.infra import infra_judged
 
@@ -34,6 +34,11 @@ _NO_OIDC = (
 _NO_IDENTITY = (
     "identidade de assinatura desconhecida: falta engine.repo do hermes-org.yml (ou, sem org, a "
     "variable HERMES_ENGINE_REPO)"
+)
+
+_REUSED = (
+    "Imagem reaproveitada nunca é assinada de novo: sem a assinatura da main com o hash de "
+    "conteúdo, reconstrua (reexecute o job do plano)."
 )
 
 _UNSIGNED = (
@@ -53,6 +58,8 @@ class SignatureJob:
     verify: tuple[tuple[str, str], ...] = ()  # (alvo, imagem@digest)
     lines: Mapping[str, str] = field(default_factory=dict)
     """Digest -> linha de manutenção que o registro de hotfix diz que o construiu (ADR 0026)."""
+    reused: frozenset[str] = frozenset()
+    """Alvos que vieram do cache: a assinatura da main é conferida, nunca refeita."""
 
 
 def promoted_refs(
@@ -88,19 +95,33 @@ def _judge(job: SignatureJob, target: str, result: RunResult, rule: str, what: s
         return gate, None
     severity = job.enforcement.severity
     hint = _NO_OIDC if job.access.oidc is None and rule == "SIG001" else _UNSIGNED
+    if rule == "SIG001" and target in job.reused:
+        hint = _REUSED
     message = f"{what} do alvo {target} falhou (exit {result.exit_code}):\n"
     detail = message + summarize_log(result.log)
     finding = Finding(rule, severity, FindingClass.VALIDATION, detail, hint, target, waivable=False)
     return gate, finding
 
 
+def _binding(artifact: Artifact) -> ImageBinding | None:
+    """Target e hash de conteúdo que a assinatura carrega (ADR 0029)."""
+    content = artifact.content_hash
+    return ImageBinding(artifact.target, content) if content else None
+
+
 async def _sign(
     runner: ContainerRunner, job: SignatureJob, identity: SignerIdentity
 ) -> tuple[list[Artifact], list[Judged]]:
-    refs = [f"{a.image}@{a.digest}" for a in job.artifacts]
-    results = await asyncio.gather(
-        *(runner.cosign(sign_args(r, identity), r, job.access) for r in refs)
-    )
+    async def sign(artifact: Artifact) -> RunResult:
+        ref, binding = f"{artifact.image}@{artifact.digest}", _binding(artifact)
+        if artifact.target not in job.reused:
+            return await runner.cosign(sign_args(ref, identity, binding), ref, job.access)
+        if binding is None:
+            return RunResult(False, -1, "imagem reaproveitada sem hash de conteúdo", 0)
+        args = verify_args(ref, identity, binding=binding)
+        return await runner.cosign(args, ref, job.access)
+
+    results = await asyncio.gather(*(sign(a) for a in job.artifacts))
     judged = [
         _judge(job, a.target, r, "SIG001", "assinatura da imagem")
         for a, r in zip(job.artifacts, results, strict=True)

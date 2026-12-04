@@ -40,6 +40,7 @@ from hermes.domain.targets import Target, discover_targets
 from hermes.domain.waiving import waive
 from hermes.services.config_validation import overlay_image_findings
 from hermes.services.execute import EXECUTED_GATES, ExecOptions, execute_plan
+from hermes.services.image_cache import recorded_digests
 from hermes.services.line_signers import line_digests
 from hermes.services.planning import PlanPolicy, make_plan
 from hermes.services.signature import promoted_refs
@@ -223,7 +224,13 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
         # A linha não lê nem grava o cache por conteúdo: imagem dela nunca vira imagem da main.
         cached = plan.targets if ctx.line is None else ()
         hashes = {t.id: t.content_hash for t in cached if t.content_hash}
-        opts = replace(opts, versions={v.target: v.version for v in versions}, hashes=hashes)
+        opts = replace(
+            opts,
+            versions={v.target: v.version for v in versions},
+            hashes=hashes,
+            signature=enforcement.get(Gate.SIGNATURE, Enforcement.OFF),
+            recorded=recorded_digests(tree, hashes),
+        )
         if ctx.line is not None:
             opts = replace(opts, publish_only=frozenset(v.target for v in versions))
         result = execute_plan(tree.root, _waves(tree, plan), enforcement, opts)

@@ -23,7 +23,6 @@ from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.logs import summarize_log
 from hermes.domain.recipes import GATE_RECIPES, image_name, recipe_for_target
-from hermes.domain.registry import TagState, tag_status
 from hermes.domain.scan_reports import read_report
 from hermes.domain.signature import SignerIdentity
 from hermes.domain.status import CheckStatus
@@ -32,6 +31,7 @@ from hermes.domain.versioning import build_tag
 from hermes.domain.waiving import GATE_RULE
 from hermes.services.config_validation import validate_overlays
 from hermes.services.image_build import build_waves, judge_build
+from hermes.services.image_cache import CacheProof, find_reusable, ignored_finding
 from hermes.services.infra import infra_finding, infra_judged
 from hermes.services.signature import SignatureJob, run_signature
 
@@ -68,13 +68,22 @@ class ExecOptions:
     """Alvo -> versão SemVer; a imagem publicada ganha a tag ``X.Y.Z-build.<n>.<sha7>``."""
     run_number: int | None = None
     hashes: Mapping[str, str] = field(default_factory=dict)
-    """Alvo -> hash de conteúdo; imagem com ``hash-<40>`` já publicada é reaproveitada."""
+    """Alvo -> hash de conteúdo; imagem do mesmo hash, com prova, é reaproveitada (ADR 0029)."""
+    signature: Enforcement = Enforcement.OFF
+    """Gate ``signature``: ligado, a prova do cache é a assinatura; senão, o git da main."""
+    recorded: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    """Alvo -> digests que o git da main registra para o hash atual (``hermes-origem.yaml``)."""
     publish_only: frozenset[str] | None = None
     """Alvos que podem ser publicados (``None`` = todos); numa linha, só o dela (ADR 0026)."""
     scan_paths: tuple[str, ...] = ()
     """Pastas de build versionadas, que o scan de segredos também lê."""
     line_digests: Mapping[str, str] = field(default_factory=dict)
     """Digest -> linha que o construiu, pelos registros de hotfix."""
+
+    def cache_proof(self) -> CacheProof:
+        """O que prova que uma imagem do cache é da main."""
+        auth = (self.username, self.token) if self.token else None
+        return CacheProof(self.signer, CosignAccess(auth), self.signature, self.recorded)
 
     def signature_job(self, enforcement: Enforcement) -> SignatureJob:
         """Verificação das assinaturas. Assinar é do ``hermes assinar``, em outro job (ADR 0027)."""
@@ -153,7 +162,8 @@ async def _waves(
 async def _images(
     runner: ContainerRunner, root: Path, targets: Sequence[Target], opts: ExecOptions
 ) -> tuple[list[Artifact], frozenset[str], list[Judged]]:
-    """Publica a imagem de cada alvo com Dockerfile; reaproveita a do mesmo hash de conteúdo.
+    """Publica a imagem de cada alvo com Dockerfile; reaproveita a do mesmo hash de conteúdo,
+    se houver prova de que foi a main que a construiu.
 
     Para na primeira falha: o que já foi publicado segue no relatório e a reexecução reaproveita.
     """
@@ -161,19 +171,22 @@ async def _images(
         return [], frozenset(), []
     artifacts: list[Artifact] = []
     reused: set[str] = set()
+    notes: list[Judged] = []
     for target in targets:
         if opts.publish_only is not None and target.id not in opts.publish_only:
             continue
         if not (root / target.dockerfile).is_file():
             continue
         image = image_name(opts.registry, target)
-        found, cached = await _image_digest(runner, target, image, opts)
+        found, cached, ignored = await _image_digest(runner, target, image, opts)
+        judged, _ = judge = judge_build(target, Enforcement.BLOCK, found)
         if not found.ok:
-            failed = [judge_build(target, Enforcement.BLOCK, found)]
-            return artifacts, frozenset(reused), failed
+            return artifacts, frozenset(reused), [*notes, judge]
         digest = found.log
         if cached:
             reused.add(target.id)
+        if ignored:
+            notes.append((judged, ignored_finding(target.id, ignored)))
         ref = f"{image}@{digest}"
         sha_tag = f"sha-{opts.head_sha[:12]}"
         tags = await _tags(runner, opts, ref, [sha_tag]) + await _build_tag(
@@ -186,31 +199,36 @@ async def _images(
                 digest=digest,
                 tags=tags,
                 version=opts.versions.get(target.id),
+                content_hash=opts.hashes.get(target.id),
             )
         )
-    return artifacts, frozenset(reused), []
+    return artifacts, frozenset(reused), notes
 
 
 async def _image_digest(
     runner: ContainerRunner, target: Target, image: str, opts: ExecOptions
-) -> tuple[RunResult, bool]:
-    """Digest (no log) da imagem do hash de conteúdo, se já publicada; senão, build e push.
+) -> tuple[RunResult, bool, str]:
+    """Digest (no log) da imagem reaproveitada com prova; senão, build e push. O terceiro valor
+    é o digest publicado para o hash que ficou de fora por falta de prova.
 
     Registry que não responde não é imagem ausente. Acesso negado segue para o build: o GHCR
     responde assim para um pacote que ainda não existe, e o push dirá se falta permissão.
     """
     auth = (opts.username, opts.token or "")
     content = opts.hashes.get(target.id)
+    ignored = ""
     address = f"{image}:{cache_tag(content)}" if content else f"{image}:sha-{opts.head_sha[:12]}"
     if content:
-        result = await runner.crane(["digest", address], address, auth)
-        found = tag_status(result.ok, result.log)
-        if found.state is TagState.FOUND:
-            return replace(result, log=found.digest), True
-        if found.state is TagState.ERROR:
-            return replace(result, ok=False, infra=True), False
+        found = await find_reusable(runner, target.id, address, content, opts.cache_proof())
+        if found.error is not None:
+            return replace(found.error, ok=False, infra=True), False, ""
+        if found.digest:
+            return RunResult(True, 0, found.digest, 0), True, ""
+        ignored = found.ignored
     pushed = await runner.publish_image(target.dockerfile, address, auth[0], auth[1])
-    return (replace(pushed, log=pushed.log.split("@", 1)[1]) if pushed.ok else pushed), False
+    built = replace(pushed, log=pushed.log.split("@", 1)[1]) if pushed.ok else pushed
+    # Build idêntico ao que já estava lá: nada ficou de fora.
+    return built, False, "" if built.log == ignored else ignored
 
 
 async def _tags(

@@ -13,8 +13,11 @@ from hermes.domain.engine_ref import ENGINE_REF_BODY
 
 __all__ = [
     "COSIGN_IMAGE",
+    "HASH_ANNOTATION",
     "OIDC_ISSUER",
     "REPO_ANNOTATION",
+    "TARGET_ANNOTATION",
+    "ImageBinding",
     "SignerIdentity",
     "sign_args",
     "verify_args",
@@ -23,6 +26,8 @@ __all__ = [
 COSIGN_IMAGE = "ghcr.io/sigstore/cosign/cosign:v2.4.1"
 OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 REPO_ANNOTATION = "hermes.repo"
+TARGET_ANNOTATION = "hermes.target"
+HASH_ANNOTATION = "hermes.hash"
 
 
 @dataclass(frozen=True)
@@ -39,14 +44,36 @@ class SignerIdentity:
         return f"^https://github\\.com/{workflow}@refs/tags/{ENGINE_REF_BODY}$"
 
 
-def sign_args(ref: str, identity: SignerIdentity) -> tuple[str, ...]:
+@dataclass(frozen=True)
+class ImageBinding:
+    """O que a assinatura diz da imagem além de quem assinou: o target e o hash do conteúdo que a
+    main construiu. Só uma assinatura com o vínculo deixa a imagem ser reaproveitada (ADR 0029)."""
+
+    target: str
+    content_hash: str
+
+    def args(self) -> tuple[str, ...]:
+        """Anotações da assinatura (as mesmas para assinar e verificar)."""
+        pairs = ((TARGET_ANNOTATION, self.target), (HASH_ANNOTATION, self.content_hash))
+        return tuple(a for key, value in pairs for a in ("-a", f"{key}={value}"))
+
+
+def sign_args(
+    ref: str, identity: SignerIdentity, binding: ImageBinding | None = None
+) -> tuple[str, ...]:
     """Argumentos do ``cosign sign`` (imagem por digest, sem prompt)."""
-    return ("sign", "--yes", "-a", f"{REPO_ANNOTATION}={identity.repo}", ref)
+    extra = binding.args() if binding else ()
+    return ("sign", "--yes", "-a", f"{REPO_ANNOTATION}={identity.repo}", *extra, ref)
 
 
-def verify_args(ref: str, identity: SignerIdentity, branch: str | None = None) -> tuple[str, ...]:
+def verify_args(
+    ref: str,
+    identity: SignerIdentity,
+    branch: str | None = None,
+    binding: ImageBinding | None = None,
+) -> tuple[str, ...]:
     """Argumentos do ``cosign verify``: identidade do engine, emissor do GitHub, repositório e
-    push na branch (padrão: a branch padrão do repositório)."""
+    push na branch (padrão: a branch padrão do repositório) e, se pedido, o vínculo."""
     return (
         "verify",
         "--certificate-identity-regexp",
@@ -61,5 +88,6 @@ def verify_args(ref: str, identity: SignerIdentity, branch: str | None = None) -
         "push",
         "-a",
         f"{REPO_ANNOTATION}={identity.repo}",
+        *(binding.args() if binding else ()),
         ref,
     )

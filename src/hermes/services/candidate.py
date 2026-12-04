@@ -29,6 +29,7 @@ from hermes.domain.release import (
 )
 from hermes.domain.reviewers import mentions
 from hermes.services.approvals import approvers_of, dev_hint
+from hermes.services.four_eyes import Eyes
 from hermes.services.outbox import Outbox
 from hermes.services.overlays import (
     HermesPr,
@@ -68,6 +69,8 @@ class ReleaseContext:
     """Só estes targets (vazio = todos os que diferem)."""
     outbox: Outbox = field(default_factory=Outbox)
     """Avisos desta execução (Teams, ADR 0024)."""
+    eyes: Eyes = field(default_factory=Eyes)
+    """Quatro olhos do aceite (ADR 0030); o código entregue já foi conferido no CI (ACE001)."""
 
     def only_requested(self, digests: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:
         """Digests restritos aos targets pedidos (todos, se nenhum foi pedido)."""
@@ -149,7 +152,7 @@ def promote_candidate(
     if target.name in ctx.paused:
         frozen = f"{target.name} congelado (entrega.pausar)"
         return [f"candidata {number}: {frozen}; produção não aberta"]
-    accepted = approvers_of(prs, pr_number, target.acceptance_approvers, ctx.dev_mode)
+    accepted = approvers_of(prs, pr_number, target.acceptance_approvers, ctx.dev_mode, ctx.eyes)
     if not accepted:
         return [f"candidata {number} entrou sem aceite válido: produção não aberta (ACE001)"]
     acceptance = Acceptance(number, manifest_hash(text), pr_number, tuple(accepted))

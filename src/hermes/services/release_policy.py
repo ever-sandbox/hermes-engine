@@ -7,11 +7,12 @@
   hotfix conferido pelo HOT008 também libera os digests do seu registro (ADR 0020).
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from hermes.adapters.github_prs import PullRequests
-from hermes.adapters.yaml_loader import load_yaml
+from hermes.adapters.yaml_loader import ContractError, load_yaml
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.promotion import parse_overlay_path
@@ -19,12 +20,14 @@ from hermes.domain.release import (
     RELEASES_DIR,
     Acceptance,
     Candidate,
+    acceptance_path,
     candidate_path,
     manifest_hash,
     parse_acceptance_path,
     parse_candidate_path,
 )
-from hermes.services.approvals import approvers_of, dev_hint
+from hermes.services.approvals import approval_state, approvers_of, dev_hint
+from hermes.services.four_eyes import CodeHistory, Eyes
 from hermes.services.production_render import RenderedRef
 
 __all__ = ["ReleaseCheck", "release_findings"]
@@ -46,6 +49,8 @@ class ReleaseCheck:
     dev_mode: bool = False
     hotfix_digests: frozenset[tuple[str, str]] = frozenset()
     """(target, digest) liberados por um PR urgente de hotfix válido (HOT008, ADR 0020)."""
+    history: CodeHistory | None = None
+    """Código entregue, para os quatro olhos do aceite (ADR 0030)."""
     rendered: Sequence[RenderedRef] = ()
     """Imagens que o PR põe no render da produção, venham de onde vierem (ADR 0029)."""
     _verified: dict[int, bool] = field(default_factory=dict, compare=False)
@@ -81,18 +86,46 @@ def _awaiting_acceptance(prs: PullRequests, check: ReleaseCheck) -> list[Finding
             continue
         doc = load_yaml(check.read_head(path) or "", path) or {}
         acceptors = _acceptors(check, str(doc.get("para", "")))
-        if approvers_of(prs, check.pr_number, acceptors, check.dev_mode):
+        eyes = _candidate_eyes(prs, check, doc, path)
+        state = approval_state(prs, check.pr_number, acceptors, check.dev_mode, eyes)
+        if state.valid:
             continue
         who = ", ".join(acceptors) or "qualquer revisor"
         findings.append(
             _block(
                 "ACE001",
-                f"candidata {number} aguardando aceite (UAT) de {who}; o autor não conta.",
+                f"candidata {number} aguardando aceite (UAT) de {who}; o autor não conta."
+                + state.note,
                 f"Valide no ambiente e aprove o PR{dev_hint(check.dev_mode)}; fechar = reprovar.",
                 f"PR #{check.pr_number}",
             )
         )
     return findings
+
+
+def _candidate_eyes(
+    prs: PullRequests, check: ReleaseCheck, doc: Mapping[str, Any], path: str
+) -> Eyes | None:
+    if check.history is None:
+        return None
+    try:
+        return check.history.candidate_eyes(prs, Candidate.from_doc(doc))
+    except (AttributeError, KeyError, TypeError, ValueError):
+        # Manifesto que não se lê não tem como ser aceito.
+        msg = f"{path}: candidata ilegível"
+        raise ContractError(msg) from None
+
+
+def _recheck_eyes(prs: PullRequests, check: ReleaseCheck, acc: Acceptance) -> Eyes | None:
+    """Aceite novo neste PR é reconferido por inteiro. O que já está na base foi conferido quando
+    entrou: só o PR dele conta (a produção mudou desde então e o intervalo não é mais o mesmo)."""
+    if check.history is None:
+        return None
+    if acceptance_path(acc.number) in check.base_files:
+        return Eyes(check.history.mode)
+    path = candidate_path(acc.number)
+    doc = load_yaml(check.read_base(path) or "", path) or {}
+    return _candidate_eyes(prs, check, doc, path)
 
 
 def _acceptance_valid(prs: PullRequests, check: ReleaseCheck, acc: Acceptance) -> bool:
@@ -103,7 +136,7 @@ def _acceptance_valid(prs: PullRequests, check: ReleaseCheck, acc: Acceptance) -
         check._verified[acc.number] = bool(
             files is not None
             and candidate_path(acc.number) in files
-            and approvers_of(prs, acc.pr, acceptors, check.dev_mode)
+            and approvers_of(prs, acc.pr, acceptors, check.dev_mode, _recheck_eyes(prs, check, acc))
         )
     return check._verified[acc.number]
 

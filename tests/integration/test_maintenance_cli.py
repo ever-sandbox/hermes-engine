@@ -225,11 +225,17 @@ def _urgent_pull(repo: Repo, monkeypatch: pytest.MonkeyPatch, head: str) -> None
 def test_urgent_pr_of_the_line_needs_hotfix_approval(
     repo: Repo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _urgent_pull(repo, monkeypatch, _urgent(repo))
+    head = _urgent(repo)
+    _urgent_pull(repo, monkeypatch, head)
+    repo.gh.pulls[9] = {  # type: ignore[attr-defined]
+        "user": {"login": "hermes-pat"},
+        "head": {"sha": head, "ref": "hermes/hotfix-1-x", "repo": {"full_name": "acme/loja"}},
+    }
+    approved = {"state": "APPROVED", "commit_id": head}
     assert _ids(_ci(repo)[1], "HOT") == ["HOT006"]
-    repo.gh.reviews[9] = [{"user": {"login": "dora"}, "state": "APPROVED"}]  # type: ignore[attr-defined]
+    repo.gh.reviews[9] = [{"user": {"login": "dora"}, **approved}]  # type: ignore[attr-defined]
     assert _ids(_ci(repo)[1], "HOT") == ["HOT006"]  # declarante não conta
-    repo.gh.reviews[9] = [{"user": {"login": "lia"}, "state": "APPROVED"}]  # type: ignore[attr-defined]
+    repo.gh.reviews[9] = [{"user": {"login": "lia"}, **approved}]  # type: ignore[attr-defined]
     found = _ids(_ci(repo)[1])
     assert not [r for r in found if r[:3] in {"HOT", "LIN", "REL", "PRD"}]
 

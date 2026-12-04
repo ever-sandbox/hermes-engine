@@ -18,6 +18,7 @@ from hermes.domain.branding import Brand
 from hermes.domain.ci_event import EventFacts, facts_from_event, head_branch
 from hermes.domain.dev_mode import DevModeSources, effective_dev_mode
 from hermes.domain.findings import Finding
+from hermes.domain.four_eyes import EyesMode
 from hermes.domain.org_setup import ungoverned_finding
 from hermes.entrypoints.tokens import NO_ORG_ENV, ORG_FILE, read_token_env
 from hermes.services.approvals import with_org_approvers
@@ -28,6 +29,7 @@ __all__ = [
     "changed_files",
     "dev_mode",
     "event_facts",
+    "eyes_mode",
     "governance_findings",
     "org_text",
     "repo_config",
@@ -168,6 +170,13 @@ def dev_mode(
         repo_allowed=bool(org and org.governanca.modo_dev_no_repo),
     )
     return effective_dev_mode(sources, date.today())
+
+
+def eyes_mode(org_text: str | None, source: str) -> EyesMode:
+    """Quatro olhos da org (ADR 0030); sem org, o padrão (estrito)."""
+    if org_text is None:
+        return EyesMode.ESTRITO
+    return parse_contract(org_text, source, HermesOrgConfig).governanca.quatro_olhos
 
 
 def governance_findings(org_text: str | None, source: str, slug: str) -> tuple[Finding, ...]:

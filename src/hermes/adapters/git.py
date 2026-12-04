@@ -146,6 +146,19 @@ class GitRepo:
         """Commits de ``since..head``, do mais antigo para o mais novo."""
         return tuple(self._run("rev-list", "--reverse", "--topo-order", f"{since}..{head}").split())
 
+    def changed_by_commit(self, since: str | None, head: str) -> dict[str, tuple[str, ...]]:
+        """Commit -> arquivos que ele muda, em ``since..head`` (sem ``since``, todo o histórico)."""
+        rev = f"{since}..{head}" if since else head
+        out = self._run(
+            "log", "-z", "-m", "--no-renames", "--name-only", "--format=%x01%H%x02", rev
+        )
+        found: dict[str, list[str]] = {}
+        for block in out.split("\x01")[1:]:
+            sha, _, names = block.partition("\x02")
+            files = (n.lstrip("\n") for n in names.split("\0"))
+            found.setdefault(sha, []).extend(f for f in files if f)
+        return {sha: tuple(files) for sha, files in found.items()}
+
     def parents(self, rev: str) -> tuple[str, ...]:
         """Pais do commit."""
         return tuple(self._run("rev-list", "--parents", "-n", "1", rev).split()[1:])

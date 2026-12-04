@@ -67,9 +67,9 @@ class PagedHub(FakeHub):
             "comments": {"id": 1, "body": ""},
         }.get(route.rsplit("/", 1)[1])
         if item is None:
-            return {"merged": True, "user": {"login": "bot"}}
+            return {"merged": True, "user": {"login": "bot"}, "head": {"sha": "h"}}
         last = {
-            "reviews": {"user": {"login": "ana"}, "state": "APPROVED"},
+            "reviews": {"user": {"login": "ana"}, "state": "APPROVED", "commit_id": "h"},
             "events": {"event": "labeled", "label": {"name": "ok"}, "actor": {"login": "ana"}},
             "files": {"filename": "z", "status": "removed"},
             "comments": {"id": 9, "body": "<!-- marca -->"},

@@ -10,6 +10,7 @@ from hermes.domain.freeze import PrIdentity
 from hermes.domain.hotfix import record_path
 from hermes.domain.promotion import origin_path, overlay_path, with_image_digest
 from hermes.services.hotfix_rules import HotfixCheck, base_hotfix, hotfix_findings, overdue_warning
+from tests.unit.pr_fakes import PeopleFakes
 from tests.unit.test_hotfix import D1, MERGED, record
 from tests.unit.test_promotion import CONFIG
 
@@ -29,7 +30,7 @@ def hermes_yml(hotfix: bool = True, channel: bool = True) -> str:
     return dump_yaml(data)
 
 
-class FakePRs:
+class FakePRs(PeopleFakes):
     def __init__(
         self,
         reviews: Sequence[tuple[str, str]] = (),

@@ -31,6 +31,7 @@ from hermes.entrypoints.event_context import (
     changed_files,
     dev_mode,
     event_facts,
+    eyes_mode,
     org_text,
     repo_config,
 )
@@ -39,6 +40,7 @@ from hermes.entrypoints.notify_commands import flush, outbox_for
 from hermes.entrypoints.signing_commands import checked_report
 from hermes.entrypoints.tokens import automation_token
 from hermes.services.candidate import ReleaseContext, Tagger
+from hermes.services.four_eyes import Eyes
 from hermes.services.hotfix_pr import HotfixInput
 from hermes.services.maintenance_delivery import open_line_hotfix
 from hermes.services.on_demand import promote_on_demand, requested_targets
@@ -82,9 +84,17 @@ def _automation(args: argparse.Namespace) -> _Auto | ExitCode:
     if isinstance(granted, ExitCode):
         return granted
     config = repo_config(args, *org_text(args, slug))
-    prs = PullRequests(GitHubClient(granted.token), slug)
+    prs = PullRequests(GitHubClient(granted.token), slug, requested_by=_requesters())
     notes = (granted.warning,) if granted.warning else ()
     return _Auto(prs, config, os.environ.get("GITHUB_REF_NAME", "main"), notes)
+
+
+def _requesters() -> tuple[str, ...]:
+    """Quem disparou à mão (e quem reexecutou), para o rodapé dos commits (ADR 0030)."""
+    if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
+        return ()
+    names = (os.environ.get(n, "") for n in ("GITHUB_ACTOR", "GITHUB_TRIGGERING_ACTOR"))
+    return tuple(dict.fromkeys(n for n in names if n))
 
 
 def _off_default_branch() -> bool:
@@ -285,7 +295,10 @@ def _run_promote(args: argparse.Namespace) -> int:
     dev, _ = dev_mode(*org_text(args, slug), _main_config_text(args))
     changed = changed_files(args, facts)
     subject = repo.subject(facts.head_sha)
-    data = PromoteInput(config, facts, report, changed, base, subject, dev, _brand(args), outbox)
+    eyes = Eyes(eyes_mode(*org_text(args, slug)))
+    data = PromoteInput(
+        config, facts, report, changed, base, subject, dev, _brand(args), outbox, eyes
+    )
     try:
         lines = [*auto.notes, *promote(prs, Worktree(args.repo), data, hooks)]
     except SmokeUnavailableError as exc:

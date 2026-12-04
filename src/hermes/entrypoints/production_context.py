@@ -1,13 +1,18 @@
 """Render dos ambientes no evento de PR: o que ele muda no que a produção roda (ADR 0029)."""
 
 import argparse
+from collections.abc import Collection, Sequence
 from functools import partial
 
-from hermes.adapters.git import GitRepo
-from hermes.adapters.yaml_loader import parse_contract
+from hermes.adapters.git import GitRepo, GitTree
+from hermes.adapters.github_prs import PullRequests
+from hermes.adapters.worktree import FileTree, Worktree
+from hermes.adapters.yaml_loader import load_yaml, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig
 from hermes.domain.ci_event import EventFacts
-from hermes.entrypoints.event_context import repo_config
+from hermes.domain.release import Acceptance, parse_acceptance_path
+from hermes.entrypoints.event_context import eyes_mode, repo_config
+from hermes.services.four_eyes import CodeHistory, Delivered, Eyes, delivered_digests
 from hermes.services.freeze import paused_in
 from hermes.services.production_render import (
     RenderOutcome,
@@ -16,7 +21,7 @@ from hermes.services.production_render import (
     production_render,
 )
 
-__all__ = ["compared_revisions", "environment_changes"]
+__all__ = ["code_history", "compared_revisions", "delivery_eyes", "environment_changes"]
 
 
 def compared_revisions(repo: GitRepo, facts: EventFacts) -> tuple[str, str]:
@@ -54,3 +59,35 @@ def environment_changes(
     )
     execute = getattr(args, "execute", False)
     return production_render(repo, request, kustomize_renderer if execute else None)
+
+
+def _candidate_requesters(
+    prs: PullRequests, tree: FileTree, changed: Sequence[str]
+) -> frozenset[str]:
+    """Quem pediu as candidatas que este PR leva à produção."""
+    found: frozenset[str] = frozenset()
+    for path in changed:
+        if parse_acceptance_path(path) is not None and tree.read(path) is not None:
+            acceptance = Acceptance.from_doc(load_yaml(tree.read(path) or "", path) or {})
+            found |= prs.participants(acceptance.pr).requesters
+    return found
+
+
+def code_history(args: argparse.Namespace, base: str, org: tuple[str | None, str]) -> CodeHistory:
+    """Histórico do código entregue, para os quatro olhos (ADR 0030)."""
+    return CodeHistory(GitRepo(args.repo), base, Worktree(args.repo), eyes_mode(*org))
+
+
+def delivery_eyes(
+    prs: PullRequests,
+    history: CodeHistory,
+    production: Collection[str],
+    changed: Sequence[str],
+    render: RenderOutcome,
+) -> Eyes:
+    """Regra para aprovar o que este PR leva à produção."""
+    tree = history.head
+    items = delivered_digests(GitTree(history.repo, history.base), tree, changed, production)
+    items += [Delivered(r.target, r.env, r.digest) for r in render.refs]
+    asked = partial(_candidate_requesters, prs, tree, tuple(changed))
+    return history.eyes(prs, list(dict.fromkeys(items)), asked)

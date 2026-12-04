@@ -49,11 +49,15 @@ from hermes.entrypoints.maintenance_context import (
     main_regressions,
 )
 from hermes.entrypoints.notify_commands import notify_failure
-from hermes.entrypoints.production_context import environment_changes
+from hermes.entrypoints.production_context import (
+    code_history,
+    delivery_eyes,
+    environment_changes,
+)
 from hermes.entrypoints.signing_commands import engine_repo, write_job_outputs
 from hermes.entrypoints.tokens import pull_requests, setup_token_problem
 from hermes.services.app_setup import REFUSED
-from hermes.services.approvals import production_findings
+from hermes.services.approvals import ProductionChange, production_findings
 from hermes.services.ci_run import CiContext, run_ci
 from hermes.services.execute import ExecOptions
 from hermes.services.freeze import FreezeCheck, frozen_environment_findings
@@ -111,11 +115,23 @@ def _approval_findings(
     # Aprovadores e ambientes vêm da base: o PR não aprova a si mesmo trocando o hermes.yml.
     config = repo_config(args, *org, base_text=read_base("hermes.yml"))
     gate = line_gate(args, facts, prs, org)
+    history = code_history(args, base, org)
+    prod = {e.nome for e in config.ciclo.ambientes if e.producao}
+    eyes = delivery_eyes(prs, history, prod, changed, render)
     author = facts.pr_author or prs.author_and_reviews(facts.pr_number)[0]
     hotfix = hotfix_findings(
         prs,
         HotfixCheck(
-            pr, author, changed, base_files, read_base, tree.read, datetime.now(UTC), dev_mode, gate
+            pr,
+            author,
+            changed,
+            base_files,
+            read_base,
+            tree.read,
+            datetime.now(UTC),
+            dev_mode,
+            gate,
+            eyes,
         ),
     )
     check = ReleaseCheck(
@@ -128,6 +144,7 @@ def _approval_findings(
         read_head=tree.read,
         dev_mode=dev_mode,
         hotfix_digests=hotfix.allowed,
+        history=history,
         rendered=render.refs,
     )
     # O PR urgente de hotfix troca a aprovação de produção (PRD001) pela de hotfix (HOT006).
@@ -135,7 +152,12 @@ def _approval_findings(
         []
         if is_hermes_hotfix(pr)
         else production_findings(
-            prs, config, facts.pr_number, changed, dev_mode, render.environments
+            prs,
+            config,
+            facts.pr_number,
+            changed,
+            dev_mode,
+            ProductionChange(render.environments, eyes),
         )
     )
     rollback = is_proven_rollback(args, facts)

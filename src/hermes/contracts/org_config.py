@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import ConfigDict, Field
 
 from hermes.contracts.common import Approver, EngineRef, RepoSlug, Slug, StrictModel
+from hermes.domain.four_eyes import EyesMode
 from hermes.domain.levels import GateMode, SecurityLevel
 from hermes.domain.notifications import NoticeEvent, NoticePrefs
 
@@ -80,6 +81,16 @@ class Governance(StrictModel):
             "Aceita o PAT (HERMES_PAT) quando não há token de App (ADR 0027). false: o engine só "
             "usa token de instalação de App. Só a org decide. Só adicione o campo depois que "
             "todos os repos usarem um engine que o conheça."
+        ),
+    )
+    quatro_olhos: EyesMode = Field(
+        default=EyesMode.ESTRITO,
+        description=(
+            "Quem aprova produção, aceite e hotfix (ADR 0030). estrito: não conta quem pediu, "
+            "quem empurrou commit no PR nem quem escreveu o código entregue; cruzado: quem "
+            "escreveu conta se cada commit tiver a aprovação de outra pessoa; sem_autoria: "
+            "escrever o código não impede; desligado: só o autor do PR não conta. Só adicione "
+            "depois que todos os repos usarem um engine que conheça o campo."
         ),
     )
     linhas_de_manutencao: bool = Field(

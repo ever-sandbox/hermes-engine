@@ -1,7 +1,8 @@
 """PR de produção a partir da candidata aceita (ADR 0012).
 
 Leva só digests de candidatas aceitas. Se substitui um PR de produção ainda aberto, leva também os
-targets dele, pela candidata aceita de cada um (ADR 0028).
+targets dele, pela candidata aceita de cada um (ADR 0028). Target cuja versão já foi liberada em
+outro commit ganha um aviso no PR (REL003): ele vai para produção sem tag nem Release.
 """
 
 from collections.abc import Mapping, Sequence
@@ -26,6 +27,7 @@ from hermes.services.candidate import ReleaseContext
 from hermes.services.open_prs import open_family
 from hermes.services.overlays import HermesPr, digests_in, origins_in, overlay_files
 from hermes.services.pr_texts import candidate_rows, left_out_rows, production_body
+from hermes.services.release import taken_notice
 from hermes.services.replacing import Plan, Replacement, open_replacing
 
 __all__ = ["promote_candidate"]
@@ -73,7 +75,8 @@ def promote_candidate(
         if not changes:
             why = f"candidata {number}: nada a levar para {target.name}"
             return Plan(None, left_out=left, why_not=why)
-        pr = _production_pr(ctx, tree, target, sha, (own, {t: chosen[t] for t in changes}, left))
+        content = (own, {t: chosen[t] for t in changes}, left)
+        pr = _production_pr(ctx, tree, target, sha, content)
         return Plan(pr, frozenset(changes), left)
 
     ask = Replacement(
@@ -173,19 +176,20 @@ def _production_pr(
     number, accepted = own.acceptance.number, own.acceptance.accepted_by
     changes = {t: a.candidate.digests[t] for t, a in chosen.items()}
     origins: dict[str, Origin] = {}
-    for target_id, item in chosen.items():
+    taken: list[str] = []
+    for target_id, item in sorted(chosen.items()):
         one = {target_id: changes[target_id]}
         found = origins_in(tree, item.candidate.source, one)
         origins |= {t: replace(o, candidate=item.acceptance.number) for t, o in found.items()}
+        taken += map(taken_notice, ctx.taken(tree, item.candidate.source, one))
     rows = [
         r for a in _unique(chosen) for r in candidate_rows(a.candidate) if chosen.get(r.target) is a
     ]
     files = overlay_files(tree, target.name, changes, origins)
     for item in _unique(chosen):
         files[acceptance_path(item.acceptance.number)] = dump_yaml(item.acceptance.to_doc())
-    body = production_body(
-        ctx.brand, number, target, accepted, own.acceptance.pr, [*rows, *left_out_rows(left_out)]
-    )
+    rows += left_out_rows(left_out)
+    body = production_body(ctx.brand, target, own.acceptance, rows, taken)
     return HermesPr(
         branch=promotion_branch(target.name, sha),
         from_sha=ctx.from_sha,

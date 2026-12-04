@@ -18,6 +18,7 @@ from typing import Any
 
 from hermes.adapters.git import GitRepo
 from hermes.adapters.github_prs import PullRequests
+from hermes.adapters.github_releases import Releases
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import parse_contract
 from hermes.contracts.repo_config import HermesRepoConfig
@@ -33,6 +34,7 @@ from hermes.services.overlays import digests_in
 from hermes.services.planning import PlanPolicy, make_plan
 from hermes.services.promote import PromoteHooks, PromoteInput, env_specs, promote
 from hermes.services.quarantine import load_quarantine
+from hermes.services.release import TagLookup, tag_lookup
 from hermes.services.rollback import RollbackRequest, open_rollback
 from hermes.services.smoke import SmokeResult
 from tests.integration.test_cli import commit, git, write
@@ -56,10 +58,13 @@ def digest_of(content: str) -> str:
 
 
 class Hub(FakeHub):
-    """FakeHub com revisões e o PR de cada commit."""
+    """FakeHub com revisões, o PR de cada commit e as tags de versão (``tags``)."""
 
     def get(self, path: str) -> Any:
         route = path.split("?", 1)[0].removeprefix(f"/repos/{REPO}")
+        if route.startswith("/git/ref/tags/"):
+            sha = self.__dict__.get("tags", {}).get(route.removeprefix("/git/ref/tags/"))
+            return {"object": {"sha": sha}} if sha else None
         if route.endswith("/reviews"):
             if int(route.split("/")[2]) in self.unapproved:
                 return []
@@ -90,6 +95,11 @@ class World:
     @property
     def tip(self) -> str:
         return git(self.root, "rev-parse", "HEAD")
+
+    @property
+    def tags(self) -> TagLookup:
+        """Tags de versão pela API (``hub.tags``), como na entrega real."""
+        return tag_lookup(Releases(self.hub, REPO))
 
     @property
     def config(self) -> HermesRepoConfig:
@@ -159,6 +169,7 @@ class World:
             self.repo.subject(sha),
             state=state,
             quarantine=load_quarantine(self.repo, state.tip),
+            tags=self.tags,
         )
 
     def hooks(self, tip: str) -> PromoteHooks:
@@ -196,6 +207,7 @@ class World:
             targets=targets,
             state=state,
             quarantine=load_quarantine(self.repo, self.tip),
+            tags=self.tags,
         )
         return promote_on_demand(prs, state.tree, self.config, ctx, env)
 

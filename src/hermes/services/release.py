@@ -5,29 +5,44 @@ tag Git ``<alvo>/vX.Y.Z`` no commit do build, ``vX.Y.Z`` na imagem (mesmo digest
 GitHub Release com as notas (o CHANGELOG do alvo). Tag já existente em outro commit pula o
 alvo sem gravar nada, com um aviso explicando como gerar uma versão nova. Falhas viram
 linhas nas ações do relatório; produção já está no ar.
+
+O mesmo conflito é antecipado na candidata e no PR de produção (``taken_versions``, REL003):
+quem aceita e quem aprova fica sabendo antes do merge.
 """
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from hermes.adapters.git import GitRepo
+from hermes.adapters.github import GitHubError
 from hermes.adapters.github_releases import Releases
 from hermes.adapters.worktree import FileTree
 from hermes.adapters.yaml_loader import load_yaml
 from hermes.domain.hotfix import HotfixRecord, record_path
 from hermes.domain.maintenance import latest_in_series, parse_line, parse_version
-from hermes.domain.release import Candidate, candidate_path
+from hermes.domain.release import NEW_VERSION_HINT, Candidate, candidate_path, version_taken
 from hermes.domain.targets import Target, discover_targets
 from hermes.domain.versioning import latest_stable, release_notes, release_tag, tag_prefix
 from hermes.services.overlays import origins_in
 from hermes.services.release_tags import ImageTag
 from hermes.services.versioning import target_paths
 
-__all__ = ["ReleaseItem", "hotfix_release_items", "publish_release", "release_items"]
+__all__ = [
+    "ReleaseItem",
+    "TagLookup",
+    "hotfix_release_items",
+    "publish_release",
+    "release_items",
+    "tag_lookup",
+    "taken_notice",
+    "taken_versions",
+]
 
 Tagger = Callable[[Sequence[ImageTag]], list[str]]
 Announce = Callable[[Sequence[tuple[str, str, str]]], None]
 """Recebe (target, nome, URL) de cada Release criado: o aviso ``release`` (ADR 0024)."""
+TagLookup = Callable[[str], str | None]
+"""Tag Git -> commit para onde ela aponta (``None`` = não existe ou não deu para ler)."""
 
 
 @dataclass(frozen=True)
@@ -90,6 +105,36 @@ def _items(
     return items, notes
 
 
+def tag_lookup(releases: Releases) -> TagLookup:
+    """Commit de cada tag pela API. Falha na leitura não impede a entrega: só não avisa."""
+
+    def find(tag: str) -> str | None:
+        try:
+            return releases.tagged(tag)
+        except GitHubError:
+            return None
+
+    return find
+
+
+def taken_versions(
+    lookup: TagLookup, tree: FileTree, env: str, digests: Mapping[str, tuple[str, str]]
+) -> list[ReleaseItem]:
+    """Alvos cuja versão já foi liberada em outro commit (REL003): a liberação depois de
+    produção não vai gravar tag nem Release para eles (a mesma regra de ``publish_release``)."""
+    items, _ = _items(tree, env, digests, 0, "")
+    return [i for i in items if version_taken(lookup(i.tag), i.commit)]
+
+
+def taken_notice(item: ReleaseItem) -> str:
+    """Aviso antes do merge: a entrega vai para produção sem tag nem Release."""
+    return (
+        f"{item.target.id} vai para produção sem tag nem Release: a versão {item.version} já "
+        f"foi liberada com outro conteúdo (tag {item.tag} em outro commit; esta imagem é do "
+        f"commit {item.commit[:7]}). Para gerar versão nova, {NEW_VERSION_HINT}."
+    )
+
+
 def _notes(repo: GitRepo, item: ReleaseItem, units: Sequence[str]) -> str:
     prefix = tag_prefix(item.target.id, not item.target.path)
     others = [t for t in repo.tags() if t != item.tag]
@@ -113,8 +158,7 @@ def _version_taken(item: ReleaseItem) -> str:
         f"⚠ {item.target.id}: a versão {item.version} já existe (tag {item.tag} em outro "
         f"commit, com outro digest). Esta entrega ({item.digest[:19]}…, commit "
         f"{item.commit[:7]}) está em produção, mas sem tag nem release. Para gerar uma versão "
-        "nova, use no próximo PR um título fix: (patch) ou feat: (minor); chore:, docs: e "
-        "ci: não sobem a versão."
+        f"nova, {NEW_VERSION_HINT}."
     )
 
 

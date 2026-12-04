@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from hermes.domain.branding import Alert, Brand, alert, cell, details, document, table
 from hermes.domain.promotion import EnvSpec
-from hermes.domain.release import Candidate
+from hermes.domain.release import Acceptance, Candidate
 from hermes.domain.reviewers import mentions
 
 __all__ = [
@@ -104,6 +104,14 @@ def _left_out(left_out: Mapping[str, str]) -> str:
     return f"{intro}\n\n{table(['Target', 'Motivo'], rows)}"
 
 
+def _taken(notices: Sequence[str]) -> str:
+    """Alerta das versões já liberadas com outro conteúdo (REL003; vazio = nenhuma)."""
+    if not notices:
+        return ""
+    lines = "\n".join(f"- {cell(n)}" for n in notices)
+    return alert(Alert.WARNING, f"**Versão já liberada (REL003).**\n\n{lines}")
+
+
 def promotion_body(
     brand: Brand,
     env: EnvSpec,
@@ -157,8 +165,9 @@ def candidate_body(
     acceptance: str,
     requested: ManualRequest | None = None,
     left_out: Mapping[str, str] = _NOTHING,
+    taken: Sequence[str] = (),
 ) -> str:
-    """PR da candidata: o aceite (UAT) é a aprovação deste PR."""
+    """PR da candidata: o aceite (UAT) é a aprovação deste PR (``taken``: avisos REL003)."""
     number, sha = candidate.number, candidate.commit
     source, target = candidate.source, candidate.target
     steps = (
@@ -183,6 +192,7 @@ def candidate_body(
         f"Candidata {number} para {target}",
         [
             intro,
+            _taken(taken),
             _requested(requested),
             facts,
             "#### Como dar o aceite",
@@ -197,13 +207,13 @@ def candidate_body(
 
 def production_body(
     brand: Brand,
-    number: int,
     target: EnvSpec,
-    accepted: Sequence[str],
-    acceptance_pr: int,
+    acceptance: Acceptance,
     rows: Sequence[ImageRow],
+    taken: Sequence[str] = (),
 ) -> str:
-    """PR de produção a partir da candidata aceita."""
+    """PR de produção a partir da candidata aceita (``taken``: avisos REL003)."""
+    number, accepted, acceptance_pr = acceptance.number, acceptance.accepted_by, acceptance.pr
     gate = alert(
         Alert.IMPORTANT,
         "**Produção.** O `Hermes CI` só passa com a aprovação de um aprovador permitido "
@@ -220,7 +230,7 @@ def production_body(
     return document(
         brand,
         f"Promoção para {target.name} com a candidata {number}",
-        [gate, facts, "#### Imagens", image_section(rows)],
+        [gate, _taken(taken), facts, "#### Imagens", image_section(rows)],
         kicker="liberação para produção",
         note=_DO_NOT_EDIT,
     )

@@ -135,7 +135,8 @@ o trazem de volta. Depois do merge do rollback, o smoke roda nos targets que vol
    ```
 
 3. Um aprovador de produção que não seja o autor aprova (QUA003).
-4. Depois do merge, o próprio push retoma o target. Uma nova rejeição pede outra liberação.
+4. Depois do merge, o próprio push retoma o target no ambiente liberado: pelo build no primeiro
+   ambiente; nos demais, pela promoção (ou candidata) do digest que está no ambiente anterior. Uma nova rejeição pede outra liberação.
 
 Callers antigos do `hermes-rollback` continuam funcionando, sem os inputs novos. Para tê-los, copie o
 caller do `hermes init` (`target` e `digest`).

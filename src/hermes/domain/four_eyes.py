@@ -51,16 +51,18 @@ def _fold(logins: Iterable[str]) -> frozenset[str]:
 
 @dataclass(frozen=True)
 class PrPeople:
-    """Quem participou de um PR: pushes, autores dos commits e quem pediu a promoção."""
+    """Quem participou de um PR: pushes, autores dos commits e quem pediu."""
 
     pushers: frozenset[str] = frozenset()
     committers: frozenset[str] = frozenset()
     requesters: frozenset[str] = frozenset()
+    asked: str = "a promoção"
+    """O que ``requesters`` pediram."""
 
     def reason(self, login: str) -> str | None:
         """Por que a pessoa não conta neste PR, ou ``None``."""
         if login.casefold() in _fold(self.requesters):
-            return "pediu a promoção"
+            return f"pediu {self.asked}"
         if login.casefold() in _fold(self.pushers | self.committers):
             return "tem commit neste PR"
         return None

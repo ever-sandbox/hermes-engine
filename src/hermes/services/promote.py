@@ -48,6 +48,7 @@ from hermes.services.overlays import digests_in, origins_in
 from hermes.services.production import promote_candidate
 from hermes.services.promotion_pr import Move, open_promotion, report_origins
 from hermes.services.refresh import PromotionCheck, refresh_promotions, trim_rollbacks
+from hermes.services.released import resume_released
 from hermes.services.smoke import SmokeResult
 from hermes.services.smoke_scope import held_targets, smoke_scope
 
@@ -260,14 +261,17 @@ def _delivers_hotfix(data: PromoteInput) -> bool:
 def delivery_step(
     prs: PullRequests, tree: FileTree, data: PromoteInput, hooks: PromoteHooks | None
 ) -> list[str]:
-    """Etapa que o commit pede (merge de promoção, candidata ou rollback); vazia se for código."""
+    """Etapa que o commit pede (merge de promoção, candidata, rollback ou liberação); vazia se for
+    código."""
     envs = env_specs(data.config)
     if is_rollback_commit(data.head_subject):
         return _after_rollback(prs, tree, data, hooks, envs)
     candidate = merged_candidate(data.changed)
     if candidate is not None:
         return promote_candidate(prs, tree, data.release, envs, candidate)
-    return _from_overlays(prs, tree, data, hooks, envs)
+    tagger = hooks.tag_candidate if hooks is not None else None
+    resumed = resume_released(prs, tree, data.release, envs, data.changed, tagger)
+    return resumed + _from_overlays(prs, tree, data, hooks, envs)
 
 
 def _after_rollback(

@@ -4,6 +4,7 @@ import re
 from collections.abc import Collection, Iterable
 
 __all__ = [
+    "ROLLBACK_BRANCHES",
     "ROLLBACK_PREFIX",
     "is_promotion_commit",
     "is_rollback_commit",
@@ -13,11 +14,13 @@ __all__ = [
 ]
 
 ROLLBACK_PREFIX = "hermes: rollback"
+ROLLBACK_BRANCHES = "hermes/rollback-"
+"""Prefixo das branches de PR de rollback."""
 
 
 def rollback_branch(env: str, sha: str) -> str:
     """Branch do PR de rollback (o prefixo identifica rollbacks abertos do ambiente)."""
-    return f"hermes/rollback-{env}-{sha[:7]}"
+    return f"{ROLLBACK_BRANCHES}{env}-{sha[:7]}"
 
 
 def previous_digest(

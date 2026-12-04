@@ -93,6 +93,7 @@ class ExecOptions:
             CosignAccess(auth),
             enforcement,
             verify=self.verify,
+            registry=self.registry,
             lines=self.line_digests,
         )
 

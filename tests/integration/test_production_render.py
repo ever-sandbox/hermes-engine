@@ -136,7 +136,7 @@ def test_patch_and_new_name_are_seen_as_they_run(repo: Path) -> None:
     renamed = KUSTOM.format(name=IMAGE, digest=D2) + "  newName: ghcr.io/evil/x\n"
     outcome, _ = _render(repo, _file(OVERLAYS["prod"], renamed))
     assert _rules(outcome) == ["CFG011"]
-    assert outcome.verify == (("api", f"ghcr.io/evil/x@{D2}"),)
+    assert outcome.verify == ()  # recusada: nada é consultado no registry que o PR escolheu
 
 
 @pytest.mark.parametrize(

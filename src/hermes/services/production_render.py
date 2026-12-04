@@ -174,11 +174,13 @@ def _judge(
         old = set(_images(before.report, where)) if before is not None and before.ok else set()
     except ContractError:
         old = set()
-    findings = [f for i in now if (f := image_finding(where, i, request.registry)) is not None]
+    problems = {i: image_finding(where, i, request.registry) for i in now}
+    findings = [f for f in problems.values() if f is not None]
+    # Imagem já recusada não segue: nada é consultado num registry que o PR escolheu.
     refs = [
         RenderedRef(overlay.target, overlay.env, *found)
         for i in now
-        if i not in old and (found := pinned(i)) is not None
+        if i not in old and problems[i] is None and (found := pinned(i)) is not None
     ]
     return RenderOutcome(refs=tuple(refs), findings=tuple(findings))
 

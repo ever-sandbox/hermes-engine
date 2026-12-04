@@ -144,3 +144,24 @@ def test_promotion_with_unsigned_digest_is_blocked() -> None:
 
 def test_fake_runner_matches_adapter_signature() -> None:
     assert hasattr(ContainerRunner, "cosign")
+
+
+def test_credential_only_goes_to_the_org_registry() -> None:
+    seen: list[CosignAccess] = []
+
+    class Runner(FakeRunner):
+        async def cosign(self, args: Sequence[str], ref: str, access: CosignAccess) -> RunResult:
+            seen.append(access)
+            return RunResult(True, 0, "", 0)
+
+    access = CosignAccess(auth=("x", "segredo"))
+    for image in ("ghcr.io/acme/api", "ghcr.io/acme-evil/api", "evil.example/api"):
+        job = SignatureJob(
+            IDENTITY,
+            access,
+            Enforcement.BLOCK,
+            verify=(("api", f"{image}@{DIGEST}"),),
+            registry="ghcr.io/acme",
+        )
+        _run(Runner(), job)
+    assert seen == [access, CosignAccess(), CosignAccess()]

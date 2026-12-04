@@ -58,6 +58,8 @@ class SignatureJob:
     verify: tuple[tuple[str, str], ...] = ()  # (alvo, imagem@digest)
     lines: Mapping[str, str] = field(default_factory=dict)
     """Digest -> linha de manutenção que o registro de hotfix diz que o construiu (ADR 0026)."""
+    registry: str | None = None
+    """Registry da org: a credencial só vai para ele (a imagem de um PR pode ser de qualquer um)."""
     reused: frozenset[str] = frozenset()
     """Alvos que vieram do cache: a assinatura da main é conferida, nunca refeita."""
 
@@ -139,11 +141,13 @@ async def _verify(
 ) -> list[Judged]:
 
     async def check(ref: str) -> RunResult:
-        found = await runner.cosign(verify_args(ref, identity), ref, job.access)
+        ours = job.registry is None or ref.startswith(job.registry.rstrip("/") + "/")
+        access = job.access if ours else CosignAccess()
+        found = await runner.cosign(verify_args(ref, identity), ref, access)
         line = job.lines.get(ref.partition("@")[2])
         if found.ok or line is None:
             return found
-        return await runner.cosign(verify_args(ref, identity, line), ref, job.access)
+        return await runner.cosign(verify_args(ref, identity, line), ref, access)
 
     results = await asyncio.gather(*(check(ref) for _, ref in job.verify))
     return [

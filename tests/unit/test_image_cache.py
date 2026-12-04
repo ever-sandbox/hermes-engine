@@ -4,6 +4,8 @@ import asyncio
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -18,6 +20,7 @@ from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Stack, Target
 from hermes.services.execute import ExecOptions, _images
 from hermes.services.image_cache import recorded_digests
+from hermes.services.promotion_pr import report_origins
 from hermes.services.signature import SignatureJob, run_signature
 from hermes.services.signing import sign_report
 
@@ -95,6 +98,7 @@ def test_image_signed_by_main_for_the_same_target_and_hash_is_reused(root: Path)
     runner = Registry(tags={TAG: GOOD}, signed={(f"{IMAGE}@{GOOD}", "api", HASH)})
     (artifact,), reused, _ = _go(runner, root, _opts(Enforcement.BLOCK))
     assert (artifact.digest, reused, runner.built) == (GOOD, frozenset({"api"}), [])
+    assert artifact.content_hash == HASH
     (args,) = runner.cosigned
     assert args == verify_args(f"{IMAGE}@{GOOD}", IDENTITY, binding=ImageBinding("api", HASH))
     assert "refs/heads/main" in args
@@ -231,6 +235,22 @@ def test_reused_image_is_never_signed_again(enforcement: Enforcement) -> None:
     assert finding is not None
     assert (finding.rule_id, "nunca é assinada de novo" in finding.fix) == ("SIG001", True)
     assert [a.signed for a in kept] == ([] if enforcement is Enforcement.BLOCK else [False])
+
+
+def test_reused_image_without_content_hash_is_refused() -> None:
+    runner = Registry(signed={(f"{IMAGE}@{GOOD}", "", "")})
+    reused = frozenset({"api"})
+    job = SignatureJob(
+        IDENTITY, CosignAccess(), Enforcement.BLOCK, (_artifact(None),), reused=reused
+    )
+    kept, ((gate, _),) = _sign(runner, job)
+    assert (kept, gate.status, runner.cosigned) == ([], CheckStatus.FAILED, [])
+
+
+def test_origin_of_the_promotion_records_the_content_hash() -> None:
+    run = SimpleNamespace(sha="a" * 40, url=None)
+    report: Any = SimpleNamespace(artifacts=(_artifact(),), run=run)
+    assert report_origins(report, {"api": 1})["api"].content_hash == HASH
 
 
 def test_reused_image_with_proof_stays_signed() -> None:

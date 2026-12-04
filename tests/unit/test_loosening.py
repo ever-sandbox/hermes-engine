@@ -174,6 +174,12 @@ def test_org_defaults_are_the_effective_list() -> None:
     assert _found(_check(on, lines=True)) == []
 
 
+def test_empty_list_without_an_org_is_anyone() -> None:
+    anyone = _edited(lambda d: _env(d, "prod").update(aprovadores=[], aceite=["bia"]))
+    assert "amplia os aprovadores" in _found(_check(anyone, approvers=()))[0]
+    assert _found(_check(BASE, anyone, approvers=())) == []
+
+
 def test_adoption_and_unreadable_files_are_for_other_rules() -> None:
     assert _found(_check(BASE, None)) == []
     assert _found(_check("a: [")) == []

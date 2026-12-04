@@ -2,6 +2,8 @@
 
 import json
 from collections.abc import Callable, Iterator
+from dataclasses import replace
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -9,12 +11,17 @@ import pytest
 
 from hermes.adapters.containers import RunResult
 from hermes.adapters.git import GitRepo
+from hermes.adapters.worktree import Worktree
+from hermes.contracts.org_config import SecurityFloor
 from hermes.contracts.report import HermesReport
 from hermes.domain.ci_event import EventFacts
+from hermes.domain.levels import Enforcement, GateMode, SecurityLevel
 from hermes.domain.promotion import overlay_path
 from hermes.entrypoints import platform_commands, production_context
 from hermes.entrypoints.cli import main
 from hermes.entrypoints.production_context import compared_revisions
+from hermes.services import ci_run
+from hermes.services.execute import ExecOptions, ExecOutcome
 from hermes.services.production_render import RenderOutcome, RenderRequest, production_render
 from tests.integration.kustomize_fake import FakeKustomize
 from tests.integration.test_cli import commit, git, write
@@ -261,6 +268,9 @@ class Hub(FakeHub):
         if path.endswith("/pulls/5"):
             head = {"sha": "x", "ref": "pr", "repo": {"full_name": "acme/loja"}}
             return {"user": {"login": "ana"}, "head": head}
+        if "/issues/5/events" in path:
+            label = {"name": "hermes:aprovado"}
+            return [{"event": "labeled", "label": label, "actor": {"login": "ana"}}]
         if "/activity" in path:
             return [{"actor": {"login": u}, "after": "x"} for u in self.__dict__["pushers"]]
         if "/pulls/5/reviews" in path:
@@ -274,7 +284,7 @@ class Hub(FakeHub):
         return {"data": {"repository": {"pullRequest": {"commits": commits}}}}
 
     def read_file(self, repo: str, path: str) -> tuple[str, str] | None:
-        return (ORG_YML, "s") if path == "hermes-org.yml" else None
+        return (self.__dict__.get("org", ORG_YML), "s") if path == "hermes-org.yml" else None
 
 
 @pytest.fixture
@@ -286,8 +296,7 @@ def hub(monkeypatch: pytest.MonkeyPatch) -> Iterator[Hub]:
     plan = platform_commands.run_ci
 
     def without_containers(repo: Any, tree: Any, ctx: Any, today: Any) -> Any:
-        from dataclasses import replace  # noqa: PLC0415
-
+        found.__dict__["ctx"] = ctx
         return plan(repo, tree, replace(ctx, exec_options=None), today)
 
     monkeypatch.setattr(platform_commands, "run_ci", without_containers)
@@ -388,3 +397,42 @@ def test_ci_only_counts_an_approver_who_did_not_push(
     assert _ci(repo, monkeypatch, replicas) == ["PRD001"]
     hub.__dict__.update(reviews=[{**review, "commit_id": "velho"}], pushers=["ana"])
     assert _ci(repo, monkeypatch, replicas) == ["PRD001"]
+
+
+def test_only_the_org_dev_mode_approves_a_looser_cycle(
+    repo: Path, hub: Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    looser = _file("hermes.yml", HERMES_YML.replace("      producao: true\n", ""))
+    until = date.today() + timedelta(days=5)
+    dev = f"modo_dev: {{expira: {until}, motivo: projeto novo em adoção}}"
+    hub.__dict__["org"] = ORG_YML + f"governanca:\n  {dev}\n"
+    assert _ci(repo, monkeypatch, looser) == []
+    hub.__dict__["org"] = ORG_YML + "governanca: {modo_dev_no_repo: true}\n"
+    write(repo, "hermes.yml", HERMES_YML + dev + "\n")
+    commit(repo, "chore: modo dev do repo")
+    again = _file("hermes.yml", HERMES_YML.replace("      producao: true\n", "") + dev + "\n")
+    assert _ci(repo, monkeypatch, again) == ["GOV010"]
+
+
+def test_findings_and_images_of_the_render_reach_the_report_and_the_signature(
+    repo: Path, hub: Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sidecar = f"kind: X\nimage: ghcr.io/acme/y@{D3}\noutro: {{image: 'docker.io/x:1'}}\n"
+    found = _ci(repo, monkeypatch, _file(f"{ROOT}/base/deployment.yaml", sidecar))
+    assert found == ["CFG011", "PRD001", "REL002"]
+    ctx = hub.__dict__["ctx"]
+    assert ctx.rendered_refs == (("api", f"ghcr.io/acme/y@{D3}"),)
+    seen: list[ExecOptions] = []
+
+    def execute(_root: Any, _waves: Any, _enforcement: Any, opts: ExecOptions) -> ExecOutcome:
+        seen.append(opts)
+        return ExecOutcome((), (), ())
+
+    monkeypatch.setattr(ci_run, "execute_plan", execute)
+    recorded = {"api": (D1,)}
+    monkeypatch.setattr(ci_run, "recorded_digests", lambda *_: recorded)
+    silver = SecurityFloor(nivel_minimo=SecurityLevel.SILVER, modo_minimo=GateMode.WARN)
+    ci_run.run_ci(GitRepo(repo), Worktree(repo), replace(ctx, floor=silver), date.today())
+    (opts,) = seen
+    assert ("api", f"ghcr.io/acme/y@{D3}") in opts.verify
+    assert (opts.signature, opts.recorded) == (Enforcement.BLOCK, recorded)

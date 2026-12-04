@@ -46,7 +46,9 @@ class Hub:
     folder: Path
     state: Json = field(default_factory=_empty)
     org_readable: bool = True
-    """O repositório da org pode ser lido?"""
+    """O repositório da org existe e pode ser lido?"""
+    org_private: bool = False
+    """O ``.github`` é privado: só o token da App Hermes Leitura o lê."""
     teams: dict[str, list[str]] = field(default_factory=dict)
     rules: dict[str, list[Json]] = field(default_factory=dict)
     """Prefixo de branch -> regras ativas."""
@@ -69,7 +71,7 @@ class Hub:
         """Outro mundo, igual a este."""
         shutil.copytree(self.folder, folder)
         state = json.loads(json.dumps(self.state))
-        return Hub(folder, state, True, dict(self.teams), dict(self.rules))
+        return Hub(folder, state, True, False, dict(self.teams), dict(self.rules))
 
     def next_id(self) -> int:
         self.state["ids"] += 1

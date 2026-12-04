@@ -105,6 +105,8 @@ class Platform:
     app_token: Callable[[Mapping[str, str]], str | None]
     signing_token: Callable[[Run, str], str]
     """(execução, ref do workflow) -> token OIDC do job com ``id-token: write``."""
+    revoke: Callable[[str], None]
+    """Fim do job: a action revoga o token de App que emitiu (sem ``skip-token-revoke``)."""
 
 
 @dataclass
@@ -115,6 +117,7 @@ class Runner:
     run: Run
     kill: Kill | None = None
     _killed: bool = False
+    _issued: list[str] = field(default_factory=list)
 
     def execute(self, only: set[str] | None = None) -> Run:
         """Roda os jobs; com ``only``, os demais ficam como estavam."""
@@ -190,6 +193,9 @@ class Runner:
             self._steps(job, scope, folder, permissions, log)
         except JobDiedError:
             return Job("failure", {}, "\n".join(log) + "\n[job morto]")
+        finally:
+            while self._issued:
+                self.platform.revoke(self._issued.pop())
         outputs = {k: scope.fill(v) for k, v in job.get("outputs", {}).items()}
         return Job("failure" if scope.failed else "success", outputs, "\n".join(log))
 
@@ -197,6 +203,7 @@ class Runner:
         self, job: Json, scope: Scope, folder: Path, permissions: dict[str, str], log: list[str]
     ) -> None:
         work = folder / "work"
+        work.mkdir()  # o passo antes do checkout roda na pasta vazia
         for step in job["steps"]:
             found = {"outcome": "skipped", "conclusion": "skipped", "outputs": {}}
             if "id" in step:
@@ -226,6 +233,8 @@ class Runner:
             return self._download(given, work), {}
         if name == "actions/create-github-app-token":
             token = self.platform.app_token(given)
+            if token and given.get("skip-token-revoke") != "true":
+                self._issued.append(token)
             return token is not None, {"token": token or ""}
         if name == "astral-sh/setup-uv":
             return True, {}

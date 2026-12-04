@@ -39,6 +39,8 @@ class Token:
     permissions: dict[str, str]
     actions: bool = False
     """``GITHUB_TOKEN``: o que ele cria não dispara workflows."""
+    repos: frozenset[str] = frozenset({"loja"})
+    """Repositórios que o token alcança (o da App Hermes Leitura: só o ``.github``)."""
 
     def has(self, name: str, level: str) -> bool:
         if name == "metadata":

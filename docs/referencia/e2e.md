@@ -69,6 +69,7 @@ do engine do Dagger do laboratório. Nenhuma variável, opção ou URL alternati
 | `test_people.py` | Quatro olhos com três pessoas e afrouxamento do ciclo (GOV010). |
 | `test_hotfix.py` | Hotfix com pós-mortem e linha de manutenção de ponta a ponta. |
 | `test_trust.py` | PAT proibido, org ilegível, relatório adulterado, `engine-ref` divergente. |
+| `test_private_org.py` | `.github` privado lido pela App Hermes Leitura antes do código do PR, token revogado, aprovador por time. |
 
 ## Escrever um cenário
 

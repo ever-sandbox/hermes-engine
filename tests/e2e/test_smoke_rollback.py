@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from tests.e2e.lab.example import API, code
+from tests.e2e.lab.example import API, WEB, code
 from tests.e2e.lab.workflow import Run
 from tests.e2e.lab.world import World
 
@@ -92,3 +92,36 @@ def test_manual_rollback_of_production_waits_for_approval(world: World) -> None:
     assert run.ok, run.log("plan")
     assert world.push(world.skip_queue(number)).ok
     assert world.deployed("prod")[API] == before
+
+
+def test_smoke_checks_only_what_the_promotion_changed(world: World) -> None:
+    """A promoção só do API não testa o WEB; o status do merge é a prova do smoke."""
+    world.commit("feat(loja-api): v2", code(API, "v2"))
+    run = world.deliver(world.number("hermes/promover-dev-"))
+    assert run.ok, run.log()
+    smoke = world.report(run)["smoke"]
+    assert {(s["target"], s["environment"]) for s in smoke} == {(API, "dev")}
+    assert world.hub.state["statuses"][run.sha][-1]["description"] == "entrega concluída"
+
+
+@pytest.mark.parametrize(
+    ("asked", "back"), [("", {API}), ("*", {API, WEB})], ids=["ultima-promocao", "todos"]
+)
+def test_manual_rollback_without_target_is_the_last_promotion(
+    world: World, asked: str, back: set[str]
+) -> None:
+    before = world.deployed("dev")
+    world.commit("feat: v2", {**code(API, "v2"), **code(WEB, "v2")})
+    assert world.deliver(world.number("hermes/promover-dev-")).ok
+    middle = world.deployed("dev")
+    world.commit("feat(loja-api): v3", code(API, "v3"))
+    assert world.deliver(world.number("hermes/promover-dev-")).ok
+    run = world.dispatch(
+        "hermes-rollback", "ana", ambiente="dev", motivo="voltar", target=asked, digest=""
+    )
+    assert run.ok, run.log()
+    found = world.in_pr(world.number("hermes/rollback-dev-"), "dev")
+    assert set(found) == back
+    assert found[API] == middle[API]
+    if WEB in back:
+        assert found[WEB] == before[WEB]

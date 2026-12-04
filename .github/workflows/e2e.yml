@@ -46,7 +46,7 @@ jobs:
           - parte: mortos-etapas
             filtro: test_dead_jobs and not test_build_push
           - parte: pessoas
-            filtro: test_cycle or test_people or test_production or test_trust
+            filtro: test_cycle or test_people or test_production or test_trust or test_private_org
           - parte: entrega
             filtro: test_smoke_rollback or test_order or test_hotfix or test_cache
     steps:

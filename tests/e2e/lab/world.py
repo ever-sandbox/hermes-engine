@@ -27,6 +27,8 @@ from tests.e2e.lab.server import Gateway
 from tests.e2e.lab.workflow import Kill, Platform, Run, Runner, load
 
 APP = "hermes-entrega[bot]"
+READER = "hermes-leitura[bot]"
+_READER_ID = "Iv1.leitura"
 CALLER = ".github/workflows/hermes.yml"
 ENVS = ("dev", "homolog", "prod")
 _PASS = ("PATH", "HOME", "XDG_RUNTIME_DIR", "DOCKER_HOST", "DBUS_SESSION_BUS_ADDRESS", "LANG")
@@ -44,6 +46,8 @@ class World:
     runs: Path
     app: bool = True
     """A App Hermes Entrega está configurada? (senão, o PAT de reserva)"""
+    reader: bool = False
+    """A App Hermes Leitura está configurada?"""
     history: list[Run] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -88,7 +92,13 @@ class World:
     def _app_token(self, given: Mapping[str, str]) -> str | None:
         names = {k.removeprefix("permission-"): v for k, v in given.items()}
         granted = {k: v for k, v in names.items() if k in ("contents", "pull-requests", "members")}
-        return self._token(APP, granted, "ghs_", False)
+        if given.get("client-id") != _READER_ID:
+            return self._token(APP, granted, "ghs_", False)
+        value = self._token(READER, granted, "ghs_", False)
+        repos = frozenset(given.get("repositories", "loja").split(","))
+        token = self.api.tokens[value]
+        self.api.tokens[value] = Token(value, token.login, token.permissions, False, repos)
+        return value
 
     def _signing_token(self, run: Run, workflow: str) -> str:
         claims = Claims(workflow, REPO, run.ref, run.event)
@@ -97,6 +107,9 @@ class World:
     def platform(self) -> Platform:
         variables = {"HERMES_REGISTRY": self.registry}
         secrets = {"HERMES_TEAMS_WEBHOOK": "https://teams.acme.example/hook"}
+        if self.reader:
+            variables["HERMES_LEITURA_CLIENT_ID"] = _READER_ID
+            secrets["HERMES_LEITURA_CHAVE"] = "chave de leitura"
         if self.app:
             variables["HERMES_ENTREGA_CLIENT_ID"] = "Iv1.e2e"
             secrets["HERMES_ENTREGA_CHAVE"] = "chave"
@@ -114,6 +127,7 @@ class World:
             self._job_token,
             self._app_token,
             self._signing_token,
+            lambda token: self.api.tokens.pop(token, None),
         )
 
     def _checkout(self, work: Path, run: Run, full: bool) -> None:
@@ -125,7 +139,6 @@ class World:
                 ["git", "-C", str(work), *args], check=True, capture_output=True, env=env
             )
 
-        work.mkdir()
         git("init", "-q")
         git("remote", "add", "origin", f"file://{self.hub.repo.path}")
         depth = [] if full else ["--depth", "1"]
@@ -319,6 +332,10 @@ class World:
         changed = {p for _, p in self.hub.files(pr)}
         every = self.deployed(env, rev)
         return {t: d for t, d in every.items() if overlay_path(t, env) in changed}
+
+    def live_tokens(self, login: str) -> list[str]:
+        """Tokens de ``login`` que ainda valem."""
+        return [t for t, found in self.api.tokens.items() if found.login == login]
 
     def tags(self, target: str) -> set[str]:
         return self.lab.tags(f"acme/{target}")

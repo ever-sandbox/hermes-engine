@@ -44,12 +44,17 @@ class Api:
     def _route(self, token: Token, method: str, path: str, query: Json, body: Json) -> Any:
         if path == "/graphql":
             return answer(self.hub, token, body)
+        if path == "/installation/token" and method == "DELETE":
+            self.tokens.pop(token.value, None)  # revogado: não serve mais
+            return None
         if path.startswith("/orgs/"):
             return self._team(token, path)
         if path.startswith(f"/repos/{ORG_REPO}/"):
-            return self._org(path.removeprefix(f"/repos/{ORG_REPO}"))
+            return self._org(token, path.removeprefix(f"/repos/{ORG_REPO}"))
         if not path.startswith(f"/repos/{REPO}/"):
             self.unknown.append(f"{method} {path}")
+            raise RefusedError(404, "Not Found")
+        if "loja" not in token.repos:
             raise RefusedError(404, "Not Found")
         route = path.removeprefix(f"/repos/{REPO}")
         try:
@@ -59,24 +64,30 @@ class Api:
                 self.unknown.append(f"{method} {path}")
             raise
         if method == "GET":
-            return self._get(route, query)
+            return self._get(route, query.copy())
         return self._write(token, method, route, body)
 
     # ------------------------------------------------------------------ org
 
-    def _team(self, token: Token, path: str) -> Json:
-        match = re.fullmatch(r"/orgs/(\w+)/teams/([^/]+)/memberships/([^/]+)", path)
+    def _team(self, token: Token, path: str) -> Any:
+        match = re.fullmatch(r"/orgs/(\w+)/teams/([^/]+)/(memberships/([^/]+)|members)", path)
         if match is None:
             self.unknown.append(f"GET {path}")
             raise RefusedError(404, "Not Found")
         if not token.has("members", "read"):
             raise RefusedError(403, "Resource not accessible by integration (members: read)")
-        if match[3] in self.hub.teams.get(match[2], []):
+        people = self.hub.teams.get(match[2])
+        if people is None:
+            raise RefusedError(404, "Not Found")
+        if match[3] == "members":
+            return [{"login": p} for p in people]
+        if match[4] in people:
             return {"state": "active"}
         raise RefusedError(404, "Not Found")
 
-    def _org(self, route: str) -> Json:
-        if not self.hub.org_readable or not route.startswith(_CONTENTS):
+    def _org(self, token: Token, route: str) -> Json:
+        hidden = self.hub.org_private and ".github" not in token.repos
+        if hidden or not self.hub.org_readable or not route.startswith(_CONTENTS):
             raise RefusedError(404, "Not Found")
         return self._content(self.hub.org, "main", route.removeprefix(_CONTENTS))
 

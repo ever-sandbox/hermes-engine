@@ -63,6 +63,15 @@ def test_asking_again_on_the_same_commit_adds_the_second_person(world: World) ->
     assert _asked(world, HOMOLOG) == {"maria", "joao"}
 
 
+def test_asking_for_a_closed_pr_again_records_who_asks_now(world: World) -> None:
+    """A branch do PR fechado sobrou com os arquivos: o pedido novo fica no commit."""
+    _two_waiting_for_homolog(world)
+    world.dispatch("homolog", by="maria")
+    world.hub._pull(world.promotion("homolog").number)["state"] = "closed"
+    world.dispatch("homolog", by="joao")
+    assert _asked(world, HOMOLOG) == {"maria", "joao"}
+
+
 def test_open_pr_is_not_kept_if_it_would_hide_who_asked(world: World) -> None:
     _two_waiting_for_homolog(world)
     world.dispatch("homolog", by="maria")

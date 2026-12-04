@@ -4,7 +4,7 @@ de um aprovador permitido que não seja o autor. Reavaliado a cada revisão envi
 Em modo desenvolvimento (org, temporário), a etiqueta ``hermes:aprovado`` colocada por um
 aprovador, inclusive o próprio autor, também vale. Fora dele, a etiqueta é ignorada."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from hermes.adapters.github_prs import PullRequests
 from hermes.contracts.repo_config import HermesRepoConfig
@@ -80,10 +80,14 @@ def production_findings(
     pr_number: int,
     changed: Sequence[str],
     dev_mode: bool = False,
+    rendered: Collection[str] = (),
 ) -> list[Finding]:
-    """Achado PRD001 (bloqueante, não dispensável) enquanto faltar a aprovação."""
+    """Achado PRD001 (bloqueante, não dispensável) enquanto faltar a aprovação.
+
+    ``rendered``: ambientes cujo render o PR muda, mesmo sem tocar no overlay (ADR 0029)."""
     prod = {e.nome: e for e in config.ciclo.ambientes if e.producao}
     touched = {p[1] for p in map(parse_overlay_path, changed) if p and p[1] in prod}
+    touched |= {e for e in rendered if e in prod}
     findings: list[Finding] = []
     for env_name in sorted(touched):
         env = prod[env_name]
@@ -95,7 +99,7 @@ def production_findings(
                 "PRD001",
                 Severity.BLOCK,
                 FindingClass.POLICY,
-                f"promoção para {env_name} aguardando aprovação ({who}); o autor não conta.",
+                f"mudança em {env_name} aguardando aprovação ({who}); o autor não conta.",
                 f"Peça revisão a um aprovador{dev_hint(dev_mode)}; o CI reavalia sozinho.",
                 location=f"PR #{pr_number}",
                 waivable=False,

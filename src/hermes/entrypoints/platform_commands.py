@@ -49,6 +49,7 @@ from hermes.entrypoints.maintenance_context import (
     main_regressions,
 )
 from hermes.entrypoints.notify_commands import notify_failure
+from hermes.entrypoints.production_context import environment_changes
 from hermes.entrypoints.signing_commands import engine_repo, write_job_outputs
 from hermes.entrypoints.tokens import pull_requests, setup_token_problem
 from hermes.services.app_setup import REFUSED
@@ -59,6 +60,7 @@ from hermes.services.freeze import FreezeCheck, frozen_environment_findings
 from hermes.services.hotfix_rules import HotfixCheck, hotfix_findings, overdue_warning
 from hermes.services.infra import aborted_report, infra_finding
 from hermes.services.org_setup import apply_steps, plan_setup
+from hermes.services.production_render import RenderOutcome
 from hermes.services.release_policy import ReleaseCheck, release_findings
 from hermes.services.report_markdown import COMMENT_MARKER, report_markdown
 from hermes.services.team_approvers import team_warning
@@ -92,7 +94,12 @@ def _exec_options(
 
 
 def _approval_findings(
-    args: argparse.Namespace, facts: EventFacts, slug: str, dev_mode: bool, org: OrgText
+    args: argparse.Namespace,
+    facts: EventFacts,
+    slug: str,
+    dev_mode: bool,
+    org: OrgText,
+    render: RenderOutcome,
 ) -> list[Finding]:
     if facts.pr_number is None or not os.environ.get("GITHUB_TOKEN"):
         return []
@@ -121,12 +128,15 @@ def _approval_findings(
         read_head=tree.read,
         dev_mode=dev_mode,
         hotfix_digests=hotfix.allowed,
+        rendered=render.refs,
     )
     # O PR urgente de hotfix troca a aprovação de produção (PRD001) pela de hotfix (HOT006).
     production = (
         []
         if is_hermes_hotfix(pr)
-        else production_findings(prs, config, facts.pr_number, changed, dev_mode)
+        else production_findings(
+            prs, config, facts.pr_number, changed, dev_mode, render.environments
+        )
     )
     rollback = is_proven_rollback(args, facts)
     lost = [] if rollback else main_regressions(args, check, hotfix.allowed, gate is not None)
@@ -142,7 +152,9 @@ def _overdue_findings(args: argparse.Namespace, facts: EventFacts) -> list[Findi
     return overdue_warning(tree.read, tree.list_files(), datetime.now(UTC))
 
 
-def _freeze_findings(args: argparse.Namespace, facts: EventFacts) -> list[Finding]:
+def _freeze_findings(
+    args: argparse.Namespace, facts: EventFacts, render: RenderOutcome
+) -> list[Finding]:
     if facts.pr_number is None or facts.base_sha is None:
         return []
     check = FreezeCheck(
@@ -151,6 +163,7 @@ def _freeze_findings(args: argparse.Namespace, facts: EventFacts) -> list[Findin
         read_base=partial(GitRepo(args.repo).read_file, facts.base_sha),
         read_head=Worktree(args.repo).read,
         rollback=partial(is_proven_rollback, args, facts),
+        rendered=render.touched,
     )
     return frozen_environment_findings(check)
 
@@ -203,14 +216,16 @@ def _evaluate(args: argparse.Namespace) -> int:
     trusted = line.main_text if line else trusted_repo_text(args, facts)
     dev, dev_findings = dev_mode(org, org_source, trusted)
     title = title_finding(facts.pr_title, facts.pr_branch)
+    render = RenderOutcome() if line else environment_changes(args, facts, (org, org_source))
     approvals = (
         _line_findings(line, pull_requests(slug))
         if line
-        else _approval_findings(args, facts, slug, dev, (org, org_source))
+        else _approval_findings(args, facts, slug, dev, (org, org_source), render)
     )
-    frozen = [*_freeze_findings(args, facts), *_overdue_findings(args, facts)]
+    frozen = [*_freeze_findings(args, facts, render), *_overdue_findings(args, facts)]
     governed = governance_findings(org, org_source, slug)
-    extra = (*dev_findings, *governed, *approvals, *frozen, *((title,) if title else ()))
+    titled = (title,) if title else ()
+    extra = (*dev_findings, *governed, *approvals, *frozen, *render.findings, *titled)
     line_ok = line is not None and line.may_publish(extra)
     exec_options = _exec_options(args, facts, engine_repo(org, org_source), line_ok)
     ctx = CiContext(
@@ -224,6 +239,7 @@ def _evaluate(args: argparse.Namespace) -> int:
         extra,
         line.run() if line else None,
         line_checks_enabled(trusted, (org, org_source)),
+        render.verify,
     )
     report = run_ci(GitRepo(args.repo), Worktree(args.repo), ctx, date.today())
     write_output(args.report, report.model_dump_json(by_alias=True, indent=2) + "\n")

@@ -25,6 +25,7 @@ from hermes.domain.release import (
     parse_candidate_path,
 )
 from hermes.services.approvals import approvers_of, dev_hint
+from hermes.services.production_render import RenderedRef
 
 __all__ = ["ReleaseCheck", "release_findings"]
 
@@ -45,6 +46,8 @@ class ReleaseCheck:
     dev_mode: bool = False
     hotfix_digests: frozenset[tuple[str, str]] = frozenset()
     """(target, digest) liberados por um PR urgente de hotfix válido (HOT008, ADR 0020)."""
+    rendered: Sequence[RenderedRef] = ()
+    """Imagens que o PR põe no render da produção, venham de onde vierem (ADR 0029)."""
     _verified: dict[int, bool] = field(default_factory=dict, compare=False)
 
 
@@ -126,6 +129,26 @@ def _overlay_digests(check: ReleaseCheck, path: str) -> list[str]:
     return [str(i["digest"]) for i in doc.get("images", []) if i.get("digest")]
 
 
+def _unreleased(target: str, env: str, digest: str, location: str) -> Finding:
+    return _block(
+        "REL002",
+        f"{target}@{env}: digest {digest[:19]}… não está numa candidata aceita.",
+        "Produção só recebe candidata aceita: promova pelo fluxo do Hermes (candidata → "
+        "aceite → promoção).",
+        location,
+    )
+
+
+def _rendered_digests(prs: PullRequests, check: ReleaseCheck) -> list[Finding]:
+    """Imagem nova no render: qualquer alvo de uma candidata aceita serve (sidecar da org)."""
+    findings: list[Finding] = []
+    for ref in check.rendered:
+        accepted = _accepted_digests(prs, check, ref.env) | check.hotfix_digests
+        if ref.digest not in {d for _, d in accepted}:
+            findings.append(_unreleased(ref.target, ref.env, ref.digest, "render do overlay"))
+    return findings
+
+
 def _production_digests(prs: PullRequests, check: ReleaseCheck) -> list[Finding]:
     prod = {e.nome for e in check.config.ciclo.ambientes if e.producao}
     findings: list[Finding] = []
@@ -136,13 +159,7 @@ def _production_digests(prs: PullRequests, check: ReleaseCheck) -> list[Finding]
         target, env = parsed
         allowed = _accepted_digests(prs, check, env) | check.hotfix_digests
         findings += [
-            _block(
-                "REL002",
-                f"{target}@{env}: digest {digest[:19]}… não está numa candidata aceita.",
-                "Produção só recebe candidata aceita: promova pelo fluxo do Hermes (candidata → "
-                "aceite → promoção).",
-                path,
-            )
+            _unreleased(target, env, digest, path)
             for digest in _overlay_digests(check, path)
             if (target, digest) not in allowed
         ]
@@ -155,4 +172,5 @@ def release_findings(prs: PullRequests, check: ReleaseCheck) -> list[Finding]:
         *_immutable(check),
         *_awaiting_acceptance(prs, check),
         *_production_digests(prs, check),
+        *_rendered_digests(prs, check),
     ]

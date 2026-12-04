@@ -8,6 +8,7 @@ e só dos targets do registro, com os mesmos digests, e o PR de origem mergeado 
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.yaml_loader import ContractError, load_yaml
@@ -15,7 +16,7 @@ from hermes.domain.findings import Finding
 from hermes.domain.hotfix import HOTFIX_BRANCH_PREFIX, HotfixRecord, parse_record_path
 from hermes.domain.hotfix_rules import integrity_finding
 from hermes.domain.maintenance import is_line_ref
-from hermes.domain.promotion import overlay_path, parse_overlay_path
+from hermes.domain.promotion import origin_path, overlay_path, with_image_digest
 
 __all__ = ["UrgentPr", "verify_urgent_pr"]
 
@@ -34,6 +35,7 @@ class UrgentPr:
     base_files: frozenset[str]
     base_records: Sequence[HotfixRecord]
     read_head: Reader
+    read_base: Reader
     line_gate: LineGate | None = None
     """Confere registro de linha de manutenção (``None`` = linhas desligadas na base)."""
 
@@ -72,26 +74,34 @@ def _record_problems(record: HotfixRecord, pr: UrgentPr) -> list[str]:
     return problems
 
 
-def _overlay_digests(pr: UrgentPr, path: str) -> set[str]:
+def _doc(read: Reader, path: str) -> dict[str, Any] | None:
     try:
-        doc = load_yaml(pr.read_head(path) or "", path) or {}
+        doc = load_yaml(read(path) or "", path) or {}
     except ContractError:
-        return set()
-    images = doc.get("images", []) if isinstance(doc, dict) else []
-    return {str(i["digest"]) for i in images if isinstance(i, dict) and i.get("digest")}
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def _is_promotion(pr: UrgentPr, path: str, image: str, digest: str, target: str) -> bool:
+    """O overlay é o da base só com a imagem do registro (o que o Hermes grava)?"""
+    head, base = _doc(pr.read_head, path), _doc(pr.read_base, path)
+    if head is None or base is None:
+        return False
+    filled = {**with_image_digest(head, image, digest, target), "images": head.get("images")}
+    return filled == with_image_digest(base, image, digest, target)
 
 
 def _file_problems(record: HotfixRecord, pr: UrgentPr) -> list[str]:
-    problems: list[str] = []
-    for path in pr.changed:
-        if parse_record_path(path) is not None:
-            continue
-        parsed = parse_overlay_path(path)
-        if parsed is None or parsed[1] != record.environment or parsed[0] not in record.targets:
-            problems.append(f"{path} não faz parte do hotfix")
-    for target, ref in sorted(record.targets.items()):
-        if _overlay_digests(pr, overlay_path(target, record.environment)) != {ref.digest}:
-            problems.append(f"overlay de {target} em {record.environment} difere do registro")
+    env = record.environment
+    allowed = {f(t, env) for t in record.targets for f in (overlay_path, origin_path)}
+    problems = [
+        f"{path} não faz parte do hotfix"
+        for path in pr.changed
+        if parse_record_path(path) is None and path not in allowed
+    ]
+    for target, (image, digest) in sorted(record.digests.items()):
+        if not _is_promotion(pr, overlay_path(target, env), image, digest, target):
+            problems.append(f"overlay de {target} em {env} difere do registro")
     return problems
 
 

@@ -160,6 +160,7 @@ def _urgent(prs: PullRequests, check: HotfixCheck, base: BaseHotfix) -> HotfixOu
         base_files=check.base_files,
         base_records=records_in(check.read_base, check.base_files),
         read_head=check.read_head,
+        read_base=check.read_base,
         line_gate=check.line_gate,
     )
     record, problems = verify_urgent_pr(prs, urgent)

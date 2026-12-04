@@ -153,3 +153,21 @@ def test_tampered_urgent_pr_is_refused() -> None:
     assert rules(not_hotfix, check(URGENT, base, _urgent_head(), author="hermes-pat")) == ["HOT008"]
     disabled = check(URGENT, {"hermes.yml": hermes_yml(False, False)}, _urgent_head())
     assert rules(ok, disabled) == ["HOT008"]
+
+
+def test_urgent_pr_is_exactly_what_hermes_would_open() -> None:
+    base = {"hermes.yml": hermes_yml()}
+    approved = FakePRs([("lia", "APPROVED")], ORIGIN)
+    folder = overlay_path("apps-api", "prod").rsplit("/", 1)[0]
+    plain = with_image_digest({}, "ghcr.io/acme/api", D1, "apps-api")
+    renamed = [{**plain["images"][0], "newName": "ghcr.io/evil/x"}]
+    for extra in (
+        {f"{folder}/patch.yaml": "x: 1\n"},
+        {f"{folder}/kustomization.yml": dump_yaml(plain)},
+        {overlay_path("apps-api", "prod"): dump_yaml({**plain, "patches": [{"path": "p"}]})},
+        {overlay_path("apps-api", "prod"): dump_yaml({**plain, "images": renamed})},
+    ):
+        c = check(URGENT, base, _urgent_head(extra=extra), author="hermes-pat")
+        found = hotfix_findings(approved, c)  # type: ignore[arg-type]
+        assert [f.rule_id for f in found.findings] == ["HOT008"], extra
+        assert found.allowed == frozenset()

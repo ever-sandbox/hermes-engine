@@ -8,13 +8,27 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-__all__ = ["GitError", "GitRepo", "GitTree"]
+__all__ = ["GitError", "GitRepo", "GitTree", "TreeEntry"]
 
 _TIMEOUT_SECONDS = 60
 
 
 class GitError(Exception):
     """Falha de infraestrutura ao consultar o git."""
+
+
+@dataclass(frozen=True, order=True)
+class TreeEntry:
+    """Entrada de uma revisão: caminho, modo do git e blob (ou commit, num submódulo)."""
+
+    path: str
+    mode: str
+    blob: str
+
+    @property
+    def is_file(self) -> bool:
+        """Arquivo comum (link simbólico e submódulo não são)."""
+        return self.mode.startswith("100")
 
 
 @dataclass(frozen=True)
@@ -50,8 +64,8 @@ class GitRepo:
 
     def changed_files(self, base: str, head: str) -> tuple[str, ...]:
         """Arquivos alterados entre o merge-base de ``base`` e ``head`` (inclui removidos)."""
-        out = self._run("diff", "--name-only", "--no-renames", f"{base}...{head}")
-        return tuple(sorted(line for line in out.splitlines() if line))
+        out = self._run("diff", "--name-only", "-z", "--no-renames", f"{base}...{head}")
+        return tuple(sorted(name for name in out.split("\0") if name))  # -z: nomes sem aspas
 
     def list_files(self, rev: str) -> tuple[str, ...]:
         """Todos os arquivos versionados numa revisão."""
@@ -72,12 +86,32 @@ class GitRepo:
 
     def tree_entries(self, rev: str, paths: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
         """(caminho, blob) dos arquivos versionados em ``paths`` na revisão."""
-        out = self._run("ls-tree", "-r", rev, "--", *paths)
-        entries: list[tuple[str, str]] = []
-        for line in out.splitlines():
+        return tuple((e.path, e.blob) for e in self.entries(rev, paths))
+
+    def entries(self, rev: str, paths: tuple[str, ...] = ()) -> tuple[TreeEntry, ...]:
+        """Entradas versionadas em ``paths`` (vazio = todas) na revisão, com o modo."""
+        out = self._run("ls-tree", "-r", "-z", rev, "--", *paths)
+        found: list[TreeEntry] = []
+        for line in out.split("\0"):
             meta, _, path = line.partition("\t")
-            entries.append((path, meta.split()[2]))
-        return tuple(entries)
+            if path:
+                mode, _, blob = meta.split()
+                found.append(TreeEntry(path, mode, blob))
+        return tuple(found)
+
+    def blob(self, blob: str) -> bytes:
+        """Conteúdo cru do blob, sem filtros do ``.gitattributes``."""
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(self.root), "cat-file", "blob", blob],
+                capture_output=True,
+                check=True,
+                timeout=_TIMEOUT_SECONDS,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            msg = f"git cat-file blob {blob} falhou: {exc}"
+            raise GitError(msg) from exc
+        return result.stdout
 
     def tags(self) -> tuple[str, ...]:
         """Tags do repositório (o checkout precisa de ``fetch-depth: 0``)."""

@@ -32,6 +32,7 @@ from hermes.domain.config_check import (
     targets_without_base,
 )
 from hermes.domain.findings import Finding, FindingClass, Severity, exit_code_for
+from hermes.domain.kustomize import overlay_names_findings
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.recipes import SBOM_FILE
 from hermes.domain.source_scope import versioned_outputs
@@ -76,6 +77,8 @@ class CiContext:
     """Evento de linha de manutenção (ADR 0026)."""
     lines: bool = False
     """Linhas ligadas: a versão da main ignora as tags delas."""
+    rendered_refs: tuple[tuple[str, str], ...] = ()
+    """(alvo, imagem@digest) que o PR põe no render da produção (ADR 0029)."""
 
 
 def _to_model(f: Finding) -> FindingModel:
@@ -192,7 +195,8 @@ def _with_overlays(
     opts = ctx.exec_options
     if opts is None:
         return None
-    verify = tuple(promoted_refs(changed, tree.read)) if changed is not None else ()
+    promoted = promoted_refs(changed, tree.read) if changed is not None else []
+    verify = tuple(sorted({*promoted, *ctx.rendered_refs}))
     scan = versioned_outputs(repo.list_files(ctx.facts.head_sha))
     lines = line_digests(repo, ctx.facts.base_sha, tree if ctx.lines else None) if verify else {}
     return replace(opts, verify=verify, overlays=overlays, scan_paths=scan, line_digests=lines)
@@ -216,6 +220,7 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
     files = tree.list_files()
     overlays = overlays_to_validate(files if changed is None else changed, files)
     findings += overlay_image_findings(tree, overlays)
+    findings += overlay_names_findings(changed or (), files)
     findings += _missing_bases(tree, outcome.plan, files)
     versions = _versions(repo, tree, outcome.plan, ctx)
     opts = _with_overlays(repo, tree, ctx, changed, overlays)

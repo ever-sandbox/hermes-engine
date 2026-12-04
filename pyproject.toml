@@ -23,6 +23,9 @@ dev = [
     "pytest-xdist>=3.6",
     "ruff>=0.8",
 ]
+e2e = [
+    "bcrypt>=4.2,<6",
+]
 
 [build-system]
 requires = ["hatchling>=1.25"]
@@ -72,7 +75,9 @@ plugins = ["pydantic.mypy"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
-addopts = "-ra --strict-markers"
+# O E2E (docs/referencia/e2e.md) abre contêineres: só roda quando pedido (-m e2e).
+addopts = "-ra --strict-markers -m 'not e2e'"
+markers = ["e2e: ponta a ponta com Dagger, registry e cosign de verdade (pede docker ou podman)"]
 
 # ---------------------------------------------------------------- arquitetura
 [tool.importlinter]

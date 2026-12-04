@@ -42,6 +42,7 @@ uv run --group e2e pytest -m e2e tests/e2e
 | Processos externos | só em `hermes.adapters` | `ruff` (banned-api) |
 | Import dinâmico | proibido | `ruff` (banned-api) |
 | `run:` de workflow | uma única chamada, sem `&&`, `\|`, `;`, `if`, multilinha | `guards workflows` |
+| `uses:` de action externa | SHA completo de commit + `# vX.Y.Z` (versão que roda em Node 24) | `guards workflows` |
 | Nomes de org/empresa | nunca no repo (repo é público) | `guards literals` |
 | Schemas publicados | sempre iguais aos modelos | `hermes-schemas check` |
 

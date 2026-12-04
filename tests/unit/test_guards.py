@@ -75,3 +75,23 @@ def test_no_expression_goes_straight_to_the_shell(tmp_path: Path) -> None:
     )
     found = [v.location.split(":")[1] for v in check_workflows(tmp_path, CONFIG)]
     assert found == ["a.steps[0]", "a.steps[1]", "a.steps[2]", "a.steps[3]"]
+
+
+def test_actions_pinned_by_full_sha_with_version_note(tmp_path: Path) -> None:
+    sha = "3d3c42e5aac5ba805825da76410c181273ba90b1"
+    (tmp_path / "wf").mkdir()
+    (tmp_path / "wf" / "x.yml").write_text(
+        "jobs:\n"
+        "  a:\n"
+        "    steps:\n"
+        f"      - uses: actions/checkout@{sha} # v7.0.1\n"
+        "      - uses: actions/checkout@v7\n"
+        "      - uses: actions/checkout@3d3c42e # v7.0.1\n"
+        f"      - uses: actions/checkout@{sha}\n"
+        f"      - uses: actions/checkout@{sha} # v7\n"
+        "      - name: token\n"
+        f"        uses: acme/action@{sha} # v1.2.3\n"
+        "      - uses: ./local-action\n"
+    )
+    found = [v.location.split(":")[1] for v in check_workflows(tmp_path, CONFIG)]
+    assert found == ["5", "6", "7", "8"]

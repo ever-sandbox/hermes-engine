@@ -2,7 +2,7 @@
 
     python -m tools.guards size        arquivos .py acima do limite de linhas
     python -m tools.guards literals    termos proibidos (org, empresa) em qualquer arquivo
-    python -m tools.guards workflows   lógica de negócio em ``run:`` dos workflows
+    python -m tools.guards workflows   lógica em ``run:`` e actions sem SHA fixo nos workflows
 
 Os termos proibidos nunca ficam no repo: vêm de ``HERMES_FORBIDDEN_LITERALS`` (separados por
 vírgula ou quebra de linha) e/ou do arquivo local não versionado ``.hermes-forbidden``.
@@ -28,6 +28,11 @@ _SHELL_LOGIC = re.compile(r"&&|\|\||[|;`]|\$\(|\b(if|then|for|while|case|do)\b")
 # Nenhuma expressão entra no shell: input, variable, evento e até ``engine-ref`` podem trazer
 # texto que o shell executa. Tudo passa por ``env:`` e é lido como "$NOME".
 _EXPR = re.compile(r"\$\{\{")
+# Action de terceiro só por SHA completo de commit, com a versão legível ao lado:
+# ``uses: dono/action@<40 hex> # vX.Y.Z``. Tag e branch podem ser movidas por quem publica.
+_USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)(.*)$")
+_PINNED = re.compile(r"@[0-9a-f]{40}$")
+_VERSION_NOTE = re.compile(r"^\s*#\s*v\d+\.\d+\.\d+\s*$")
 
 
 @dataclass(frozen=True)
@@ -110,7 +115,22 @@ def check_workflows(root: Path, config: Mapping[str, Any]) -> list[Violation]:
                 found.append(Violation(rel, "lógica em run:; mova para o engine/CLI"))
             if _EXPR.search(command):
                 found.append(Violation(rel, "expressão em run: (injeção); passe por env:"))
+        found.extend(_unpinned_actions(root, path))
     return found
+
+
+def _unpinned_actions(root: Path, path: Path) -> Iterator[Violation]:
+    """Actions externas fixadas por SHA completo e comentadas com a versão (``# vX.Y.Z``)."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for number, line in enumerate(lines, start=1):
+        match = _USES.match(line)
+        if match is None or match.group(1).startswith("./"):
+            continue
+        rel = f"{path.relative_to(root)}:{number}"
+        if not _PINNED.search(match.group(1)):
+            yield Violation(rel, "action sem SHA completo de commit; fixe por SHA")
+        elif not _VERSION_NOTE.match(match.group(2)):
+            yield Violation(rel, "action fixada sem a versão ao lado (# vX.Y.Z)")
 
 
 def _report(violations: list[Violation]) -> int:

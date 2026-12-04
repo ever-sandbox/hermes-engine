@@ -14,10 +14,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - run: echo oi
       - uses: ./.github/actions/x
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
   hermes:
     uses: acme/eng/.github/workflows/ci.yml@hermes/v1.0.0
 """
@@ -283,7 +283,7 @@ def test_repo_with_rules_workflows_and_environments() -> None:
         {
             "caminho": ".github/workflows/ci.yml",
             "usos": [
-                "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+                "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
                 "./.github/actions/x",
                 "acme/eng/.github/workflows/ci.yml@hermes/v1.0.0",
             ],

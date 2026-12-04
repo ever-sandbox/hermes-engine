@@ -15,6 +15,7 @@ from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.yaml_loader import ContractError, load_yaml
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.findings import Finding, FindingClass, Severity
+from hermes.domain.four_eyes import EyesMode
 from hermes.domain.promotion import parse_overlay_path
 from hermes.domain.release import (
     RELEASES_DIR,
@@ -118,11 +119,12 @@ def _candidate_eyes(
 
 def _recheck_eyes(prs: PullRequests, check: ReleaseCheck, acc: Acceptance) -> Eyes | None:
     """Aceite novo neste PR é reconferido por inteiro. O que já está na base foi conferido quando
-    entrou: só o PR dele conta (a produção mudou desde então e o intervalo não é mais o mesmo)."""
+    entrou: a produção mudou, o intervalo é outro e a atividade da branch pode nem existir
+    mais (um rollback não pode depender dela)."""
     if check.history is None:
         return None
     if acceptance_path(acc.number) in check.base_files:
-        return Eyes(check.history.mode)
+        return Eyes(EyesMode.DESLIGADO)
     path = candidate_path(acc.number)
     doc = load_yaml(check.read_base(path) or "", path) or {}
     return _candidate_eyes(prs, check, doc, path)

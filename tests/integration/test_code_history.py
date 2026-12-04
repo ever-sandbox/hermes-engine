@@ -197,5 +197,6 @@ def test_acceptance_is_rechecked_when_it_enters_and_kept_afterwards(repo: Repo) 
     write(repo.root, overlay, dump_yaml(with_image_digest(None, IMAGE, D2)) + "# volta\n")
     # Rollback: o aceite já entrou; o intervalo de hoje não é o daquela candidata.
     assert _ids(wrote, _check(repo, [overlay], merged, EyesMode.ESTRITO)) == []
-    pushed = PRs({}, PrPeople(pushers=frozenset({"ana"})))
-    assert _ids(pushed, _check(repo, [overlay], merged, EyesMode.ESTRITO)) == ["REL002"]
+    gone = PRs({}, PrPeople())
+    gone.participants = None  # type: ignore[method-assign,assignment]  # a atividade pode ter sumido
+    assert _ids(gone, _check(repo, [overlay], merged, EyesMode.ESTRITO)) == []

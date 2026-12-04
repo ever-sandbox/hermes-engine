@@ -8,9 +8,16 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from hermes.adapters.github_org_state import collect_org_state
-from tests.unit.test_politicas_coleta import NOW, FakeGitHub, _org_state, _repo_state, forbidden
+from tests.unit.test_politicas_coleta import (
+    NOW,
+    PACKAGE_TYPES,
+    FakeGitHub,
+    _org_state,
+    _repo_state,
+    forbidden,
+)
 
-# Cópia de schemas/estado.schema.json do hermes-politicas (contrato v1).
+# Cópia de schemas/estado.schema.json do hermes-politicas (contrato v2).
 SCHEMA = Path(__file__).parent.parent / "fixtures" / "politicas" / "estado.schema.json"
 
 
@@ -31,7 +38,7 @@ def _without_access() -> dict[str, Any]:
         "/repos/acme/vendas-loja-api/contents/.github/workflows",
     ):
         state[path] = forbidden(path)
-    for kind in ("container", "npm", "maven", "nuget"):
+    for kind in PACKAGE_TYPES:
         state[f"/orgs/acme/packages?package_type={kind}"] = forbidden(kind)
     return state
 

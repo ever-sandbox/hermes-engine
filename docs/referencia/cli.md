@@ -19,7 +19,7 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes apps criar ORG --config hermes-org.yml [--prefixo P] [--nome APP=NOME] [--app APP] [--repos-entrega A,B] [--chaves DIR]` | Cria os GitHub Apps do Hermes pelo navegador. Veja abaixo | não |
 | `hermes apps conferir ORG --config hermes-org.yml [--app APP] [--repos-entrega A,B] [--chaves DIR]` | Compara permissões e repositórios dos Apps com o esperado (1 = difere) | não |
 | `hermes setup org ORG --config hermes-org.yml [--apply] [--sem-pat-mesmo-assim]` | Aplica arquivo da org, variables, rulesets e Environments (inclui os das Apps). Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
-| `hermes politicas auditar --org ORG --catalogo catalogo.yml --regras policy/ --saida DIR [--apenas-coletar] [--opa container\|local]` | Coleta o estado da org (só leitura) e avalia as políticas no OPA (ADR 0023). Sai com 0 mesmo com regras não conformes. Requer `GH_TOKEN` | não |
+| `hermes politicas auditar --org ORG --catalogo catalogo.yml --regras policy/ --saida DIR [--historico DIR] [--apenas-coletar] [--opa container\|local]` | Coleta o estado da org (só leitura) e avalia as políticas no OPA (ADR 0023). Sai com 0 mesmo com regras não conformes. Requer `GH_TOKEN` | não |
 | `hermes notificar teste [--org F] [--repositorio O/R] [--canal C \| --target ID [--hermes-yml F]]` | Manda um card de exemplo a um canal do Teams para validar a configuração (ADR 0024/0025): `padrao` (`HERMES_TEAMS_WEBHOOK`), o canal `--canal` (`HERMES_TEAMS_CANAIS`) ou o canal que o target `--target` usa pelo `hermes.yml`. Canal sem webhook sai com 2; falha no envio sai com 4 | não |
 | `hermes-schemas export\|check\|validate` | Gera, confere e valida os contratos | não |
 
@@ -115,15 +115,19 @@ hermes politicas auditar --org acme --catalogo catalogo.yml \
   --regras ../hermes-politicas/policy --saida auditoria/
 ```
 
-Só faz chamadas GET. Grava `auditoria/estado.json` (o estado da org, contrato v1) e
-`auditoria/conformidade.json` (o relatório do OPA, como veio) e mostra um resumo: quantas
-regras em cada status e, por domínio, as não conformes. Nenhuma regra mora no Hermes: o
+Só faz chamadas GET. Grava `auditoria/estado.json` (o estado da org, contrato v2) e
+`auditoria/conformidade.json` (o relatório do OPA, mais a proveniência: versão do engine, commit e
+hash das regras (commit `null` se elas foram editadas), hash do catálogo e do estado) e mostra um resumo: quantas regras em cada status,
+por domínio as não conformes, se a coleta ficou incompleta e até quando o relatório vale. Nenhuma regra mora no Hermes: o
 catálogo e as checagens Rego vêm do repositório de políticas (ADR 0023).
 
+- `--historico DIR`: guarda também uma cópia datada em `DIR/<org>/` (ex.:
+  `20261203T103000Z-conformidade.json`). Tem dados da org: use uma pasta privada.
 - `--apenas-coletar`: só grava o `estado.json`.
 - `--opa container` (padrão): OPA 1.x numa imagem fixada por digest, via Dagger.
   `--opa local`: usa o `opa` do PATH (offline).
-- O que o token não consegue ler vira `null` no estado ("não foi possível verificar").
+- O que o token não consegue ler vira `null` no estado, e a regra fica `a_verificar`. Se o token não
+  vê todos os repositórios da org, as regras de repositório também ficam.
 - Sai com 0 mesmo com regras não conformes; falha do GitHub ou do OPA sai com 4.
 
 ## Notificações no Teams

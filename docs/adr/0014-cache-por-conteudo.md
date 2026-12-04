@@ -52,3 +52,6 @@ selecionam todos os targets para teste, mas não reconstroem a imagem.
 
 *Versão.* A SemVer do target ainda conta só commits nas pastas dele (ADR 0013). Um PR que só muda
 uma entrada compartilhada reconstrói a imagem, mas não sobe a versão.
+
+**Atualização: prova.** A etiqueta `hash-` deixa de bastar: a main só reaproveita imagem que ela
+comprovadamente construiu ([ADR 0029](0029-cache-e-producao-conferidos.md)).

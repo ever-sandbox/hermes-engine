@@ -1,4 +1,4 @@
-"""O histórico do modo dev vem do git da linha principal, e o CI o respeita (ADR 0031)."""
+"""O histórico do modo dev vem do git da linha principal, e o CI o respeita (ADR 0030)."""
 
 import os
 import subprocess

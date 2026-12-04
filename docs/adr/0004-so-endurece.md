@@ -9,3 +9,6 @@ entre o piso da org e o pedido do repo. Omitir um campo herda o piso. Pedir meno
 
 **Consequências.** A org consegue garantir mínimos sem revisar cada repo. Cada campo novo
 precisa declarar sua direção de rigor.
+
+**Atualização.** O `ciclo` também: afrouxá-lo pede um aprovador da org
+([ADR 0030](0030-quem-pode-aprovar.md)).

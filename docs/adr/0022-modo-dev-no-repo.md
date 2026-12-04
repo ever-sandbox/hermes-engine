@@ -21,3 +21,6 @@ a aprovação de outra pessoa.
 
 **Consequências.** Cada projeto pode começar sozinho e sair do modo no seu tempo, de forma
 visível e com prazo. A plataforma controla quem pode usar (a permissão na org) e o prazo máximo.
+
+**Atualização.** Ligar ou renovar pede um aprovador da org no próprio PR (GOV010), e o total de dias é
+acumulado ([ADR 0030](0030-quem-pode-aprovar.md)).

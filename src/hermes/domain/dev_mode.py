@@ -2,7 +2,7 @@
 
 Ligado na org (``governanca.modo_dev``) ou no repo (``modo_dev`` no hermes.yml, ADR 0022). O
 do repo só vale se a org permitir (``governanca.modo_dev_no_repo``) e até um total acumulado de
-dias (``governanca.modo_dev_total_dias``), que renovar não reinicia (ADR 0031).
+dias (``governanca.modo_dev_total_dias``), que renovar não reinicia (ADR 0030).
 """
 
 from collections.abc import Sequence

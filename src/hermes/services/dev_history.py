@@ -1,7 +1,7 @@
 """Quantos dias o modo dev do repositório já ficou ligado, pelo histórico do ``hermes.yml``.
 
 O prazo de 90 dias vale por declaração e cada renovação o reinicia; o histórico da branch padrão
-não: ele soma todos os dias, com o bloco ligado, desligado ou renovado (ADR 0031).
+não: ele soma todos os dias, com o bloco ligado, desligado ou renovado (ADR 0030).
 """
 
 import base64

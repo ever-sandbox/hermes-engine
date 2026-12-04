@@ -1,4 +1,4 @@
-"""GOV010 e limite acumulado do modo dev (ADR 0031)."""
+"""GOV010 e limite acumulado do modo dev (ADR 0030)."""
 
 from collections.abc import Callable, Sequence
 from datetime import date, timedelta

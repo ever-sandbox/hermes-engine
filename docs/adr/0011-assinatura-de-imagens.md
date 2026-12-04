@@ -26,3 +26,6 @@ PR (de uma imagem construída fora do Hermes) poderia chegar a um ambiente.
 - As assinaturas vão para o log público de transparência do Sigstore (Rekor) com o nome da
   imagem. Em repositórios privados corporativos, avalie um Sigstore privado antes de ligar.
 - Próximo passo: Kyverno `verifyImages` no cluster com a mesma identidade.
+
+**Atualização.** A assinatura leva também o target e o hash de conteúdo, e imagem reaproveitada nunca
+é assinada de novo ([ADR 0029](0029-cache-e-producao-conferidos.md)).

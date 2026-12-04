@@ -2,7 +2,7 @@
 
 Os aprovadores de cada ambiente são escolhidos no próprio ``hermes.yml``: trocá-los num PR comum
 tiraria da org o controle de quem libera produção. Aqui quem aprova vem só do ``hermes-org.yml``
-(``aprovadores_padrao``), e o modo dev que vale é só o da org (ADR 0031).
+(``aprovadores_padrao``), e o modo dev que vale é só o da org (ADR 0030).
 """
 
 from collections.abc import Collection

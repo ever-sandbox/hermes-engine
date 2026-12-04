@@ -42,3 +42,5 @@ congelava a candidata e exigia aceite antes da produção.
 - Rollback em prod só volta para um digest que já esteve numa candidata aceita.
 - Pendente: CHANGELOG e SemVer por target (`vX.Y.Z-rc.N`) e bloqueio de escrita da etiqueta no
   registry.
+
+**Atualização.** Quem pode aceitar e aprovar: quatro olhos, no [ADR 0030](0030-quem-pode-aprovar.md).

@@ -81,7 +81,7 @@ class Governance(StrictModel):
         ge=1,
         le=730,
         description=(
-            "Total acumulado de dias do modo dev de um repositório (ADR 0031): renovar não "
+            "Total acumulado de dias do modo dev de um repositório (ADR 0030): renovar não "
             "reinicia. Só adicione depois que todos os repos usarem um engine que o conheça."
         ),
     )

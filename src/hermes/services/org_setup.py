@@ -218,7 +218,7 @@ class _Gov:
     """Padrão da org para as linhas de manutenção (ADR 0026)."""
     engine_repo: str = ""
     repo_dev_total: int = TOTAL_DAYS
-    """Total acumulado de dias do modo dev de um repo (ADR 0031)."""
+    """Total acumulado de dias do modo dev de um repo (ADR 0030)."""
 
 
 def _exhausted(gh: GitHubClient, repo: str, gov: _Gov, declared: bool) -> bool:

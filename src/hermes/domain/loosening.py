@@ -1,4 +1,4 @@
-"""O que um PR afrouxa no ``ciclo`` e no modo dev do ``hermes.yml`` (GOV010, ADR 0031).
+"""O que um PR afrouxa no ``ciclo`` e no modo dev do ``hermes.yml`` (GOV010, ADR 0030).
 
 Puro: compara a visão da base com a do head. Endurecer nunca aparece aqui.
 """

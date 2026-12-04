@@ -23,6 +23,10 @@ governanca:
   # PAT de reserva (ADR 0027). false = o engine só usa token de GitHub App. Só a org decide, e só
   # depois que todos os repos usarem um engine que conheça o campo.
   # permitir_pat: true
+  # Quatro olhos (ADR 0030): estrito (padrão) | cruzado | sem_autoria | desligado. E o total de dias
+  # que um repo pode ficar em modo dev. Os dois só depois que todos os repos os conheçam.
+  # quatro_olhos: estrito
+  # modo_dev_total_dias: 180
   # Só para validar a plataforma com uma pessoa. Temporário (máx. 90 dias) e visível (DEV001).
   # modo_dev:
   #   expira: 2026-12-31

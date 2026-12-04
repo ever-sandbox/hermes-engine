@@ -1,4 +1,4 @@
-"""GOV010 no evento de PR: o que o PR afrouxa no ``hermes.yml`` (ADR 0031)."""
+"""GOV010 no evento de PR: o que o PR afrouxa no ``hermes.yml`` (ADR 0030)."""
 
 import argparse
 from datetime import date

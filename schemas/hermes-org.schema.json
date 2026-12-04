@@ -120,7 +120,7 @@
         },
         "modo_dev_total_dias": {
           "default": 180,
-          "description": "Total acumulado de dias do modo dev de um repositório (ADR 0031): renovar não reinicia. Só adicione depois que todos os repos usarem um engine que o conheça.",
+          "description": "Total acumulado de dias do modo dev de um repositório (ADR 0030): renovar não reinicia. Só adicione depois que todos os repos usarem um engine que o conheça.",
           "maximum": 730,
           "minimum": 1,
           "title": "Modo Dev Total Dias",

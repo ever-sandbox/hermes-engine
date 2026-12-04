@@ -35,6 +35,7 @@ from hermes.services.candidate import (
     open_candidate,
     promote_candidate,
 )
+from hermes.services.four_eyes import Eyes
 from hermes.services.hotfix_pr import HotfixInput, open_hotfix
 from hermes.services.notifications import merged_notice
 from hermes.services.outbox import Outbox
@@ -62,6 +63,7 @@ class PromoteInput:
     dev_mode: bool = False
     brand: Brand = DEFAULT_BRAND
     outbox: Outbox = field(default_factory=Outbox)
+    eyes: Eyes = field(default_factory=Eyes)
 
     @property
     def release(self) -> ReleaseContext:
@@ -74,6 +76,7 @@ class PromoteInput:
             paused,
             self.brand,
             outbox=self.outbox,
+            eyes=self.eyes,
         )
 
 

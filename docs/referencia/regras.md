@@ -4,34 +4,36 @@
 |---|---|---|---|
 | CFG001 | block | não | contrato inválido (campo, tipo, chave desconhecida) |
 | CFG002 | block | não | `hermes.yml` ausente |
-| CFG010 | block | não | overlay alterado não renderiza (`kustomize build`) ou falha no `kubeconform -strict` |
-| CFG011 | block | não | imagem de overlay sem `digest: sha256:...` ou com tag |
+| CFG010 | block | não | overlay alterado (ou de produção cujo render muda) não renderiza (`kustomize build`) ou falha no `kubeconform -strict` |
+| CFG011 | block | não | imagem de overlay sem `digest: sha256:...` ou com tag. Em produção, qualquer imagem do **render** que muda (contêiner, init, volume, CronJob...) sem digest, com tag ou fora do `registry` da org (ADR 0029) |
 | CFG012 | block | não | target do plano com Dockerfile sem `infra/kubernetes/kustomize/<alvo>/base/kustomization.yaml` (a promoção geraria overlay que não renderiza) |
 | CFG013 | block | não | `notificacoes.teams.targets` no `hermes.yml` com chave que não é ID de target nem contexto (prefixo do ID antes de `-`) do repositório |
 | CFG014 | warn | — | ambiente com `smoke: true` e nenhum target do repositório com check em `alvos.smoke`: o smoke passa sem testar nada (ADR 0010) |
+| CFG015 | block | não | overlay que não dá para conferir: mais de um `kustomization` (ou outro nome) na pasta, em qualquer ambiente; em produção, também campo fora da lista, referência remota, fora do repositório ou da pasta, link simbólico ou submódulo (ADR 0029) |
 | POL001 | block | não | `seguranca` abaixo do piso da org |
 | CMT001 | block | não | título do PR (vira o assunto do squash e a versão; o corpo do PR vira o corpo) fora de Conventional Commits; PRs do próprio Hermes (branch `hermes/`) ficam de fora |
 | GOV001 | info | — | adoção: a base não tem `hermes.yml`, então vale o do head |
 | GOV002 | warn | — | `hermes ci` num repositório fora de `governanca.repositorios` do `hermes-org.yml`: sem ruleset com o check obrigatório `Hermes CI`, ambientes, auto-merge e squash com o título do PR. Peça ao time da plataforma para incluir o repositório e rodar `hermes setup org --apply`. Só aparece com o `hermes-org.yml` disponível; nunca bloqueia |
 | GOV008 | block | não | o PR adiciona waiver junto com outras mudanças |
 | GOV009 | block | não | o PR afrouxa `seguranca` em relação à base |
+| GOV010 | block | não | o PR afrouxa o `ciclo` do `hermes.yml` ou liga/renova o `modo_dev` sem a aprovação de um `aprovadores_padrao` da org no próprio PR (nem o autor, nem quem empurrou commit). Só o modo dev da org permite a etiqueta do autor. Lista completa no ADR 0030 |
 | WAI001 | warn | não | waiver expirado |
 | WAI002 | block | não | validade do waiver acima de `waivers.max_dias` da org |
 | WAI004 | block | não | waiver com `criado` no futuro (data UTC). Como `criado` não passa de hoje, o limite de `max_dias` vale também a partir de hoje |
 | WAI003 | block | não | waiver para regra que nunca pode ser dispensada |
-| ACE001 | block | não | PR da candidata sem aceite (UAT) de quem pode aceitar (o autor não conta) |
+| ACE001 | block | não | PR da candidata sem aceite (UAT) de quem pode aceitar (nem o autor, nem quem participou da entrega, ADR 0030) |
 | REL001 | block | não | o PR altera ou remove arquivo já liberado em `infra/releases/` |
-| REL002 | block | não | digest novo em overlay de produção fora de uma candidata aceita (ou do registro de um PR urgente de hotfix válido, ADR 0020) |
-| PRD001 | block | não | PR de promoção para produção sem APPROVED de aprovador permitido (o autor não conta). Comentário depois da aprovação não a anula; pedido de mudança e revisão descartada anulam. `aprovadores: []` herda `aprovadores_padrao` da org |
-| ENV001 | block | não | o PR altera overlay (`infra/kubernetes/kustomize/<alvo>/overlays/<env>/`), candidata ou aceite de um ambiente em `ciclo.entrega.pausar` da branch base. Descongele num PR próprio antes. O PR de rollback do Hermes (título `hermes: rollback`, branch `hermes/rollback-`) passa se só devolve overlays a digests que o ambiente já usou |
+| REL002 | block | não | digest novo em overlay de produção, ou imagem nova no render dela (ADR 0029), fora de uma candidata aceita (ou do registro de um PR urgente de hotfix válido, ADR 0020) |
+| PRD001 | block | não | PR que muda produção (arquivo do overlay ou o **render** dele, por base, patch ou componente, ADR 0029) sem APPROVED de aprovador permitido no commit head. Não contam o autor, quem pediu a promoção, quem empurrou commit no PR nem quem escreveu o código entregue (`governanca.quatro_olhos`, ADR 0030); a mensagem diz quem não contou e por quê. Comentário depois da aprovação não a anula; pedido de mudança e revisão descartada anulam. `aprovadores: []` herda `aprovadores_padrao` da org |
+| ENV001 | block | não | o PR altera overlay (`infra/kubernetes/kustomize/<alvo>/overlays/<env>/`), candidata ou aceite, ou o render (ADR 0029), de um ambiente em `ciclo.entrega.pausar` da branch base. Descongele num PR próprio antes. O PR de rollback do Hermes (título `hermes: rollback`, branch `hermes/rollback-`) passa se só devolve overlays a digests que o ambiente já usou |
 | HOT001 | block | não | PR de branch `hotfix/` com o hotfix desligado na base (falta `ciclo.hotfix` ou `hotfix_pr` em `ciclo.canais`, ou `hermes.yml` da base inválido) |
 | HOT002 | block | não | autor do PR `hotfix/` fora de `ciclo.hotfix.declarantes` (login ou time `<org>*<time>`) |
 | HOT003 | block | não | com `exigir_incidente`, título do PR `hotfix/` sem a chave do incidente (`[INC-123]`) |
 | HOT004 | block | não | título do PR `hotfix/` que não é `fix` ou tem `!`: hotfix só corrige (PATCH) |
 | HOT005 | block/warn | não | pós-mortem vencido (`posmortem_url` vazio depois de `posmortem_ate`) em `.hermes/hotfix/` da base. Bloqueia PR `hotfix/` novo; nos outros PRs e no push é aviso |
-| HOT006 | block | não | PR urgente do Hermes (`hermes: hotfix`, branch `hermes/hotfix-`) sem APPROVED de `ciclo.hotfix.aprovadores`; não contam o autor nem o declarante. Em modo dev vale a etiqueta `hermes:aprovado`. Substitui o PRD001 nesse PR |
+| HOT006 | block | não | PR urgente do Hermes (`hermes: hotfix`, branch `hermes/hotfix-`) sem APPROVED de `ciclo.hotfix.aprovadores`; não contam o autor, o declarante nem quem participou da entrega (ADR 0030). Em modo dev vale a etiqueta `hermes:aprovado`. Substitui o PRD001 nesse PR |
 | HOT007 | block | não | PR comum que cria, apaga ou altera `.hermes/hotfix/<N>.yml` além de preencher `posmortem_url` vazio com `https://...` |
-| HOT008 | block | não | PR urgente diferente do que o Hermes abriria: registro novo inválido, arquivo fora do hotfix, digest diferente do registro ou PR de origem que não é um `hotfix/` mergeado pelo declarante. Só sem HOT008 os digests do registro dispensam a candidata no REL002 |
+| HOT008 | block | não | PR urgente diferente do que o Hermes abriria: registro novo inválido, arquivo além do registro e, por target, do `kustomization.yaml` e do `hermes-origem.yaml`, overlay que muda mais que a imagem do registro ou PR de origem que não é um `hotfix/` mergeado pelo declarante. Só sem HOT008 os digests do registro dispensam a candidata no REL002 |
 | HOT009 | warn | — | `ciclo.hotfix` escrito, mas sem efeito: falta `hotfix_pr` em `ciclo.canais` ou um ambiente de produção |
 | LIN001 | block | não | PR ou push em `release/` com as linhas ligadas e nome fora de `release/<alvo>/X.Y` (ou `release/X.Y` na raiz), target inexistente ou hotfix desligado na main (ADR 0026) |
 | LIN002 | block | não | linha que não nasceu do commit de uma tag da série, série que avançou fora dela, commit de merge ou commit que não entrou por PR para a linha |
@@ -46,6 +48,7 @@
 | INF001 | block/warn | não | a infraestrutura falhou (Dagger, registry, API do GitHub, download de banco ou regras do scanner) e algo não pôde ser avaliado: código de saída 4, gate `error`. Reexecute o job. Em gate que não bloqueia no nível/modo, é aviso |
 | TST001 | block/warn | sim | build ou testes de um alvo falharam |
 | BLD001 | block/warn | não | o build da imagem de um alvo falhou: em PR, fila de merge ou dispatch, sem publicar; na main, ao publicar (aí sempre bloqueia). Registry ou rede fora do ar é INF001. A mensagem traz o fim do erro e o comando para reproduzir na raiz do repo: `docker build -f <alvo>/Dockerfile .` (ADR 0021) |
+| CAC001 | info | — | havia imagem publicada para o mesmo conteúdo, mas sem prova de que a main a construiu: foi reconstruída. Esperado uma vez por target ao atualizar o engine (ADR 0029) |
 | SEC001 | block | não | gitleaks encontrou segredo, inclusive em pasta de build versionada (`bin/`, `dist/`, `obj/`, `target/`...). `.gitleaks.toml`, `.gitleaksignore` e `gitleaks:allow` do repositório não dispensam |
 | SAS001 | block/warn | sim | Semgrep encontrou achado. `.semgrepignore` e `nosemgrep` do repositório não dispensam: use waiver |
 | ENG001 | info | — | gates do nível ainda não executados por esta versão do engine |
@@ -53,11 +56,12 @@
 | DEV002 | warn | — | modo desenvolvimento expirado: ignorado |
 | DEV003 | warn | — | modo desenvolvimento com validade acima de 90 dias: ignorado |
 | DEV004 | warn | — | `modo_dev` no `hermes.yml`, mas a org não permite (`governanca.modo_dev_no_repo`): ignorado |
+| DEV005 | warn | — | o modo dev deste repositório já usou o total acumulado (`governanca.modo_dev_total_dias`, padrão 180): ignorado. Renovar não reinicia; só a org estende (ADR 0030) |
 | VUL001 | block/warn | sim | Trivy: dependência com CVE HIGH/CRITICAL corrigível. `.trivyignore` e `trivy.yaml` do repositório não dispensam. Com CRITICAL no relatório, não é dispensável |
 | SCA001 | block/warn | sim | Trivy: licença proibida/restrita em dependência |
 | SBM001 | block/warn | sim | Syft não gerou o SBOM |
-| SIG001 | block/warn | não | cosign não assinou a imagem publicada (sem `id-token: write` ou sem identidade de assinatura conhecida, por exemplo); bloqueante: a imagem não é promovida |
-| SIG002 | block/warn | não | PR de overlay com digest sem assinatura do workflow do engine, numa tag de versão, em push da branch padrão deste repo (ou da linha registrada para o digest, ADR 0027) |
+| SIG001 | block/warn | não | cosign não assinou a imagem publicada (sem `id-token: write` ou sem identidade de assinatura conhecida, por exemplo); ou imagem reaproveitada sem a assinatura da main com o hash de conteúdo, que nunca é assinada de novo (ADR 0029); bloqueante: a imagem não é promovida |
+| SIG002 | block/warn | não | PR de overlay (ou que põe uma imagem no render da produção, ADR 0029) com digest sem assinatura do workflow do engine, numa tag de versão, em push da branch padrão deste repo (ou da linha registrada para o digest, ADR 0027) |
 | APR001 | warn | — | aprovação pendente com aprovador por time, e o CI sem token que leia membros de time: configure a App Hermes Leitura ou liste os usuários (ADR 0027) |
 
 ## Como um waiver dispensa um achado
@@ -69,4 +73,4 @@ repositório inteiro. O achado desse gate nesse target continua no relatório, c
 dispensáveis (coluna acima, incluindo os de `signature` e `build`) e vulnerabilidades CRITICAL
 (pelo relatório estruturado do Trivy, não pelo texto) nunca são dispensados.
 
-As regras de PR (CMT001, ENV001, ACE001, PRD001, REL001, REL002, HOT001 a HOT008 e LIN001 a LIN008) rodam no evento `pull_request` e, desde a v0.24.0, também na fila de merge (`merge_group`), contra a `main` atual (ADR 0018).
+As regras de PR (CMT001, ENV001, ACE001, PRD001, REL001, REL002, GOV010, HOT001 a HOT008 e LIN001 a LIN008) rodam no evento `pull_request` e, desde a v0.24.0, também na fila de merge (`merge_group`), contra a `main` atual (ADR 0018).

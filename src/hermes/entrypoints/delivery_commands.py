@@ -29,8 +29,10 @@ from hermes.domain.targets import discover_targets
 from hermes.entrypoints.event_context import (
     brand,
     changed_files,
+    dev_history,
     dev_mode,
     event_facts,
+    eyes_mode,
     org_text,
     repo_config,
 )
@@ -39,6 +41,7 @@ from hermes.entrypoints.notify_commands import flush, outbox_for
 from hermes.entrypoints.signing_commands import checked_report
 from hermes.entrypoints.tokens import automation_token
 from hermes.services.candidate import ReleaseContext, Tagger
+from hermes.services.four_eyes import Eyes
 from hermes.services.hotfix_pr import HotfixInput
 from hermes.services.maintenance_delivery import open_line_hotfix
 from hermes.services.on_demand import promote_on_demand, requested_targets
@@ -82,9 +85,17 @@ def _automation(args: argparse.Namespace) -> _Auto | ExitCode:
     if isinstance(granted, ExitCode):
         return granted
     config = repo_config(args, *org_text(args, slug))
-    prs = PullRequests(GitHubClient(granted.token), slug)
+    prs = PullRequests(GitHubClient(granted.token), slug, requested_by=_requesters())
     notes = (granted.warning,) if granted.warning else ()
     return _Auto(prs, config, os.environ.get("GITHUB_REF_NAME", "main"), notes)
+
+
+def _requesters() -> tuple[str, ...]:
+    """Quem disparou à mão (e quem reexecutou), para o rodapé dos commits (ADR 0030)."""
+    if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
+        return ()
+    names = (os.environ.get(n, "") for n in ("GITHUB_ACTOR", "GITHUB_TRIGGERING_ACTOR"))
+    return tuple(dict.fromkeys(n for n in names if n))
 
 
 def _off_default_branch() -> bool:
@@ -194,6 +205,12 @@ def _main_config_text(args: argparse.Namespace) -> str | None:
     return path.read_text(encoding="utf-8") if path.is_file() else None
 
 
+def _dev_mode(args: argparse.Namespace, slug: str) -> bool:
+    """Modo desenvolvimento pela main que está no checkout."""
+    history = dev_history(args, None)
+    return dev_mode(*org_text(args, slug), _main_config_text(args), history)[0]
+
+
 def _promote_on_demand(args: argparse.Namespace) -> int:
     """Promoção pedida à mão: abre o mesmo PR da cadeia automática para ``--ambiente``."""
     if _off_default_branch():
@@ -204,7 +221,7 @@ def _promote_on_demand(args: argparse.Namespace) -> int:
     prs, config, base = auto.prs, auto.config, auto.base
     _write_lines(list(auto.notes))
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
-    dev, _ = dev_mode(*org_text(args, slug), _main_config_text(args))
+    dev = _dev_mode(args, slug)
     actor = os.environ.get("GITHUB_ACTOR", "") or "desconhecido"
     outbox = outbox_for(args, slug, config)
     ctx = ReleaseContext(
@@ -282,10 +299,13 @@ def _run_promote(args: argparse.Namespace) -> int:
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     outbox = outbox_for(args, slug, config)
     hooks, smoke = _hooks(args, auto, facts.head_sha, outbox)
-    dev, _ = dev_mode(*org_text(args, slug), _main_config_text(args))
+    dev = _dev_mode(args, slug)
     changed = changed_files(args, facts)
     subject = repo.subject(facts.head_sha)
-    data = PromoteInput(config, facts, report, changed, base, subject, dev, _brand(args), outbox)
+    eyes = Eyes(eyes_mode(*org_text(args, slug)))
+    data = PromoteInput(
+        config, facts, report, changed, base, subject, dev, _brand(args), outbox, eyes
+    )
     try:
         lines = [*auto.notes, *promote(prs, Worktree(args.repo), data, hooks)]
     except SmokeUnavailableError as exc:

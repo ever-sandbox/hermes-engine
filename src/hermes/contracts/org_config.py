@@ -10,6 +10,8 @@ from typing import Literal
 from pydantic import ConfigDict, Field
 
 from hermes.contracts.common import Approver, EngineRef, RepoSlug, Slug, StrictModel
+from hermes.domain.dev_mode import TOTAL_DAYS
+from hermes.domain.four_eyes import EyesMode
 from hermes.domain.levels import GateMode, SecurityLevel
 from hermes.domain.notifications import NoticeEvent, NoticePrefs
 
@@ -74,12 +76,31 @@ class Governance(StrictModel):
         default=False,
         description="Repos podem ligar o próprio modo desenvolvimento (modo_dev no hermes.yml).",
     )
+    modo_dev_total_dias: int = Field(
+        default=TOTAL_DAYS,
+        ge=1,
+        le=730,
+        description=(
+            "Total acumulado de dias do modo dev de um repositório (ADR 0030): renovar não "
+            "reinicia. Só adicione depois que todos os repos usarem um engine que o conheça."
+        ),
+    )
     permitir_pat: bool = Field(
         default=True,
         description=(
             "Aceita o PAT (HERMES_PAT) quando não há token de App (ADR 0027). false: o engine só "
             "usa token de instalação de App. Só a org decide. Só adicione o campo depois que "
             "todos os repos usarem um engine que o conheça."
+        ),
+    )
+    quatro_olhos: EyesMode = Field(
+        default=EyesMode.ESTRITO,
+        description=(
+            "Quem aprova produção, aceite e hotfix (ADR 0030). estrito: não conta quem pediu, "
+            "quem empurrou commit no PR nem quem escreveu o código entregue; cruzado: quem "
+            "escreveu conta se cada commit tiver a aprovação de outra pessoa; sem_autoria: "
+            "escrever o código não impede; desligado: só o autor do PR não conta. Só adicione "
+            "depois que todos os repos usarem um engine que conheça o campo."
         ),
     )
     linhas_de_manutencao: bool = Field(

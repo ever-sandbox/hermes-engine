@@ -5,6 +5,7 @@ linha:    └── fix (cherry-pick)  = PR #7
 """
 
 import base64
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -75,7 +76,22 @@ class FakeGitHub(GitHubClient):
         self.pulls[number] = pr  # type: ignore[attr-defined]
         self.by_commit[sha] = [pr]  # type: ignore[attr-defined]
 
+    def _graphql(self, body: Any) -> Any:
+        """Autores: o do PR que gerou cada commit; o PR aberto só tem commit da automação."""
+        bot = {"nodes": [{"user": {"login": "hermes-pat"}}]}
+        commit = {"message": "x", "authors": bot, "committer": None}
+        page = {"hasNextPage": False, "endCursor": None}
+        commits = {"pageInfo": page, "nodes": [{"commit": commit}]}
+        found: dict[str, Any] = {"pullRequest": {"commits": commits}}
+        for name, sha in re.findall(r'(c\d+): object\(oid: "(\w+)"', body["query"]):
+            people = [p["user"]["login"] for p in self.by_commit.get(sha, [])]  # type: ignore[attr-defined]
+            found[name] = {"authors": {"nodes": [{"user": {"login": p}} for p in people]}}
+        return {"data": {"repository": found}}
+
     def get(self, path: str) -> Any:
+        if "/activity" in path:
+            head = self.pulls[9]["head"]["sha"]  # type: ignore[attr-defined]
+            return [{"actor": {"login": "hermes-pat"}, "after": head}]
         path = path.split("?", 1)[0].removeprefix("/repos/acme/loja")
         parts = path.strip("/").split("/")
         if parts[:2] == ["rules", "branches"]:
@@ -97,6 +113,8 @@ class FakeGitHub(GitHubClient):
         return None
 
     def call(self, method: str, path: str, body: Any = None) -> Any:
+        if path == "/graphql":
+            return self._graphql(body)
         if method == "POST" and path.endswith("/pulls"):
             self.created.append(body)  # type: ignore[attr-defined]
             return {"number": 50, "node_id": "n", "html_url": "https://example/pr/50"}

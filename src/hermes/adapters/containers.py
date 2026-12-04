@@ -220,6 +220,29 @@ class ContainerRunner:
         except dagger.DaggerError as exc:
             raise ToolError(_tail(str(exc))) from exc
 
+    async def render_overlay(self, directory: str) -> RunResult:
+        """``kustomize build`` de um overlay sob ``root``, sem rede; a saída inteira em ``report``.
+
+        Sem rede por dentro (proxy inexistente e git só local): referência remota que escape da
+        conferência estática falha em vez de ser baixada."""
+        started = time.monotonic()
+        try:
+            ctr = (
+                dag.container()
+                .from_(KUSTOMIZE_IMAGE)
+                .with_mounted_directory(SOURCE_MOUNT, dag.host().directory(str(self.root)))
+                .with_workdir(SOURCE_MOUNT)
+            )
+            for name in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+                ctr = ctr.with_env_variable(name, "http://127.0.0.1:9")
+            ctr = ctr.with_env_variable("NO_PROXY", "").with_env_variable(
+                "GIT_ALLOW_PROTOCOL", "none"
+            )
+            out = await ctr.with_exec(["build", directory], use_entrypoint=True).stdout()
+        except dagger.DaggerError as exc:
+            return _failed(exc, started)
+        return RunResult(True, 0, "", time.monotonic() - started, report=out)
+
     async def validate_overlay(self, directory: str) -> RunResult:
         """``kustomize build`` do overlay e ``kubeconform -strict`` do resultado."""
         started = time.monotonic()

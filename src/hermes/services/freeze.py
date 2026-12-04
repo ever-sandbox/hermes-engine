@@ -34,6 +34,8 @@ class FreezeCheck:
     read_head: Reader
     rollback: Callable[[], bool] = lambda: False
     """O PR é um rollback do Hermes com prova? (só consultado com ambiente congelado)"""
+    rendered: Sequence[tuple[str, str]] = ()
+    """(diretório do overlay, ambiente) cujo render o PR muda sem tocar no overlay (ADR 0029)."""
 
 
 def paused_in(read: Reader) -> tuple[str, ...]:
@@ -73,6 +75,7 @@ def touched_environments(check: FreezeCheck) -> Iterator[tuple[str, str]]:
         env = _environment_of(check, path)
         if env is not None:
             yield path, env
+    yield from check.rendered
 
 
 def frozen_environment_findings(check: FreezeCheck) -> list[Finding]:

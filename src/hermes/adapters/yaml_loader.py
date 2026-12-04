@@ -13,7 +13,14 @@ from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 from ruamel.yaml.events import AliasEvent
 
-__all__ = ["ContractError", "dump_yaml", "load_contract", "load_yaml", "parse_contract"]
+__all__ = [
+    "ContractError",
+    "dump_yaml",
+    "load_all_yaml",
+    "load_contract",
+    "load_yaml",
+    "parse_contract",
+]
 
 MAX_BYTES = 256 * 1024
 
@@ -41,6 +48,17 @@ def load_yaml(text: str, source: str) -> Any:
         _reject_aliases(text, source)
         return yaml.load(text)
     except YAMLError as exc:
+        msg = f"{source}: YAML inválido: {exc}"
+        raise ContractError(msg) from exc
+
+
+def load_all_yaml(text: str, source: str) -> list[Any]:
+    """Documentos de um manifesto renderizado (sem limite de tamanho: é saída de ferramenta)."""
+    yaml = YAML(typ="safe", pure=True)
+    yaml.allow_duplicate_keys = False
+    try:
+        return list(yaml.load_all(text))
+    except (YAMLError, ValueError) as exc:
         msg = f"{source}: YAML inválido: {exc}"
         raise ContractError(msg) from exc
 

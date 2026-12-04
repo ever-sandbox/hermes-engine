@@ -7,6 +7,8 @@ from typing import Any
 from urllib.parse import quote
 
 from hermes.adapters.github import GitHubClient, GitHubError
+from hermes.adapters.github_people import commit_people, pr_people
+from hermes.domain.four_eyes import PrPeople, request_message
 from hermes.domain.hermes_branches import in_family
 
 __all__ = ["HERMES_BRANCH_PREFIX", "BranchPr", "PrSummary", "PullRequests"]
@@ -61,6 +63,8 @@ class PullRequests:
     repo: str
     reader: GitHubClient | None = None
     """Lê membros de time (o ``GITHUB_TOKEN`` não lê); sem ele, usa ``gh`` (ADR 0027)."""
+    requested_by: tuple[str, ...] = ()
+    """Quem disparou à mão: vai no rodapé dos commits que o Hermes grava (ADR 0030)."""
 
     def open_branch_with_files(
         self, branch: str, from_sha: str, files: Mapping[str, str | None], message: str
@@ -133,6 +137,7 @@ class PullRequests:
         message: str,
         only_changed: bool = False,
     ) -> None:
+        message = request_message(message, self.requested_by)
         for path, content in files.items():
             current = self.gh.get(f"/repos/{self.repo}/contents/{path}?ref={branch}")
             if only_changed and content is not None and _content(current) == content:
@@ -268,11 +273,24 @@ class PullRequests:
             raise GitHubError(msg)
 
     def author_and_reviews(self, number: int) -> tuple[str, list[tuple[str, str]]]:
-        """Autor do PR e revisões (usuário, estado) em ordem cronológica."""
+        """Autor do PR e revisões (usuário, estado) em ordem cronológica.
+
+        Aprovação de um commit que não é mais o head vira ``STALE``: não conta (ADR 0030)."""
         pr = self.gh.get(f"/repos/{self.repo}/pulls/{number}") or {}
         reviews = self.gh.get_all(f"/repos/{self.repo}/pulls/{number}/reviews") or []
         author = str(pr.get("user", {}).get("login", ""))
-        return author, [(str(r["user"]["login"]), str(r["state"])) for r in reviews]
+        head = str((pr.get("head") or {}).get("sha", ""))
+        # Conta apagada: a API devolve user nulo; a revisão não é de ninguém.
+        kept = [r for r in reviews if r.get("user")]
+        return author, [(str(r["user"]["login"]), _review_state(r, head)) for r in kept]
+
+    def participants(self, number: int) -> PrPeople:
+        """Quem participou do PR (pushes, commits e pedido)."""
+        return pr_people(self.gh, self.repo, number)
+
+    def commit_people(self, shas: Sequence[str]) -> dict[str, frozenset[str]]:
+        """Commit -> quem o escreveu."""
+        return commit_people(self.gh, self.repo, shas)
 
     def pr_for_commit(self, sha: str) -> int | None:
         """PR cujo merge gerou o commit (squash), se houver."""
@@ -326,6 +344,12 @@ class PullRequests:
             elif event.get("event") == "unlabeled":
                 actors.clear()
         return actors
+
+
+def _review_state(review: Mapping[str, Any], head: str) -> str:
+    state = str(review["state"])
+    current = bool(head) and review.get("commit_id") == head
+    return state if state != "APPROVED" or current else "STALE"
 
 
 def _content(found: Any) -> str | None:

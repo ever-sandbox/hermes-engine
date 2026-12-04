@@ -32,3 +32,5 @@ aceito não é editado: é substituído por outro.
 | [0025](0025-canais-do-teams-por-contexto.md) | Canais do Teams por contexto (org → repo → target) | aceito |
 | [0026](0026-linha-de-manutencao.md) | Linha de manutenção `release/X.Y` | aceito |
 | [0027](0027-github-apps.md) | GitHub Apps no lugar do PAT, com PAT de reserva | aceito |
+| [0029](0029-cache-e-producao-conferidos.md) | Cache com prova e produção conferida pelo render | aceito |
+| [0030](0030-quem-pode-aprovar.md) | Quem pode aprovar: quatro olhos e ciclo protegido pela org | aceito |

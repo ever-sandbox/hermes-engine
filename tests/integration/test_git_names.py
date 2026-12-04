@@ -43,3 +43,19 @@ def test_ci_hands_the_versioned_build_folders_to_the_secret_scan(tmp_path: Path)
     opts = _with_overlays(repo, Worktree(tmp_path), ctx, None, ())
     assert opts is not None
     assert opts.scan_paths == ("web/dist",)
+
+
+def test_diff_and_tree_bring_names_outside_ascii_whole(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "config", "user.email", "dev@example.com")
+    git(tmp_path, "config", "user.name", "dev")
+    git(tmp_path, "commit", "-q", "--allow-empty", "-m", "x")
+    base = GitRepo(tmp_path).resolve("HEAD")
+    (tmp_path / "ajusté.yaml").write_text("x")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-qm", "y")
+    repo = GitRepo(tmp_path)
+    assert repo.changed_files(base, "HEAD") == ("ajusté.yaml",)
+    assert [p for p, _ in repo.tree_entries("HEAD", ())] == ["ajusté.yaml"]
+    (entry,) = repo.entries("HEAD")
+    assert (entry.mode, repo.blob(entry.blob)) == ("100644", b"x")

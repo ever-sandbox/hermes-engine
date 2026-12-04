@@ -41,6 +41,7 @@ def report_origins(report: HermesReport, digests: Mapping[str, object]) -> dict[
             report.run.url,
             a.signed,
             version=a.version,
+            content_hash=a.content_hash,
         )
         for a in report.artifacts
         if a.target in digests

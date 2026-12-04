@@ -4,6 +4,18 @@
       "additionalProperties": false,
       "description": "Imagem publicada; referenciada sempre por digest.",
       "properties": {
+        "content_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Hash"
+        },
         "digest": {
           "pattern": "^sha256:[a-f0-9]{64}$",
           "title": "Digest",

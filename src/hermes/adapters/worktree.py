@@ -1,11 +1,12 @@
 """Leitura e escrita de arquivos na cópia de trabalho, sempre confinadas à raiz do repo."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 from typing import Protocol
 
-__all__ = ["FileTree", "Worktree", "read_template", "write_output"]
+__all__ = ["FileTree", "Worktree", "read_template", "write_files", "write_output"]
 
 
 class FileTree(Protocol):
@@ -64,6 +65,17 @@ class Worktree:
 def read_template(name: str) -> str:
     """Template empacotado em ``hermes/templates``."""
     return (files("hermes") / "templates" / name).read_text(encoding="utf-8")
+
+
+def write_files(root: Path, files: Mapping[str, bytes]) -> None:
+    """Grava arquivos (caminhos relativos) sob uma pasta temporária, sem sair dela."""
+    for rel, content in files.items():
+        path = (root / rel).resolve()
+        if not path.is_relative_to(root.resolve()):
+            msg = f"{rel}: caminho fora da pasta."
+            raise ValueError(msg)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
 
 
 def write_output(path: Path, content: str, append: bool = False) -> None:

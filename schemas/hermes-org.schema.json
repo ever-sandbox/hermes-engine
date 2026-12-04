@@ -53,6 +53,17 @@
       "title": "EngineSource",
       "type": "object"
     },
+    "EyesMode": {
+      "description": "Quanto a org exige de quem aprova produção, aceite e hotfix.",
+      "enum": [
+        "estrito",
+        "cruzado",
+        "sem_autoria",
+        "desligado"
+      ],
+      "title": "EyesMode",
+      "type": "string"
+    },
     "GateMode": {
       "description": "Como um gate bloqueante se comporta durante a adoção: observa, avisa ou bloqueia.",
       "enum": [
@@ -107,11 +118,24 @@
           "title": "Modo Dev No Repo",
           "type": "boolean"
         },
+        "modo_dev_total_dias": {
+          "default": 180,
+          "description": "Total acumulado de dias do modo dev de um repositório (ADR 0030): renovar não reinicia. Só adicione depois que todos os repos usarem um engine que o conheça.",
+          "maximum": 730,
+          "minimum": 1,
+          "title": "Modo Dev Total Dias",
+          "type": "integer"
+        },
         "permitir_pat": {
           "default": true,
           "description": "Aceita o PAT (HERMES_PAT) quando não há token de App (ADR 0027). false: o engine só usa token de instalação de App. Só a org decide. Só adicione o campo depois que todos os repos usarem um engine que o conheça.",
           "title": "Permitir Pat",
           "type": "boolean"
+        },
+        "quatro_olhos": {
+          "$ref": "#/$defs/EyesMode",
+          "default": "estrito",
+          "description": "Quem aprova produção, aceite e hotfix (ADR 0030). estrito: não conta quem pediu, quem empurrou commit no PR nem quem escreveu o código entregue; cruzado: quem escreveu conta se cada commit tiver a aprovação de outra pessoa; sem_autoria: escrever o código não impede; desligado: só o autor do PR não conta. Só adicione depois que todos os repos usarem um engine que conheça o campo."
         },
         "repositorios": {
           "default": [],
@@ -345,7 +369,9 @@
         "linhas_de_manutencao": false,
         "modo_dev": null,
         "modo_dev_no_repo": false,
+        "modo_dev_total_dias": 180,
         "permitir_pat": true,
+        "quatro_olhos": "estrito",
         "repositorios": []
       }
     },

@@ -78,3 +78,6 @@ ciclo:
   da aprovação de hotfix e, nos níveis com assinatura, do SIG002.
 - Dois hotfixes ao mesmo tempo ganham números diferentes (o Hermes olha os PRs urgentes
   abertos).
+
+**Atualização.** O HOT008 confere a lista exata de arquivos e o HOT006 aplica os quatro olhos
+([ADR 0029](0029-cache-e-producao-conferidos.md) e [ADR 0030](0030-quem-pode-aprovar.md)).

@@ -116,6 +116,8 @@ class Artifact(StrictModel):
     """Assinada pelo workflow do engine (cosign keyless) nesta execução."""
     version: str | None = None
     """Versão SemVer do target neste build (ADR 0013)."""
+    content_hash: str | None = None
+    """Hash do conteúdo que a main construiu: vínculo do cache (ADR 0029). Linha não tem."""
 
 
 class VersionInfo(StrictModel):

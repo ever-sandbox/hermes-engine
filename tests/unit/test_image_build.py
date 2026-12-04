@@ -3,10 +3,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from hermes.adapters.containers import RunResult
+from hermes.adapters.containers import CosignAccess, RunResult
 from hermes.contracts.report import GateResult
 from hermes.domain.findings import ExitCode, Finding, Severity, exit_code_for
 from hermes.domain.levels import Enforcement, Gate
+from hermes.domain.signature import SignerIdentity
 from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Stack, Target
 from hermes.services.execute import ExecOptions, _images_or_build
@@ -54,6 +55,15 @@ class FakeRunner:
             log = DIGEST if self.cached else self.lookup
             return RunResult(self.cached, 0 if self.cached else 1, log, 0)
         return RunResult(True, 0, "", 0.1)
+
+    async def cosign(self, args: Sequence[str], ref: str, access: CosignAccess) -> RunResult:
+        return RunResult(True, 0, "", 0.1)
+
+
+SIGNED = {
+    "signature": Enforcement.BLOCK,
+    "signer": SignerIdentity("acme/hermes-engine", "acme/loja"),
+}
 
 
 def _repo(tmp_path: Path) -> Path:
@@ -117,6 +127,7 @@ def test_trusted_push_publishes_as_before_and_does_not_dry_build(tmp_path: Path)
         publish=True,
         token="t",
         hashes={"api": "d" * 40},
+        **SIGNED,  # type: ignore[arg-type]
     )
     artifacts, reused, judged = _go(runner, _repo(tmp_path), opts)
     assert runner.built == []
@@ -136,6 +147,7 @@ def test_trusted_push_reuses_cached_image_without_building(tmp_path: Path) -> No
         publish=True,
         token="t",
         hashes={"api": "d" * 40, "web": "e" * 40},
+        **SIGNED,  # type: ignore[arg-type]
     )
     artifacts, reused, _ = _go(runner, _repo(tmp_path), opts)
     assert (runner.built, runner.published) == ([], [])
@@ -151,6 +163,7 @@ def _push() -> ExecOptions:
         publish=True,
         token="t",
         hashes={"api": "d" * 40, "web": "e" * 40},
+        **SIGNED,  # type: ignore[arg-type]
     )
 
 

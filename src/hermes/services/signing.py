@@ -12,7 +12,7 @@ from hermes.contracts.report import Artifact, FindingModel, GateResult, HermesRe
 from hermes.domain.findings import Severity, exit_code_for
 from hermes.domain.levels import Enforcement, Gate, ResolvedSecurity
 from hermes.domain.signature import SignerIdentity
-from hermes.domain.status import CheckStatus
+from hermes.domain.status import CacheStatus, CheckStatus
 from hermes.services.signature import Judged, SignatureJob, run_signature
 
 __all__ = ["sign_report", "signed_report"]
@@ -24,7 +24,13 @@ def _job(report: HermesReport, identity: SignerIdentity, access: CosignAccess) -
     if security is not None:
         resolved = ResolvedSecurity(security.level, security.mode, ())
         enforcement = resolved.effective_gates()[Gate.SIGNATURE]
-    return SignatureJob(identity, access, enforcement, report.artifacts)
+    return SignatureJob(
+        identity,
+        access,
+        enforcement,
+        report.artifacts,
+        reused=frozenset(t.id for t in report.plan.targets if t.cache is CacheStatus.REUSED),
+    )
 
 
 def _placeholder(gate: GateResult) -> bool:

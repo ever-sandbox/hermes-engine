@@ -66,6 +66,8 @@ class Origin:
     """Candidata aceita que trouxe o digest para o ambiente (só em produção)."""
     version: str | None = None
     """Versão SemVer do target no build do digest (ADR 0013)."""
+    content_hash: str | None = None
+    """Hash do conteúdo que gerou o digest: sem assinatura, é a prova do cache (ADR 0029)."""
 
     def to_doc(self) -> dict[str, Any]:
         """Documento do ``hermes-origem.yaml``."""
@@ -78,6 +80,7 @@ class Origin:
             "assinada": self.signed,
             **({"candidata": self.candidate} if self.candidate is not None else {}),
             **({"versao": self.version} if self.version else {}),
+            **({"hash_conteudo": self.content_hash} if self.content_hash else {}),
         }
 
     @classmethod
@@ -92,6 +95,7 @@ class Origin:
             signed=bool(doc.get("assinada", False)),
             candidate=int(doc["candidata"]) if doc.get("candidata") is not None else None,
             version=str(doc["versao"]) if doc.get("versao") else None,
+            content_hash=str(doc["hash_conteudo"]) if doc.get("hash_conteudo") else None,
         )
 
 

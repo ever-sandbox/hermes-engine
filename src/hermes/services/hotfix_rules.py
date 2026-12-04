@@ -6,13 +6,14 @@ para passar. Sem ``hermes.yml`` válido na base, o hotfix fica desligado (falha 
 """
 
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.yaml_loader import ContractError, load_yaml, parse_contract
 from hermes.contracts.repo_config import Channel, HermesRepoConfig, HotfixPolicy
 from hermes.domain.findings import Finding
+from hermes.domain.four_eyes import ApprovalState
 from hermes.domain.freeze import PrIdentity
 from hermes.domain.hotfix import (
     HotfixRecord,
@@ -28,7 +29,8 @@ from hermes.domain.hotfix_rules import (
     overdue_finding,
     record_edit_finding,
 )
-from hermes.services.approvals import approvers_of, is_allowed
+from hermes.services.approvals import approval_state, is_allowed
+from hermes.services.four_eyes import Eyes
 from hermes.services.hotfix_integrity import LineGate, UrgentPr, verify_urgent_pr
 from hermes.services.snapshot import CONFIG_FILE
 
@@ -117,6 +119,8 @@ class HotfixCheck:
     dev_mode: bool = False
     line_gate: LineGate | None = None
     """Confere registro vindo de linha de manutenção (ADR 0026); ``None`` = desligadas."""
+    eyes: Eyes | None = None
+    """Quatro olhos da entrega (ADR 0030)."""
 
 
 @dataclass(frozen=True)
@@ -147,9 +151,8 @@ def _record_edits(check: HotfixCheck) -> list[Finding]:
     return findings
 
 
-def _approved(prs: PullRequests, check: HotfixCheck, policy: HotfixPolicy, declarant: str) -> bool:
-    approved = approvers_of(prs, check.pr.number, policy.aprovadores, check.dev_mode)
-    return any(check.dev_mode or user != declarant for user in approved)
+def _approval(prs: PullRequests, check: HotfixCheck, policy: HotfixPolicy) -> ApprovalState:
+    return approval_state(prs, check.pr.number, policy.aprovadores, check.dev_mode, check.eyes)
 
 
 def _urgent(prs: PullRequests, check: HotfixCheck, base: BaseHotfix) -> HotfixOutcome:
@@ -160,16 +163,17 @@ def _urgent(prs: PullRequests, check: HotfixCheck, base: BaseHotfix) -> HotfixOu
         base_files=check.base_files,
         base_records=records_in(check.read_base, check.base_files),
         read_head=check.read_head,
+        read_base=check.read_base,
         line_gate=check.line_gate,
     )
     record, problems = verify_urgent_pr(prs, urgent)
     if record is None or base.policy is None:
         return HotfixOutcome(tuple(problems))
     findings = list(problems)
-    if not _approved(prs, check, base.policy, record.declarant):
-        findings.append(
-            approval_finding(check.pr.number, base.policy.aprovadores, record.declarant)
-        )
+    state = _approval(prs, check, base.policy)
+    if not any(check.dev_mode or user != record.declarant for user in state.valid):
+        missing = approval_finding(check.pr.number, base.policy.aprovadores, record.declarant)
+        findings.append(replace(missing, message=missing.message + state.note))
     released = record.digests.items() if not problems else ()
     return HotfixOutcome(tuple(findings), frozenset((t, d) for t, (_, d) in released))
 

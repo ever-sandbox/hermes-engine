@@ -95,3 +95,14 @@ entrega**. Não há serviço, banco nem comando agendado.
 - Sem push novo e sem reexecução, uma entrega que falhou fica parada (avisos no Teams, ADR 0024).
 - Quem escreve no repo pode publicar um status falso. O pior efeito é não refazer uma etapa ou
   repetir uma idempotente.
+
+**Atualização: um commit por PR.** Abrir ou atualizar um PR do Hermes grava a branch inteira pela Git
+Data API (árvore, commit e, por último, a ref). Antes era um commit e um push por arquivo: com muitos
+targets, a atividade da branch passava do limite da checagem de quatro olhos (ADR 0030), e uma queda
+deixava a branch pela metade.
+- A branch nasce já com os arquivos. Completar acrescenta um commit, sem forçar a ref: push de outra
+  pessoa no meio faz a execução falhar em vez de ser apagado.
+- Nada difere = nenhum commit novo (a aprovação continua). Rodapés, reexecução e remoção de arquivo
+  não mudaram. Branch pela metade de um engine anterior é completada.
+- Mesma permissão (Contents: write) e mesma autoria: o commit não informa autor, então vale a conta
+  do token. O GitHub assina o da App; o do PAT continua sem assinatura, como antes.

@@ -303,12 +303,9 @@ def test_files_are_written_with_the_request() -> None:
 
     class Hub(FakeHub):
         def call(self, method: str, path: str, body: Any = None) -> Any:
-            if "/contents/" in path:
+            if path.endswith("/git/commits"):
                 sent.append(body["message"])
             return super().call(method, path, body)
-
-        def get(self, path: str) -> Any:
-            return None
 
     prs = PullRequests(Hub(), REPO, requested_by=("ana",))
     prs.open_branch_with_files(rollback_branch("prod", C1), C1, {"a": "1"}, "hermes: rollback")

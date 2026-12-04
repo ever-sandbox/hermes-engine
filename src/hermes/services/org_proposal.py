@@ -38,9 +38,7 @@ def propose(gh: GitHubClient, repo: str, files: Mapping[str, str]) -> None:
     """Branch a partir da padrão com os arquivos e o PR (um só; o aberto é atualizado)."""
     prs, base = PullRequests(gh, repo), _default_branch(gh, repo)
     head = str(gh.call("GET", f"/repos/{repo}/git/ref/heads/{base}")["object"]["sha"])
-    write = (
-        prs.rebase_branch_with_files if prs.branch_exists(BRANCH) else prs.open_branch_with_files
-    )
+    write = prs.rewrite_branch if prs.branch_exists(BRANCH) else prs.open_branch_with_files
     write(BRANCH, head, dict(files), _TITLE)
     if _open_number(prs) is None:
         prs.create(BRANCH, base, _TITLE, _BODY)

@@ -165,10 +165,12 @@ def test_protected_org_repo_gets_a_pull_request_instead_of_a_write() -> None:
     calls = gh.calls  # type: ignore[attr-defined]
     assert ("POST", "/repos/acme/.github/pulls") in calls
     assert not any(method == "WRITE" for method, _ in calls)
-    assert all(
-        "/contents/" not in p or b["branch"] == "hermes/governanca"
-        for (_, p), b in zip(calls, gh.bodies, strict=True)
-    )  # type: ignore[attr-defined]
+    refs = [
+        b
+        for (_, p), b in zip(calls, gh.bodies, strict=True)  # type: ignore[attr-defined]
+        if p.endswith("/git/refs")
+    ]
+    assert refs == [{"ref": "refs/heads/hermes/governanca", "sha": "commits-novo"}]
 
 
 def test_unprotected_org_repo_is_written_directly() -> None:

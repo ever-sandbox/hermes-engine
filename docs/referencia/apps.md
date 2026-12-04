@@ -9,7 +9,7 @@ só com o `HERMES_PAT`, com um aviso `⚠` em cada entrega.
 
 | Permissão | Para quê (endpoint) |
 |---|---|
-| Contents: write | branch e arquivos do PR (`POST /git/refs`, `PATCH /git/refs/...`, `PUT /contents/...`, `DELETE /git/refs/...`), tag e Release (`POST /git/refs`, `POST /releases`) |
+| Contents: write | branch e arquivos do PR num commit só (`POST /git/trees`, `POST /git/commits`, `POST` e `PATCH /git/refs`, `DELETE /git/refs/...`), tag e Release (`POST /git/refs`, `POST /releases`) |
 | Pull requests: write | `POST` e `PATCH /pulls`, `POST /pulls/{n}/requested_reviewers`, comentário e etiqueta em PR (`POST /issues/{n}/comments`, `/labels`), auto-merge (GraphQL `enablePullRequestAutoMerge`, junto com Contents) |
 | Members (org): read | revisão pedida a um time (`team_reviewers`) e `GET /orgs/{org}/teams/{time}/memberships/{user}` |
 | Metadata: read | obrigatória em toda App |

@@ -6,6 +6,7 @@ Falha fechado: clone raso (shallow) ou revisão inexistente viram ``GitError``, 
 
 import subprocess
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 __all__ = ["GitError", "GitRepo", "GitTree", "TreeEntry"]
@@ -83,6 +84,12 @@ class GitRepo:
         """Commits (mais recente primeiro) que alteraram o arquivo até ``rev``."""
         out = self._run("log", f"-{limit}", "--format=%H", rev, "--", path)
         return tuple(line for line in out.splitlines() if line)
+
+    def dated_history(self, rev: str, path: str) -> tuple[tuple[str, date], ...]:
+        """(commit, dia em UTC) da linha principal que mudaram o arquivo, do mais recente."""
+        out = self._run("log", "--first-parent", "--format=%H %ct", rev, "--", path)
+        pairs = (line.split() for line in out.splitlines() if line)
+        return tuple((sha, datetime.fromtimestamp(int(ts), UTC).date()) for sha, ts in pairs)
 
     def tree_entries(self, rev: str, paths: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
         """(caminho, blob) dos arquivos versionados em ``paths`` na revisão."""

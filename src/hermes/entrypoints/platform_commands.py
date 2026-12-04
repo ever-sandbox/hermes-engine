@@ -32,6 +32,7 @@ from hermes.domain.tokens import fallback_warning
 from hermes.entrypoints.event_context import (
     brand,
     changed_files,
+    dev_history,
     dev_mode,
     event_facts,
     governance_findings,
@@ -40,6 +41,7 @@ from hermes.entrypoints.event_context import (
     run_url,
     trusted_repo_text,
 )
+from hermes.entrypoints.loosening_context import cycle_loosening, org_approvers
 from hermes.entrypoints.maintenance_context import (
     LineEvent,
     is_proven_rollback,
@@ -162,8 +164,10 @@ def _approval_findings(
     )
     rollback = is_proven_rollback(args, facts)
     lost = [] if rollback else main_regressions(args, check, hotfix.allowed, gate is not None)
-    found = [*hotfix.findings, *production, *release_findings(prs, check), *lost]
-    return [*found, *team_warning(config, found, prs.reader is not None)]
+    loosened = cycle_loosening(args, facts, prs, org)
+    found = [*hotfix.findings, *production, *release_findings(prs, check), *lost, *loosened]
+    readable = prs.reader is not None
+    return [*found, *team_warning(config, found, readable, org_approvers(org))]
 
 
 def _overdue_findings(args: argparse.Namespace, facts: EventFacts) -> list[Finding]:
@@ -236,7 +240,8 @@ def _evaluate(args: argparse.Namespace) -> int:
     facts = event_facts(args)
     line = line_event(args, facts, (org, org_source))
     trusted = line.main_text if line else trusted_repo_text(args, facts)
-    dev, dev_findings = dev_mode(org, org_source, trusted)
+    history = dev_history(args, line.main if line else facts.base_sha)
+    dev, dev_findings = dev_mode(org, org_source, trusted, history)
     title = title_finding(facts.pr_title, facts.pr_branch)
     render = RenderOutcome() if line else environment_changes(args, facts, (org, org_source))
     approvals = (

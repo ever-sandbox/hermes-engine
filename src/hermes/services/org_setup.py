@@ -17,7 +17,7 @@ from hermes.contracts.org_config import HermesOrgConfig
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.branch_protection import desired_lines_ruleset
 from hermes.domain.callers import TEAMS_SECRETS, missing_teams_secrets
-from hermes.domain.dev_mode import ruleset_approvals
+from hermes.domain.dev_mode import TOTAL_DAYS, ruleset_approvals, used_days
 from hermes.domain.environments import LINE_PATTERNS
 from hermes.domain.maintenance import lines_on
 from hermes.domain.org_setup import (
@@ -37,6 +37,7 @@ from hermes.services.app_setup import (
     app_steps,
     pat_steps,
 )
+from hermes.services.dev_history import api_history
 from hermes.services.org_proposal import needs_pr, proposal_step
 from hermes.services.scaffold import CALLER_FILES
 from hermes.services.setup_step import Step
@@ -216,14 +217,26 @@ class _Gov:
     lines: bool = False
     """Padrão da org para as linhas de manutenção (ADR 0026)."""
     engine_repo: str = ""
+    repo_dev_total: int = TOTAL_DAYS
+    """Total acumulado de dias do modo dev de um repo (ADR 0031)."""
 
 
-def _repo_spec(gov: _Gov, config: HermesRepoConfig | str) -> tuple[GovernanceSpec, str]:
+def _exhausted(gh: GitHubClient, repo: str, gov: _Gov, declared: bool) -> bool:
+    """O repo já gastou o total acumulado do modo dev? (só lê o histórico se ele o declara)"""
+    if not (declared and gov.repo_dev_allowed):
+        return False
+    return used_days(api_history(gh, repo), gov.today) > gov.repo_dev_total
+
+
+def _repo_spec(
+    gh: GitHubClient, repo: str, gov: _Gov, config: HermesRepoConfig | str
+) -> tuple[GovernanceSpec, str]:
     """Governança do repo: em modo dev (ADR 0022), sem aprovação obrigatória."""
     dev = None if isinstance(config, str) else config.modo_dev
     until = dev.expira if dev is not None and dev.autoaprovacao else None
+    spent = _exhausted(gh, repo, gov, until is not None)
     approvals, active = ruleset_approvals(
-        gov.spec.approvals, until, gov.repo_dev_allowed, gov.today
+        gov.spec.approvals, until, gov.repo_dev_allowed, gov.today, spent
     )
     note = f"; 0 aprovações (modo desenvolvimento até {active})" if active else ""
     return replace(gov.spec, approvals=approvals), note
@@ -235,7 +248,7 @@ def _line_ruleset(
     """Proteção de ``release/**``, só com as linhas ligadas (desligar não a remove)."""
     own = None if isinstance(config, str) else config.ciclo.linhas_de_manutencao
     if lines_on(gov.lines, own):
-        spec, note = _repo_spec(gov, config)
+        spec, note = _repo_spec(gh, repo, gov, config)
         yield _ruleset(gh, repo, desired_lines_ruleset(spec), note, "ruleset das linhas")
 
 
@@ -289,7 +302,7 @@ def _repo_steps(gh: GitHubClient, repo: str, gov: _Gov, plan: _Plan) -> None:
         plan.steps.append(Step("pular", repo, detail))
         return
     config = _repo_config(gh, repo)
-    spec, note = _repo_spec(gov, config)
+    spec, note = _repo_spec(gh, repo, gov, config)
     plan.steps += [
         _merge_settings(gh, repo, info),
         _security(gh, repo, info),
@@ -349,6 +362,7 @@ def plan_setup(
         today or date.today(),
         gov.linhas_de_manutencao,
         config.engine.repo,
+        gov.modo_dev_total_dias,
     )
     plan = _Plan([], [])
     for name in gov.repositorios:

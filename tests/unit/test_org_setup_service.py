@@ -2,7 +2,10 @@ from datetime import date
 from functools import partial
 from typing import Any
 
+import pytest
+
 from hermes.adapters.worktree import read_template
+from hermes.domain.dev_mode import DevDeclaration
 from hermes.domain.org_setup import GovernanceSpec, desired_ruleset
 from hermes.services.app_setup import DELIVERY
 from hermes.services.org_setup import apply_steps, plan_setup
@@ -165,6 +168,17 @@ def test_repo_dev_mode_without_org_permission_keeps_minimum() -> None:
 def test_repo_without_dev_mode_keeps_minimum() -> None:
     _, approvals = _ruleset(ORG_STRICT, HERMES_YML)
     assert approvals == 1
+
+
+def test_repo_that_spent_its_dev_days_goes_back_to_the_org_minimum(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spent = [DevDeclaration(date(2026, 1, 1), date(2026, 3, 30)), DevDeclaration(TODAY, None)]
+    monkeypatch.setattr("hermes.services.org_setup.api_history", lambda *_: spent)
+    assert _ruleset(ORG_STRICT, HERMES_DEV)[1] == 0  # 89 dias, abaixo do total
+    tight = ORG_STRICT.replace("modo_dev_no_repo", "modo_dev_total_dias: 80\n  modo_dev_no_repo")
+    detail, approvals = _ruleset(tight, HERMES_DEV)
+    assert (approvals, "modo desenvolvimento" in detail) == (1, False)
 
 
 def test_secret_scanning_is_turned_on() -> None:

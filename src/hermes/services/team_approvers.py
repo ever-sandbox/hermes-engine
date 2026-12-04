@@ -7,24 +7,27 @@ from hermes.domain.findings import Finding, FindingClass, Severity
 
 __all__ = ["team_warning"]
 
-_APPROVAL_RULES = ("PRD", "ACE", "HOT", "LIN")
+_APPROVAL_RULES = ("PRD", "ACE", "HOT", "LIN", "GOV010")
 
 
-def _teams(config: HermesRepoConfig) -> list[str]:
+def _teams(config: HermesRepoConfig, org: Sequence[str]) -> list[str]:
     cycle = config.ciclo
-    people = [a for env in cycle.ambientes for a in (*env.aprovadores, *env.aceite)]
+    people = [*org, *(a for env in cycle.ambientes for a in (*env.aprovadores, *env.aceite))]
     if cycle.hotfix is not None:
         people += [*cycle.hotfix.declarantes, *cycle.hotfix.aprovadores]
     return sorted({p for p in people if "*" in p})
 
 
 def team_warning(
-    config: HermesRepoConfig, findings: Sequence[Finding], can_read: bool
+    config: HermesRepoConfig,
+    findings: Sequence[Finding],
+    can_read: bool,
+    org: Sequence[str] = (),
 ) -> list[Finding]:
     """Aviso ao lado de uma aprovação pendente: o ``GITHUB_TOKEN`` não lê membros de time, então
     quem aprova só por ser do time não é reconhecido."""
     waiting = any(f.rule_id.startswith(_APPROVAL_RULES) for f in findings)
-    teams = _teams(config)
+    teams = _teams(config, org if any(f.rule_id == "GOV010" for f in findings) else ())
     if can_read or not waiting or not teams:
         return []
     names = ", ".join(teams)

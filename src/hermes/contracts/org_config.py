@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import ConfigDict, Field
 
 from hermes.contracts.common import Approver, EngineRef, RepoSlug, Slug, StrictModel
+from hermes.domain.dev_mode import TOTAL_DAYS
 from hermes.domain.four_eyes import EyesMode
 from hermes.domain.levels import GateMode, SecurityLevel
 from hermes.domain.notifications import NoticeEvent, NoticePrefs
@@ -74,6 +75,15 @@ class Governance(StrictModel):
     modo_dev_no_repo: bool = Field(
         default=False,
         description="Repos podem ligar o próprio modo desenvolvimento (modo_dev no hermes.yml).",
+    )
+    modo_dev_total_dias: int = Field(
+        default=TOTAL_DAYS,
+        ge=1,
+        le=730,
+        description=(
+            "Total acumulado de dias do modo dev de um repositório (ADR 0031): renovar não "
+            "reinicia. Só adicione depois que todos os repos usarem um engine que o conheça."
+        ),
     )
     permitir_pat: bool = Field(
         default=True,

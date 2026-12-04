@@ -3,8 +3,10 @@
 import argparse
 import json
 import os
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import date
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -16,17 +18,25 @@ from hermes.contracts.org_config import HermesOrgConfig, Identity
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.branding import Brand
 from hermes.domain.ci_event import EventFacts, facts_from_event, head_branch
-from hermes.domain.dev_mode import DevModeSources, effective_dev_mode
+from hermes.domain.dev_mode import (
+    TOTAL_DAYS,
+    DevDeclaration,
+    DevModeSources,
+    effective_dev_mode,
+    used_days,
+)
 from hermes.domain.findings import Finding
 from hermes.domain.four_eyes import EyesMode
 from hermes.domain.org_setup import ungoverned_finding
 from hermes.entrypoints.tokens import NO_ORG_ENV, ORG_FILE, read_token_env
 from hermes.services.approvals import with_org_approvers
+from hermes.services.dev_history import git_history
 
 __all__ = [
     "NO_ORG_ENV",
     "brand",
     "changed_files",
+    "dev_history",
     "dev_mode",
     "event_facts",
     "eyes_mode",
@@ -36,6 +46,8 @@ __all__ = [
     "run_url",
     "trusted_repo_text",
 ]
+
+DevHistory = Callable[[], Sequence[DevDeclaration]]
 
 
 def event_facts(args: argparse.Namespace) -> EventFacts:
@@ -155,8 +167,13 @@ def _repo_dev_until(repo_text: str | None) -> date | None:
     return dev.expira if dev is not None and dev.autoaprovacao else None
 
 
+def dev_history(args: argparse.Namespace, rev: str | None) -> DevHistory:
+    """Histórico do modo dev na linha principal (``rev``: base do PR ou commit da main)."""
+    return partial(git_history, GitRepo(args.repo), rev or "HEAD")
+
+
 def dev_mode(
-    org_text: str | None, source: str, repo_text: str | None = None
+    org_text: str | None, source: str, repo_text: str | None, history: DevHistory
 ) -> tuple[bool, tuple[Finding, ...]]:
     """Modo desenvolvimento ligado e válido (da org ou do repo, ADR 0022)? Com os DEV00x.
 
@@ -164,12 +181,16 @@ def dev_mode(
     """
     org = parse_contract(org_text, source, HermesOrgConfig) if org_text else None
     dev = org.governanca.modo_dev if org else None
+    until, today = _repo_dev_until(repo_text), date.today()
+    allowed = bool(org and org.governanca.modo_dev_no_repo)
     sources = DevModeSources(
         org=dev.expira if dev is not None and dev.autoaprovacao else None,
-        repo=_repo_dev_until(repo_text),
-        repo_allowed=bool(org and org.governanca.modo_dev_no_repo),
+        repo=until,
+        repo_allowed=allowed,
+        repo_used=used_days(history(), today) if allowed and until is not None else 0,
+        repo_limit=org.governanca.modo_dev_total_dias if org else TOTAL_DAYS,
     )
-    return effective_dev_mode(sources, date.today())
+    return effective_dev_mode(sources, today)
 
 
 def eyes_mode(org_text: str | None, source: str) -> EyesMode:

@@ -259,10 +259,19 @@ class Hub(FakeHub):
 
     def get(self, path: str) -> Any:
         if path.endswith("/pulls/5"):
-            return {"user": {"login": "ana"}, "head": {"sha": "x"}}
+            head = {"sha": "x", "ref": "pr", "repo": {"full_name": "acme/loja"}}
+            return {"user": {"login": "ana"}, "head": head}
+        if "/activity" in path:
+            return [{"actor": {"login": u}, "after": "x"} for u in self.__dict__["pushers"]]
         if "/pulls/5/reviews" in path:
             return list(self.__dict__.get("reviews", []))
         return None
+
+    def call(self, method: str, path: str, body: Any = None) -> Any:
+        commit = {"message": "x", "authors": {"nodes": []}, "committer": None}
+        page = {"hasNextPage": False, "endCursor": None}
+        commits = {"pageInfo": page, "nodes": [{"commit": commit}]}
+        return {"data": {"repository": {"pullRequest": {"commits": commits}}}}
 
     def read_file(self, repo: str, path: str) -> tuple[str, str] | None:
         return (ORG_YML, "s") if path == "hermes-org.yml" else None
@@ -358,3 +367,24 @@ def test_second_kustomization_is_refused_in_any_environment(
         (root / OVERLAYS["dev"]).rename(root / f"{ROOT}/overlays/dev/kustomization.yml")
 
     assert _ci(repo, monkeypatch, change) == ["CFG015"]
+
+
+@pytest.mark.usefixtures("hub")
+def test_ci_asks_the_org_for_a_looser_cycle(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    looser = HERMES_YML.replace("      producao: true\n", "")
+    assert _ci(repo, monkeypatch, _file("hermes.yml", looser)) == ["GOV010"]
+    frozen = HERMES_YML.replace("ciclo:\n", "ciclo:\n  entrega: {pausar: [dev]}\n")
+    assert _ci(repo, monkeypatch, _file("hermes.yml", frozen)) == []
+
+
+def test_ci_only_counts_an_approver_who_did_not_push(
+    repo: Path, hub: Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    replicas = _file(f"{ROOT}/base/deployment.yaml", DEPLOY.replace("1\n", "3\n"))
+    review = {"user": {"login": "lia"}, "state": "APPROVED", "commit_id": "x"}
+    hub.__dict__.update(reviews=[review], pushers=["ana"])
+    assert _ci(repo, monkeypatch, replicas) == []
+    hub.__dict__["pushers"] = ["ana", "Lia"]
+    assert _ci(repo, monkeypatch, replicas) == ["PRD001"]
+    hub.__dict__.update(reviews=[{**review, "commit_id": "velho"}], pushers=["ana"])
+    assert _ci(repo, monkeypatch, replicas) == ["PRD001"]

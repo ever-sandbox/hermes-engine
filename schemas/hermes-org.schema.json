@@ -118,6 +118,14 @@
           "title": "Modo Dev No Repo",
           "type": "boolean"
         },
+        "modo_dev_total_dias": {
+          "default": 180,
+          "description": "Total acumulado de dias do modo dev de um repositório (ADR 0031): renovar não reinicia. Só adicione depois que todos os repos usarem um engine que o conheça.",
+          "maximum": 730,
+          "minimum": 1,
+          "title": "Modo Dev Total Dias",
+          "type": "integer"
+        },
         "permitir_pat": {
           "default": true,
           "description": "Aceita o PAT (HERMES_PAT) quando não há token de App (ADR 0027). false: o engine só usa token de instalação de App. Só a org decide. Só adicione o campo depois que todos os repos usarem um engine que o conheça.",
@@ -361,6 +369,7 @@
         "linhas_de_manutencao": false,
         "modo_dev": null,
         "modo_dev_no_repo": false,
+        "modo_dev_total_dias": 180,
         "permitir_pat": true,
         "quatro_olhos": "estrito",
         "repositorios": []

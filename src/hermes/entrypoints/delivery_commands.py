@@ -29,6 +29,7 @@ from hermes.domain.targets import discover_targets
 from hermes.entrypoints.event_context import (
     brand,
     changed_files,
+    dev_history,
     dev_mode,
     event_facts,
     eyes_mode,
@@ -204,6 +205,12 @@ def _main_config_text(args: argparse.Namespace) -> str | None:
     return path.read_text(encoding="utf-8") if path.is_file() else None
 
 
+def _dev_mode(args: argparse.Namespace, slug: str) -> bool:
+    """Modo desenvolvimento pela main que está no checkout."""
+    history = dev_history(args, None)
+    return dev_mode(*org_text(args, slug), _main_config_text(args), history)[0]
+
+
 def _promote_on_demand(args: argparse.Namespace) -> int:
     """Promoção pedida à mão: abre o mesmo PR da cadeia automática para ``--ambiente``."""
     if _off_default_branch():
@@ -214,7 +221,7 @@ def _promote_on_demand(args: argparse.Namespace) -> int:
     prs, config, base = auto.prs, auto.config, auto.base
     _write_lines(list(auto.notes))
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
-    dev, _ = dev_mode(*org_text(args, slug), _main_config_text(args))
+    dev = _dev_mode(args, slug)
     actor = os.environ.get("GITHUB_ACTOR", "") or "desconhecido"
     outbox = outbox_for(args, slug, config)
     ctx = ReleaseContext(
@@ -292,7 +299,7 @@ def _run_promote(args: argparse.Namespace) -> int:
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     outbox = outbox_for(args, slug, config)
     hooks, smoke = _hooks(args, auto, facts.head_sha, outbox)
-    dev, _ = dev_mode(*org_text(args, slug), _main_config_text(args))
+    dev = _dev_mode(args, slug)
     changed = changed_files(args, facts)
     subject = repo.subject(facts.head_sha)
     eyes = Eyes(eyes_mode(*org_text(args, slug)))

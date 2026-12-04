@@ -10,6 +10,7 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes init [--produto X] [--engine-repo O/R] [--engine-ref hermes/vX.Y.Z] [--registry R] [--nivel N] [--modo M] [--dry-run]` | Cria `hermes.yml`, `waivers.yml`, os callers e, com registry (flag ou `--org`), a base do Kustomize (Deployment) de cada target com Dockerfile. O produto vem do `hermes.yml` existente. Nunca sobrescreve | não |
 | `hermes doctor` | Checklist: git, contratos, caller alinhado ao engine, caller da promoção sob demanda (aviso), secrets do Teams nos callers (aviso), alvos | não |
 | `hermes ci [--report F] [--engine-ref R]` | No CI: lê o evento (`GITHUB_*`), valida, planeja, grava `hermes-report.json` e o resumo do job. Local: `--base/--head` | não |
+| `hermes leitura` | No CI: lê o `hermes-org.yml` e os membros dos times com a App Hermes Leitura, antes do passo que roda o código do PR, e revoga o token ([apps](apps.md)) | não |
 | `hermes assinar [--report F]` | Em push que entrega: assina as imagens do relatório (job próprio, o único com `id-token: write`). Exige `HERMES_RELATORIO_SHA256` | sim |
 | `hermes promote [--report F]` | Em push confiável: abre o PR de promoção (primeiro ambiente com digests novos, o seguinte após merge de uma promoção, ou a candidata antes da produção). Roda o smoke. Grava `smoke` e `delivery` no relatório. No Actions, confere o relatório (`HERMES_RELATORIO_SHA256`). Requer `HERMES_TOKEN` | não |
 | `hermes promote --ambiente X [--target T] [--motivo M]` | Promoção sob demanda (workflow `hermes-promover`): abre para o ambiente X o mesmo PR da cadeia automática, com os digests do ambiente anterior (`promove_de`). Veja abaixo. Requer `HERMES_TOKEN` | não |
@@ -19,6 +20,7 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes comment [--report hermes-report.json]` | Cria ou atualiza o comentário do Hermes no PR com o relatório (em `pull_request` e `pull_request_review`, para refletir aprovações; usa o `GITHUB_TOKEN`; nunca reprova) | não |
 | `hermes apps criar ORG --config hermes-org.yml [--prefixo P] [--nome APP=NOME] [--app APP] [--repos-entrega A,B] [--chaves DIR]` | Cria os GitHub Apps do Hermes pelo navegador. Veja abaixo | não |
 | `hermes apps conferir ORG --config hermes-org.yml [--app APP] [--repos-entrega A,B] [--chaves DIR]` | Compara permissões e repositórios dos Apps com o esperado (1 = difere) | não |
+| `hermes apps registrar ORG --config hermes-org.yml --app APP [--id N --pem F] [--chaves DIR]` | Registra um App que já existe, ou o nome novo de um já registrado | não |
 | `hermes setup org ORG --config hermes-org.yml [--apply] [--sem-pat-mesmo-assim]` | Aplica arquivo da org, variables, rulesets e Environments (inclui os das Apps). Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
 | `hermes politicas auditar --org ORG --catalogo catalogo.yml --regras policy/ --saida DIR [--historico DIR] [--apenas-coletar] [--opa container\|local]` | Coleta o estado da org (só leitura) e avalia as políticas no OPA (ADR 0023). Sai com 0 mesmo com regras não conformes. Requer `GH_TOKEN` | não |
 | `hermes notificar teste [--org F] [--repositorio O/R] [--canal C \| --target ID [--hermes-yml F]]` | Manda um card de exemplo a um canal do Teams para validar a configuração (ADR 0024/0025): `padrao` (`HERMES_TEAMS_WEBHOOK`), o canal `--canal` (`HERMES_TEAMS_CANAIS`) ou o canal que o target `--target` usa pelo `hermes.yml`. Canal sem webhook sai com 2; falha no envio sai com 4 | não |
@@ -74,6 +76,10 @@ continuam valendo nele (ADR 0019).
 | `--target T` | Só este target. Repita a flag ou separe por vírgula. Vazio = todos os que diferem |
 | `--motivo M` | Vai para o PR, junto com quem pediu (`GITHUB_ACTOR`) |
 
+Fora do Actions, este comando e o `hermes rollback` agem no repositório do remote `origin` do clone
+(github.com) e na branch padrão dele, ou em `GITHUB_REPOSITORY=owner/nome`. Sem nenhum dos dois, saem
+com 2 e a explicação.
+
 O que acontece:
 
 - O Hermes lê os digests que estão hoje no overlay do ambiente de origem (`promove_de`) e
@@ -110,7 +116,7 @@ inputs chegam ao comando por variável de ambiente, nunca colados no shell.
 | Flag (input do `hermes-rollback`) | O que é |
 |---|---|
 | `--ambiente X` | Ambiente a voltar |
-| `--target T` | Só este target (repita ou separe por vírgula). Vazio = todos os do ambiente |
+| `--target T` | Só este target (repita ou separe por vírgula). Vazio = os que a última promoção ainda em vigor pôs no ambiente. `*` = todos |
 | `--digest D` | Digest completo que o target **já usou** nesse ambiente. Exige um target. Vazio = o último não rejeitado |
 | `--motivo M` | Vai para o PR |
 
@@ -135,7 +141,8 @@ o trazem de volta. Depois do merge do rollback, o smoke roda nos targets que vol
    ```
 
 3. Um aprovador de produção que não seja o autor aprova (QUA003).
-4. Depois do merge, o próprio push retoma o target. Uma nova rejeição pede outra liberação.
+4. Depois do merge, o próprio push retoma o target no ambiente liberado: pelo build no primeiro
+   ambiente; nos demais, pela promoção (ou candidata) do digest que está no ambiente anterior. Uma nova rejeição pede outra liberação.
 
 Callers antigos do `hermes-rollback` continuam funcionando, sem os inputs novos. Para tê-los, copie o
 caller do `hermes init` (`target` e `digest`).
@@ -310,6 +317,14 @@ hermes apps conferir acme --config hermes-org.yml
   na própria tela de criação ou use `--prefixo`/`--nome`. Renomear depois não muda ID nem chave.
 - As chaves ficam em `~/.hermes-apps/<org>/` (`0600`), nunca aparecem na tela e nunca são
   sobrescritas. App que já tem chave ali é pulado.
+- **Criação interrompida.** O retorno do GitHub é guardado antes de ser trocado pela chave: rode o
+  `criar` de novo em até uma hora e ele termina, sem outro App. Se a chave se perdeu (código já usado
+  ou vencido), o comando para e explica: gere uma chave na página do App e use `registrar`.
+- **App que já existe** (criado à mão, chave perdida, outra máquina):
+  `hermes apps registrar acme --config hermes-org.yml --app entrega --id 123 --pem chave.pem`. A chave
+  só é gravada depois de o GitHub confirmar o App e a org. App já registrado nunca é trocado.
+- **Renomear:** troque o nome na página do App (o GitHub não tem API para isso) e rode `registrar` sem
+  `--id`, que atualiza o nome gravado. ID, chave e instalações não mudam.
 - `conferir` reprova permissão ou repositório a mais ou a menos, instalação em todos os
   repositórios e instalação suspensa. Requer `openssl`.
 

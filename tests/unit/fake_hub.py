@@ -29,9 +29,13 @@ class FakeHub(GitHubClient):
             messages={},
             pushers={},
             before_write=None,
+            heads={},
+            descriptions={},
         )
 
     def call(self, method: str, path: str, body: Mapping[str, Any] | None = None) -> Any:  # noqa: C901, PLR0911
+        if method == "GET":
+            return self.get(path)
         if self.before_write is not None:
             self.before_write(method, path)
         self.writes.append((method, path))
@@ -45,13 +49,11 @@ class FakeHub(GitHubClient):
         if route == "/graphql":
             return {"data": {}}
         if method == "POST" and route == "/git/refs":
-            return self._new_ref(data["ref"].removeprefix("refs/heads/"))
+            return self._new_ref(data["ref"].removeprefix("refs/heads/"), data["sha"])
         if "/git/refs/heads/" in route:
             return self._ref(method, route.split("/git/refs/heads/", 1)[1], data)
         if route in ("/git/trees", "/git/commits"):
             return self._object(route, data)
-        if route.startswith("/contents/"):
-            return self._write(method, route.removeprefix("/contents/"), data)
         if method == "POST" and route == "/pulls":
             return self._open(data)
         if method == "PATCH" and route.startswith("/pulls/"):
@@ -60,39 +62,52 @@ class FakeHub(GitHubClient):
             return pr
         return {}
 
-    def _new_ref(self, branch: str) -> Any:
+    def _new_ref(self, branch: str, sha: str) -> Any:
         if branch in self.branches:
             msg = "HTTP 422 Reference already exists"
             raise GitHubError(msg, 422)
-        self.branches[branch] = dict(self.main)
-        self.bases[branch] = dict(self.main)
-        self.commits[branch] = 0
-        self.messages[branch] = []
+        self._point(branch, sha)
         return {}
+
+    def _files_of(self, sha: str) -> dict[str, str]:
+        """Arquivos de um commit: criado pela API ou a main (os demais)."""
+        return dict(self.objects.get(sha, self.main))
+
+    def _point(self, branch: str, sha: str) -> None:
+        self.heads[branch] = sha
+        self.branches[branch] = self._files_of(sha)
+        self.bases[branch] = dict(self.main)
+        self.messages[branch] = list(self.messages.get(sha, []))
+        self.commits[branch] = len(self.messages[branch])
 
     def _object(self, route: str, data: dict[str, Any]) -> Any:
         sha = f"o{len(self.objects)}"
         if route == "/git/trees":
-            files = dict(self.main)
+            files = self._files_of(data["base_tree"].removeprefix("tree-"))
             for entry in data["tree"]:
                 if "content" in entry:
                     files[entry["path"]] = entry["content"]
                 else:
                     files.pop(entry["path"])
             self.objects[sha] = files
-        else:
-            self.objects[sha] = self.objects[data["tree"]]
-            self.messages[sha] = [data["message"]]
+            return {"sha": f"tree-{sha}"}
+        assert set(data) == {"message", "tree", "parents"}  # autoria e assinatura são do token
+        self.objects[sha] = self._files_of(data["tree"].removeprefix("tree-"))
+        self.messages[sha] = [*self.messages.get(data["parents"][0], []), data["message"]]
         return {"sha": sha}
 
     def _ref(self, method: str, branch: str, data: dict[str, Any]) -> Any:
         if method == "DELETE":
             self.branches.pop(branch, None)
-        else:
-            self.branches[branch] = dict(self.objects.get(data["sha"], self.main))
-            self.bases[branch] = dict(self.main)
-            self.commits[branch] = int(data["sha"] in self.objects)
-            self.messages[branch] = list(self.messages.get(data["sha"], []))
+            return {}
+        old, new = self.heads.get(branch), data["sha"]
+        if not data["force"] and len(self.messages[new]) != len(self.messages[branch]) + 1:
+            msg = f"HTTP 422 Update is not a fast forward ({old})"
+            raise GitHubError(msg, 422)
+        bases = self.bases.get(branch)
+        self._point(branch, new)
+        if not data["force"] and bases is not None:
+            self.bases[branch] = bases
         return {}
 
     def merge(self, number: int) -> dict[str, str | None]:
@@ -106,16 +121,6 @@ class FakeHub(GitHubClient):
             assert self.main.get(path) in (base.get(path), text), f"conflito em {path}"
         pr.update(state="closed", merged_at="2026-12-01T00:00:00Z", merged=True)
         return changed
-
-    def _write(self, method: str, path: str, data: dict[str, Any]) -> Any:
-        files = self.branches[data["branch"]]
-        self.commits[data["branch"]] += 1
-        self.messages.setdefault(data["branch"], []).append(data["message"])
-        if method == "DELETE":
-            files.pop(path)
-        else:
-            files[path] = base64.b64decode(data["content"]).decode()
-        return {}
 
     def _open(self, data: dict[str, Any]) -> Any:
         own = [p for p in self.pulls if p["head"]["repo"] == {"full_name": REPO}]
@@ -149,13 +154,15 @@ class FakeHub(GitHubClient):
         if route == "/pulls":
             return self._list(query)
         if route.startswith("/git/ref/heads/"):
-            return {} if route.removeprefix("/git/ref/heads/") in self.branches else None
+            branch = route.removeprefix("/git/ref/heads/")
+            return {"object": {"sha": self._head(branch)}} if branch in self.branches else None
         if route.startswith("/git/matching-refs/heads/"):
             prefix = route.removeprefix("/git/matching-refs/heads/")
             return [{"ref": f"refs/heads/{b}"} for b in self.branches if b.startswith(prefix)]
         if route.startswith("/contents/"):
             ref = query["ref"][0]
-            text = self.branches.get(ref, self.main).get(route.removeprefix("/contents/"))
+            files = self.branches.get(ref) if ref in self.branches else self._files_of(ref)
+            text = files.get(route.removeprefix("/contents/"))
             if text is None:
                 return None
             return {"sha": "s", "content": base64.b64encode(text.encode()).decode()}
@@ -168,16 +175,28 @@ class FakeHub(GitHubClient):
                 {"commit": {"message": m}} for m in self.commit_messages(int(route.split("/")[2]))
             ]
         if route.startswith("/git/commits/"):
-            return {"tree": {"sha": "base"}}
+            return {"tree": {"sha": "tree-" + route.removeprefix("/git/commits/")}}
         if route.startswith("/commits/") and route.endswith("/status"):
             state = self.states.get(route.split("/")[2])
-            return {"statuses": [{"context": "Hermes CI", "state": state}] if state else []}
+            text = self.descriptions.get(route.split("/")[2])
+            found = {"context": "Hermes CI", "state": state, "description": text}
+            return {"statuses": [found] if state else []}
         if route.endswith("/files"):
             return self._files(int(route.split("/")[2]))
         if not route.startswith("/pulls/"):
             return None
         pr = self._pull(int(route.split("/")[2]))
-        return {"user": {"login": "bot"}, **pr, "head": {**pr["head"], "sha": "h"}}
+        return {"user": {"login": "bot"}, **pr, "head": {"sha": "h", **pr["head"]}}
+
+    def _head(self, branch: str) -> str:
+        """Head da branch; o teste pode ter mudado os arquivos dela à mão (push de alguém)."""
+        sha = self.heads[branch]
+        if self._files_of(sha) != self.branches[branch] and sha in self.objects:
+            pushed = f"{sha}+"
+            self.objects[pushed] = dict(self.branches[branch])
+            self.messages[pushed] = list(self.messages[branch])
+            self.heads[branch] = sha = pushed
+        return str(sha)
 
     def commit_messages(self, number: int) -> list[str]:
         return list(self.messages.get(self._pull(number)["head"]["ref"], []))
@@ -193,7 +212,9 @@ class FakeHub(GitHubClient):
 
     def _activity(self, branch: str) -> Any:
         people = ["bot", *self.pushers.get(branch, [])]
-        return [{"actor": {"login": p}, "after": "h", "activity_type": "push"} for p in people]
+        heads = (p["head"] for p in self.pulls if p["head"]["ref"] == branch)
+        sha = next((h["sha"] for h in heads if "sha" in h), "h")
+        return [{"actor": {"login": p}, "after": sha, "activity_type": "push"} for p in people]
 
     def _list(self, query: dict[str, list[str]]) -> Any:
         page, size = int(query.get("page", ["1"])[0]), int(query.get("per_page", ["30"])[0])

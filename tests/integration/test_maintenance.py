@@ -304,7 +304,7 @@ def test_line_is_delivered_by_an_urgent_pr_to_main(repo: Repo) -> None:
     assert created["base"] == "main"
     assert created["title"] == f"hermes: hotfix 1 para prod ({repo.fixed[:7]})"
     assert BRANCH in created["body"]
-    assert repo.gh.written["ref"]["sha"] == repo.git.resolve("main")  # type: ignore[attr-defined]
+    assert repo.gh.written["parents"] == [repo.git.resolve("main")]  # type: ignore[attr-defined]
     record = _record(repo)
     assert (record.line, record.upstream, record.pr) == (BRANCH, (repo.upstream,), 7)
     assert record.targets["api"].version == "1.2.1"

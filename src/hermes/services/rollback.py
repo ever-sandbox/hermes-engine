@@ -10,6 +10,7 @@ from hermes.adapters.yaml_loader import dump_yaml, load_yaml
 from hermes.domain.branding import DEFAULT_BRAND, Brand
 from hermes.domain.notifications import rollback_opened
 from hermes.domain.promotion import (
+    OVERLAY_ROOT,
     EnvSpec,
     origin_path,
     overlay_path,
@@ -20,6 +21,7 @@ from hermes.domain.quarantine import NO_QUARANTINE, Quarantine
 from hermes.domain.reviewers import review_request
 from hermes.domain.rollback import (
     ROLLBACK_PREFIX,
+    is_rollback_commit,
     is_rollback_digest,
     previous_digest,
     rollback_branch,
@@ -30,8 +32,11 @@ from hermes.services.pr_branch import PrSpec, ensure_pr
 from hermes.services.pr_texts import rollback_body
 
 __all__ = [
+    "ALL_TARGETS",
     "RollbackRequest",
+    "last_promoted",
     "open_rollback",
+    "requested_rollback",
     "rollback_files",
     "rollback_problem",
     "targets_in",
@@ -39,12 +44,15 @@ __all__ = [
 ]
 
 
+ALL_TARGETS = "*"
+"""``--target '*'``: todos os targets do ambiente."""
 _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
 @dataclass(frozen=True)
 class RollbackRequest:
-    """O que voltar: ambiente, targets (vazio = todos do ambiente), motivo e commit base."""
+    """O que voltar: ambiente, targets (vazio = os da última promoção ainda em vigor; ``*`` =
+    todos do ambiente), motivo e commit base."""
 
     env: EnvSpec
     targets: Sequence[str]
@@ -135,6 +143,40 @@ def was_rolled_back(repo: GitRepo, head: str, env: str) -> bool:
     return False
 
 
+def last_promoted(repo: GitRepo, head: str, env: str, quarantine: Quarantine) -> list[str]:
+    """Targets que a promoção mais recente ainda em vigor pôs no ambiente.
+
+    Voltar só eles deixa o ambiente como estava antes dela; os demais não mudam nem vão para a
+    quarentena. Overlay devolvido por um rollback não conta como promoção."""
+    back = {r.rollback for r in quarantine.active}
+    entered: dict[str, list[str]] = {}
+    for target in targets_in(repo, head, env):
+        commit = _entered(repo, head, overlay_path(target, env))
+        if commit and commit not in back and not is_rollback_commit(repo.subject(commit)):
+            entered.setdefault(commit, []).append(target)
+    order = repo.changes(head, f":(glob){OVERLAY_ROOT}/*/overlays/{env}/**")
+    return next((entered[c] for c in order if c in entered), [])
+
+
+def _entered(repo: GitRepo, head: str, path: str) -> str | None:
+    """Commit que pôs no overlay o digest de agora."""
+    current = _image_of(repo, head, path)
+    found: str | None = None
+    for sha in repo.changes(head, path) if current is not None else ():
+        if _image_of(repo, sha, path) != current:
+            break
+        found = sha
+    return found
+
+
+def requested_rollback(repo: GitRepo, head: str, req: RollbackRequest) -> list[str]:
+    """Targets do pedido: os nomeados, todos (``*``) ou, sem nenhum, os da última promoção."""
+    if ALL_TARGETS in req.targets:
+        return targets_in(repo, head, req.env.name)
+    found = list(req.targets) or last_promoted(repo, head, req.env.name, req.quarantine)
+    return found or targets_in(repo, head, req.env.name)
+
+
 def targets_in(repo: GitRepo, head: str, env: str) -> list[str]:
     """Targets que têm overlay no ambiente."""
     found = {parse_overlay_path(p) for p in repo.list_files(head)}
@@ -158,14 +200,14 @@ def _without_previous(files: Files, targets: Sequence[str]) -> list[str]:
 
 def rollback_problem(repo: GitRepo, head: str, req: RollbackRequest) -> str | None:
     """Por que o pedido não pode ser atendido (target ou digest inválido), ou ``None``."""
-    unknown = sorted(set(req.targets) - set(targets_in(repo, head, req.env.name)))
+    unknown = sorted(set(req.targets) - {ALL_TARGETS} - set(targets_in(repo, head, req.env.name)))
     if unknown:
         return f"target(s) sem overlay em {req.env.name}: {', '.join(unknown)}"
     if req.digest is None:
         return None
     if not _DIGEST.match(req.digest):
         return "digest inválido: use o valor completo (sha256: e 64 dígitos hexadecimais)"
-    if len(req.targets) != 1:
+    if len(req.targets) != 1 or ALL_TARGETS in req.targets:
         return "o digest é de um target: informe exatamente um em target"
     return _digest_problem(repo, head, req, req.targets[0])
 
@@ -188,7 +230,7 @@ def _digest_problem(repo: GitRepo, head: str, req: RollbackRequest, target: str)
 def open_rollback(prs: PullRequests, repo: GitRepo, req: RollbackRequest) -> list[str]:
     """Abre o PR de rollback. Ambiente automático ganha auto-merge; prod exige aprovação."""
     env, head = req.env, req.head
-    targets = req.targets or targets_in(repo, head, env.name)
+    targets = requested_rollback(repo, head, req)
     files = rollback_files(repo, head, env.name, targets, req.quarantine, req.digest)
     if not files:
         return [f"rollback de {env.name}: nenhum digest anterior não rejeitado no histórico"]

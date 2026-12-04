@@ -15,12 +15,18 @@ editar código.
 `hermes ci`, o `promote` e o `rollback` param com código 4 e a explicação. Antes seguiam com os
 pisos padrão, sem os aprovadores da org e sem a identidade de assinatura.
 - **Desistência explícita.** Quem usa o Hermes sem org de propósito cria a variable do Actions
-  `HERMES_SEM_ORG=true` (no repositório ou na org; só quem administra cria). Ela vale apenas quando
+  `HERMES_SEM_ORG=true` (no repositório ou na org). Ela vale apenas quando
   o arquivo não existe (404): org legível sempre prevalece, e erro de acesso ou da API continua
   parando. Sem org, valem os padrões do contrato.
 - **Fora do Actions** nada muda: o comando local segue sem org (ou com `--org`).
 - **Assinatura exigida sem identidade** (nem `engine.repo` da org, nem a variable
   `HERMES_ENGINE_REPO`) reprova com SIG001/SIG002, em vez de "não aplicável".
-- **Org com `.github` privado.** O `GITHUB_TOKEN` do job não lê outro repositório privado. Deixe o
-  `.github` legível para os repositórios governados antes de subir o engine.
+  - Quem tem escrita num repositório cria variables nele (documentação do GitHub); na org, só quem a
+    administra. Por isso ela **não vale** onde a App Hermes Leitura está configurada (prova que há org), e
+    um PAT só dispensa o `permitir_pat` se o dono é um usuário, se o `.github` é legível e não tem o
+    arquivo, ou se a variable foi criada **na org**. Token de App é sempre aceito.
+  - O que não dá para distinguir: o valor que chega ao job não diz se veio da org ou do repositório, e o
+    `GITHUB_TOKEN` não lê variables. Com `.github` privado, configure a App Leitura.
+- **Org com `.github` privado.** O `GITHUB_TOKEN` do job não lê outro repositório privado: configure a App
+  Hermes Leitura (ADR 0027).
 - O comentário do PR não depende da org: sem ela, sai com a identidade padrão.

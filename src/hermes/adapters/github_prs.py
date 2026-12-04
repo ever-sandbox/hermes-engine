@@ -1,15 +1,16 @@
 """Operações de PR no GitHub usadas pela promoção e pela aprovação de produção."""
 
-import base64
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
 
 from hermes.adapters.github import GitHubClient, GitHubError
+from hermes.adapters.github_commits import Files, commit_files, content_of
 from hermes.adapters.github_people import commit_people, pr_people
 from hermes.domain.four_eyes import PrPeople, request_message, requesters_in
 from hermes.domain.hermes_branches import in_family
+from hermes.domain.org_reading import OrgReading
 
 __all__ = ["HERMES_BRANCH_PREFIX", "BranchPr", "PrSummary", "PullRequests"]
 
@@ -63,25 +64,25 @@ class PullRequests:
     repo: str
     reader: GitHubClient | None = None
     """Lê membros de time (o ``GITHUB_TOKEN`` não lê); sem ele, usa ``gh`` (ADR 0027)."""
+    reading: OrgReading | None = None
+    """Times já lidos por um passo anterior; vale no lugar de ``reader``."""
     requested_by: tuple[str, ...] = ()
     """Quem disparou à mão: vai no rodapé dos commits que o Hermes grava (ADR 0030)."""
 
     def open_branch_with_files(
-        self, branch: str, from_sha: str, files: Mapping[str, str | None], message: str
+        self, branch: str, from_sha: str, files: Files, message: str
     ) -> None:
-        """Cria a branch a partir de ``from_sha`` e grava os arquivos (um commit por arquivo).
+        """Cria a branch já com ``from_sha`` + um commit com todos os arquivos.
 
         Conteúdo ``None`` remove o arquivo (se ele existir).
         """
-        self.gh.call(
-            "POST", f"/repos/{self.repo}/git/refs", {"ref": f"refs/heads/{branch}", "sha": from_sha}
-        )
-        self._write_files(branch, files, message)
+        commit = commit_files(self.gh, self.repo, from_sha, files, self._signed(message))
+        ref = {"ref": f"refs/heads/{branch}", "sha": commit}
+        self.gh.call("POST", f"/repos/{self.repo}/git/refs", ref)
 
-    def complete_branch(
-        self, branch: str, from_sha: str, files: Mapping[str, str | None], message: str
-    ) -> None:
-        """Termina uma branch que já existe: grava só o que falta ou difere.
+    def complete_branch(self, branch: str, from_sha: str, files: Files, message: str) -> None:
+        """Termina uma branch que já existe: um commit só com o que falta ou difere (nenhum, se
+        nada difere: commit novo derrubaria aprovações).
 
         Branch com arquivo a mais (ou fora de ``from_sha``) é refeita do zero; branch ainda sem
         commit recebe todos os arquivos, como se fosse nova.
@@ -89,49 +90,25 @@ class PullRequests:
         path = f"/repos/{self.repo}/compare/{from_sha}...{quote(branch, safe='')}"
         found = self.gh.get(path) or {}
         changed = {str(f["filename"]) for f in found.get("files") or []}
-        if found.get("status") == "identical":
-            self._write_files(branch, files, message)
-        elif found.get("status") == "ahead" and changed <= set(files):
-            self._write_files(branch, files, message, only_changed=True)
-        else:
-            self.rebase_branch_with_files(branch, from_sha, files, message)
+        if found.get("status") != "ahead" or not changed <= set(files):
+            self.rewrite_branch(branch, from_sha, files, message)
+            return
+        ref = self.gh.call("GET", f"/repos/{self.repo}/git/ref/heads/{branch}")
+        head = str(ref["object"]["sha"])
+        signed = self._signed(message)
+        commit = commit_files(self.gh, self.repo, head, files, signed, only_changed=True)
+        if commit is not None:
+            self._point(branch, commit, force=False)
 
-    def rebase_branch_with_files(
-        self, branch: str, onto_sha: str, files: Mapping[str, str | None], message: str
-    ) -> None:
-        """Aponta a branch (do Hermes) para ``onto_sha`` e regrava os arquivos: o PR fica sem
-        conflito com a base e com o mesmo conteúdo."""
-        self.gh.call(
-            "PATCH",
-            f"/repos/{self.repo}/git/refs/heads/{branch}",
-            {"sha": onto_sha, "force": True},
-        )
-        self._write_files(branch, files, message)
-
-    def rewrite_branch(
-        self, branch: str, onto_sha: str, files: Mapping[str, str | None], message: str
-    ) -> None:
+    def rewrite_branch(self, branch: str, onto_sha: str, files: Files, message: str) -> None:
         """Troca a branch (do Hermes) por ``onto_sha`` + um commit com os arquivos, numa escrita
         só da ref: uma queda no meio deixa a branch como estava, nunca vazia."""
-        repo = f"/repos/{self.repo}"
-        entries: list[dict[str, Any]] = []
-        for path, content in files.items():
-            entry: dict[str, Any] = {"path": path, "mode": "100644", "type": "blob"}
-            if content is not None:
-                entries.append({**entry, "content": content})
-            elif self.file_exists(onto_sha, path):
-                entries.append({**entry, "sha": None})
-        base = self.gh.get(f"{repo}/git/commits/{onto_sha}")
-        if not isinstance(base, dict):
-            msg = f"commit {onto_sha[:7]} não encontrado em {self.repo}"
-            raise GitHubError(msg)
-        tree = self.gh.call(
-            "POST", f"{repo}/git/trees", {"base_tree": base["tree"]["sha"], "tree": entries}
-        )
-        body = {"message": self._signed(message), "tree": tree["sha"], "parents": [onto_sha]}
-        commit = self.gh.call("POST", f"{repo}/git/commits", body)
-        ref = f"{repo}/git/refs/heads/{branch}"
-        self.gh.call("PATCH", ref, {"sha": commit["sha"], "force": True})
+        commit = commit_files(self.gh, self.repo, onto_sha, files, self._signed(message))
+        self._point(branch, str(commit), force=True)
+
+    def _point(self, branch: str, sha: str, force: bool) -> None:
+        ref = f"/repos/{self.repo}/git/refs/heads/{branch}"
+        self.gh.call("PATCH", ref, {"sha": sha, "force": force})
 
     def open_prs_with_prefix(self, prefix: str) -> list[tuple[int, str]]:
         """(número, branch) dos PRs abertos da família ``prefix`` (``<prefixo><sha7>``).
@@ -157,31 +134,8 @@ class PullRequests:
                 result[path] = None
                 continue
             found = self.gh.get(f"/repos/{self.repo}/contents/{path}?ref={branch}")
-            result[path] = _content(found) or ""
+            result[path] = content_of(found) or ""
         return result
-
-    def _write_files(
-        self,
-        branch: str,
-        files: Mapping[str, str | None],
-        message: str,
-        only_changed: bool = False,
-    ) -> None:
-        message = self._signed(message)
-        for path, content in files.items():
-            current = self.gh.get(f"/repos/{self.repo}/contents/{path}?ref={branch}")
-            if only_changed and content is not None and _content(current) == content:
-                continue
-            sha = str(current["sha"]) if isinstance(current, dict) and "sha" in current else None
-            body: dict[str, str] = {"message": message, "branch": branch}
-            if sha is not None:
-                body["sha"] = sha
-            if content is None:
-                if sha is not None:
-                    self.gh.call("DELETE", f"/repos/{self.repo}/contents/{path}", body)
-                continue
-            body["content"] = base64.b64encode(content.encode()).decode()
-            self.gh.call("PUT", f"/repos/{self.repo}/contents/{path}", body)
 
     def _signed(self, message: str) -> str:
         """Mensagem com o rodapé de quem disparou, sem repetir quem ela já cita."""
@@ -357,9 +311,18 @@ class PullRequests:
 
     def check_state(self, sha: str, context: str) -> str | None:
         """Estado do commit status ``context`` no commit, ou ``None`` se não há."""
+        found = self._status(sha, context)
+        return str(found.get("state")) if found is not None else None
+
+    def check_description(self, sha: str, context: str) -> str | None:
+        """Descrição do commit status ``context``, se ele é sucesso."""
+        found = self._status(sha, context)
+        ok = found is not None and found.get("state") == "success"
+        return str(found.get("description") or "") if found is not None and ok else None
+
+    def _status(self, sha: str, context: str) -> dict[str, Any] | None:
         found = self.gh.get(f"/repos/{self.repo}/commits/{sha}/status?per_page=100") or {}
-        states = (s for s in found.get("statuses") or [] if s.get("context") == context)
-        return next((str(s.get("state")) for s in states), None)
+        return next((s for s in found.get("statuses") or [] if s.get("context") == context), None)
 
     def branch_rules(self, branch: str) -> list[dict[str, Any]]:
         """Regras ativas (rulesets) da branch, pela API."""
@@ -375,8 +338,15 @@ class PullRequests:
 
     def is_team_member(self, org: str, team: str, user: str) -> bool:
         """Se o usuário é membro ativo do time."""
+        if self.reading is not None:
+            return self.reading.is_member(org, team, user)
         found = (self.reader or self.gh).get(f"/orgs/{org}/teams/{team}/memberships/{user}")
         return isinstance(found, dict) and found.get("state") == "active"
+
+    @property
+    def reads_teams(self) -> bool:
+        """Há como reconhecer os membros de um time?"""
+        return self.reader is not None or self.reading is not None
 
     def current_labelers(self, number: int, label: str) -> list[str]:
         """Quem colocou a etiqueta, se ela ainda está no PR (remoção posterior anula)."""
@@ -397,10 +367,3 @@ def _review_state(review: Mapping[str, Any], head: str) -> str:
     state = str(review["state"])
     current = bool(head) and review.get("commit_id") == head
     return state if state != "APPROVED" or current else "STALE"
-
-
-def _content(found: Any) -> str | None:
-    """Texto de um arquivo devolvido pela API de conteúdo."""
-    if not isinstance(found, dict) or "content" not in found:
-        return None
-    return base64.b64decode(found["content"]).decode(errors="replace")

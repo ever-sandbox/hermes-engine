@@ -109,6 +109,22 @@ class GitRepo:
         pairs = (line.split() for line in out.splitlines() if line)
         return tuple((sha, datetime.fromtimestamp(int(ts), UTC).date()) for sha, ts in pairs)
 
+    def remote_url(self, remote: str) -> str | None:
+        """Endereço do remote; ``None`` se não existe."""
+        try:
+            return self._run("remote", "get-url", remote).strip() or None
+        except GitError:
+            return None
+
+    def remote_head(self, remote: str) -> str | None:
+        """Branch padrão do remote, se o clone a conhece."""
+        ref = f"refs/remotes/{remote}/HEAD"
+        try:
+            found = self._run("symbolic-ref", "--quiet", "--short", ref).strip()
+        except GitError:
+            return None
+        return found.removeprefix(f"{remote}/") or None
+
     def fetch_branch(self, branch: str) -> str:
         """Busca a ponta atual da branch em ``origin`` (só a ref local muda) e devolve o SHA."""
         ref = f"refs/remotes/origin/{branch}"
@@ -119,6 +135,11 @@ class GitRepo:
         """Commit mais novo de ``revs`` (primeiro pai) que muda ``pathspec``."""
         out = self._run("log", "-1", "--first-parent", "--format=%H", revs, "--", pathspec)
         return out.strip() or None
+
+    def changes(self, revs: str, pathspec: str) -> tuple[str, ...]:
+        """Commits de ``revs`` (primeiro pai) que mudam ``pathspec``, do mais recente."""
+        out = self._run("log", "--first-parent", "--format=%H", revs, "--", pathspec)
+        return tuple(out.split())
 
     def commit_files(self, rev: str) -> tuple[str, ...]:
         """Arquivos que o commit mudou em relação ao primeiro pai."""

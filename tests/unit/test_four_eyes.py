@@ -230,6 +230,18 @@ def test_fork_pr_counts_the_commit_authors() -> None:
     assert (people.pushers, people.committers) == (frozenset(), {"eva"})
 
 
+@pytest.mark.parametrize(
+    ("branch", "asked"),
+    [(rollback_branch("prod", C1), "o rollback"), ("hermes/promover-prod-x", "a promoção")],
+)
+def test_refusal_says_what_was_asked(branch: str, asked: str) -> None:
+    head = {"ref": branch, "sha": "h2", "repo": {"full_name": REPO}}
+    page = _page(_commit("x\n\nPedido-por: rui", "hermes-pat"))
+    people = PullRequests(Api(pr={"head": head}, graphql={"pages": [page]}), REPO).participants(7)
+    state = judge(["rui"], people, {}, EyesMode.ESTRITO)
+    assert state.refused == {"rui": f"pediu {asked}"}
+
+
 def test_commit_people_are_authors_coauthors_and_who_opened_the_pr() -> None:
     def pull(login: str, oid: str) -> dict[str, Any]:
         return {"author": {"login": login}, "mergeCommit": {"oid": oid}}
@@ -303,12 +315,9 @@ def test_files_are_written_with_the_request() -> None:
 
     class Hub(FakeHub):
         def call(self, method: str, path: str, body: Any = None) -> Any:
-            if "/contents/" in path:
+            if path.endswith("/git/commits"):
                 sent.append(body["message"])
             return super().call(method, path, body)
-
-        def get(self, path: str) -> Any:
-            return None
 
     prs = PullRequests(Hub(), REPO, requested_by=("ana",))
     prs.open_branch_with_files(rollback_branch("prod", C1), C1, {"a": "1"}, "hermes: rollback")

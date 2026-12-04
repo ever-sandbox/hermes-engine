@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 from hermes.adapters.github import GitHubClient, GitHubError
 from hermes.domain.four_eyes import PrPeople, Push, requesters_in
+from hermes.domain.rollback import ROLLBACK_BRANCHES
 
 __all__ = ["commit_people", "pr_people"]
 
@@ -100,12 +101,14 @@ def _pushers(gh: GitHubClient, repo: str, pr: Mapping[str, Any]) -> frozenset[st
 
 
 def pr_people(gh: GitHubClient, repo: str, number: int) -> PrPeople:
-    """Pushers, autores (e coautores) dos commits e quem pediu a promoção."""
+    """Pushers, autores (e coautores) dos commits e quem pediu."""
     pr = gh.get(f"/repos/{repo}/pulls/{number}") or {}
     commits = _pr_commits(gh, repo, number)
     committers = {a for c in commits for a in (*_authors(c), _login(c.get("committer"))) if a}
     requesters = {r for c in commits for r in requesters_in(str(c.get("message", "")))}
-    return PrPeople(_pushers(gh, repo, pr), frozenset(committers), frozenset(requesters))
+    ref = str((pr.get("head") or {}).get("ref", ""))
+    asked = "o rollback" if ref.startswith(ROLLBACK_BRANCHES) else "a promoção"
+    return PrPeople(_pushers(gh, repo, pr), frozenset(committers), frozenset(requesters), asked)
 
 
 def commit_people(gh: GitHubClient, repo: str, shas: Sequence[str]) -> dict[str, frozenset[str]]:

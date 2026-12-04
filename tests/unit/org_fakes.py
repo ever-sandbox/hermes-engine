@@ -16,6 +16,8 @@ class FakeGitHub(GitHubClient):
 
     def get(self, path: str) -> Any:
         found = self.state.get(path)  # type: ignore[attr-defined]
+        if found is None and "/git/commits/" in path:
+            return {"tree": {"sha": "base"}}
         if isinstance(found, Exception):
             raise found
         return found
@@ -32,6 +34,8 @@ class FakeGitHub(GitHubClient):
         self.bodies.append(body)  # type: ignore[attr-defined]
         if method == "GET":
             return self.get(path)
+        if "/git/" in path:
+            return {"sha": f"{path.rsplit('/', 1)[1]}-novo"}
         return {"number": 9, "node_id": "n", "html_url": "https://example/9"}
 
 

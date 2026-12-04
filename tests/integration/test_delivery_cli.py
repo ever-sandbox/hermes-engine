@@ -12,11 +12,12 @@ from hermes.adapters.github import GitHubClient
 from hermes.adapters.worktree import Worktree
 from hermes.contracts.org_config import SecurityFloor, WaiverPolicy
 from hermes.contracts.report import HermesReport
-from hermes.domain.ci_event import EventFacts
+from hermes.domain.ci_event import DELIVERED, EventFacts
 from hermes.entrypoints import (
     delivery_commands,
     delivery_context,
     event_context,
+    live_pr,
     platform_commands,
     tokens,
 )
@@ -25,6 +26,7 @@ from hermes.services import ci_run
 from hermes.services.ci_run import CiContext, run_ci
 from hermes.services.execute import ExecOptions, ExecOutcome
 from hermes.services.report_trust import report_sha256
+from hermes.services.smoke import SmokeRequest, SmokeResult
 from tests.integration.delivery_world import World, new_world, overlay
 from tests.integration.test_cli import git
 from tests.unit.fake_hub import REPO
@@ -37,7 +39,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     found = new_world(root)
     git(tmp_path, "init", "-q", "--bare", "-b", "main", "origin.git")
     git(root, "remote", "add", "origin", str(tmp_path / "origin.git"))
-    for module in (platform_commands, event_context, tokens):
+    for module in (platform_commands, event_context, live_pr, tokens):
         monkeypatch.setattr(module, "client_from_env", lambda *_: found.hub)
     for module in (delivery_commands, delivery_context):
         monkeypatch.setattr(module, "GitHubClient", lambda _token: found.hub)
@@ -310,3 +312,28 @@ def test_only_a_publishing_trusted_push_resumes(
     report = run_ci(GitRepo(world.root), Worktree(world.root), ctx, date(2026, 12, 3))
     resumed = [t.id for t in report.plan.targets if t.resumed]
     assert resumed == (["loja"] if publish and trusted else [])
+
+
+@pytest.mark.parametrize(
+    ("text", "tested"), [("todos os jobs passaram", {"loja", "pix"}), (DELIVERED, {"pix"})]
+)
+def test_smoke_asks_github_whether_the_previous_delivery_finished(
+    world: World, monkeypatch: pytest.MonkeyPatch, text: str, tested: set[str]
+) -> None:
+    """O status da fila de merge, no mesmo commit, não conta como entrega."""
+    seen: set[str] = set()
+
+    def smoke(ask: SmokeRequest) -> list[SmokeResult]:
+        seen.update(ask.digests)
+        return []
+
+    monkeypatch.setattr(delivery_commands, "run_smoke", smoke)
+    world.run(world.push("fix: loja", loja="v2"))
+    before = world.merge(world.promotion("dev").number)
+    world.hub.states[before] = "success"
+    world.hub.descriptions[before] = text
+    world.run(world.push("fix: pix", pix="v2"))
+    sha = world.merge(world.promotion("dev").number)
+    _publish(world)
+    assert _promote(world, monkeypatch, sha) == 0
+    assert seen == tested

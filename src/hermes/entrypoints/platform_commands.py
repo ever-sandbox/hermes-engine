@@ -21,7 +21,7 @@ from hermes.adapters.yaml_loader import ContractError, load_contract
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import HermesReport
 from hermes.domain.branch_protection import LINE_CHECK
-from hermes.domain.ci_event import EventFacts, delivers, needs_verdict
+from hermes.domain.ci_event import DELIVERED, EventFacts, delivers, needs_verdict
 from hermes.domain.commits import title_finding
 from hermes.domain.findings import ExitCode, Finding
 from hermes.domain.freeze import PrIdentity
@@ -41,6 +41,7 @@ from hermes.entrypoints.event_context import (
     run_url,
     trusted_repo_text,
 )
+from hermes.entrypoints.live_pr import live_facts
 from hermes.entrypoints.loosening_context import cycle_loosening, org_approvers
 from hermes.entrypoints.maintenance_context import (
     LineEvent,
@@ -57,6 +58,7 @@ from hermes.entrypoints.production_context import (
     environment_changes,
 )
 from hermes.entrypoints.quarantine_commands import pr_quarantine_findings
+from hermes.entrypoints.repository import repo_slug
 from hermes.entrypoints.signing_commands import engine_repo, write_job_outputs
 from hermes.entrypoints.tokens import pull_requests, setup_token_problem
 from hermes.services.app_setup import REFUSED
@@ -167,7 +169,7 @@ def _approval_findings(
     lost = [] if rollback else main_regressions(args, check, hotfix.allowed, gate is not None)
     loosened = cycle_loosening(args, facts, prs, org)
     found = [*hotfix.findings, *production, *release_findings(prs, check), *lost, *loosened]
-    readable = prs.reader is not None
+    readable = prs.reads_teams
     return [*found, *team_warning(config, found, readable, org_approvers(org))]
 
 
@@ -197,7 +199,7 @@ def _freeze_findings(
 
 def _line_findings(line: LineEvent, prs: PullRequests) -> list[Finding]:
     found = line.findings(prs)
-    return [*found, *team_warning(line.config, found, prs.reader is not None)]
+    return [*found, *team_warning(line.config, found, prs.reads_teams)]
 
 
 def _ci(args: argparse.Namespace) -> int:
@@ -238,7 +240,7 @@ def _evaluate(args: argparse.Namespace) -> int:
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     org, org_source = org_text(args, slug)
     floor, policy = load_org(org, org_source)
-    facts = event_facts(args)
+    facts = live_facts(args, event_facts(args))
     line = line_event(args, facts, (org, org_source))
     trusted = line.main_text if line else trusted_repo_text(args, facts)
     history = dev_history(args, line.main if line else facts.base_sha)
@@ -303,15 +305,17 @@ def _contexts(facts: EventFacts, lines: bool) -> list[str]:
 
 
 def _status(args: argparse.Namespace) -> int:
-    facts, slug = event_facts(args), os.environ["GITHUB_REPOSITORY"]
+    facts, slug = event_facts(args), repo_slug(args)
     gh = client_from_env()
     lines = _lines_on(args, gh, slug, facts)
     needs = json.loads(os.environ.get("NEEDS_JSON", "{}"))
-    failures = needs_verdict(needs, delivers(facts, lines))
+    delivering = delivers(facts, lines)
+    failures = needs_verdict(needs, delivering)
+    done = DELIVERED if delivering else "todos os jobs passaram"
     state = "failure" if failures else "success"
     body = {
         "state": state,
-        "description": ("; ".join(failures) or "todos os jobs passaram")[:140],
+        "description": ("; ".join(failures) or done)[:140],
         "target_url": run_url(),
     }
     contexts = _contexts(facts, lines)
@@ -347,7 +351,12 @@ def _comment(args: argparse.Namespace) -> int:
     report = HermesReport.model_validate_json(args.report.read_text(encoding="utf-8"))
     body = report_markdown(report, brand(org, org_source, slug))
     try:
-        prs = PullRequests(client_from_env({"GITHUB_TOKEN": token}), slug)
+        gh = client_from_env({"GITHUB_TOKEN": token})
+        prs = PullRequests(gh, slug)
+        pr = gh.get(f"/repos/{slug}/pulls/{facts.pr_number}") or {}
+        if (pr.get("head") or {}).get("sha", facts.head_sha) != facts.head_sha:
+            sys.stdout.write("o PR já tem outro commit: comentário não publicado\n")
+            return ExitCode.PASS
         prs.upsert_comment(facts.pr_number, COMMENT_MARKER, body)
     except GitHubError as error:
         sys.stderr.write(f"⚠ comentário não publicado: {error}\n")

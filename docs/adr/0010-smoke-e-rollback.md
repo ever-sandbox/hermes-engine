@@ -36,3 +36,23 @@ continuam pulados.
 fica em quarentena: "até o próximo build" não o traz de volta. O rollback vai para o último digest não
 rejeitado, aceita `target` e `digest`, e o merge dele roda o smoke dos targets que voltaram. A promoção
 que entra só fecha o rollback dos mesmos targets.
+
+**Atualização: cada um responde pelo que mudou.**
+- **Escopo do smoke.** Depois de uma promoção, são testados (e, se falharem, voltam) os targets que
+  ela mudou e os de promoções anteriores que esta execução levaria adiante sem que a entrega deles
+  tenha terminado (falhou, foi cancelada ou ainda roda). Os demais ficam de fora: target alheio
+  instável não é revertido, não vai para a quarentena nem para a cadeia. Dependentes não entram: o
+  grafo é de código, e o dependente com imagem é reconstruído e promovido junto.
+  - "Terminou" = o `Hermes CI` do push com a descrição `entrega concluída`. O da fila de merge, no
+    mesmo commit, não serve. Commits de engines anteriores não a têm: na primeira promoção depois de
+    atualizar, o que ainda espera o próximo ambiente é testado uma vez.
+  - Target com rollback aberto no ambiente não segue para o próximo; os outros seguem. Fechar esse PR
+    é a decisão de deixá-lo seguir.
+  - A execução ultrapassada por outra testa o que ela mesma mudou antes de passar a vez.
+- **Retentativa.** São três tentativas antes de reprovar ou de declarar a infraestrutura fora do ar.
+- **Infraestrutura ou app.** A imagem é baixada antes. Não baixou = infraestrutura: nada volta. Depois
+  disso, serviço que morre, não abre a porta em 180 s, não tem comando ou não responde = falha do app.
+  Na URL do ambiente, nome que não resolve é infraestrutura.
+- **Sem cache.** O health é sempre refeito, mesmo com um engine Dagger persistente.
+- **Rollback sem target** volta os targets que a última promoção ainda em vigor pôs no ambiente: ele
+  fica como estava antes dela. `*` volta todos, cada um ao seu último digest não rejeitado.

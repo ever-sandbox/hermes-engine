@@ -91,6 +91,77 @@ def test_pat_is_optional_and_environment_is_never_created_by_accident(name: str)
     assert app["if"] == "env.HERMES_TEM_APP == 'true'"
 
 
+def _step(job: dict[str, Any], text: str) -> dict[str, Any]:
+    return next(s for s in job["steps"] if text in s.get("run", ""))
+
+
+def test_reading_token_and_key_never_reach_the_step_with_pr_code() -> None:
+    plan = _load("ci")["jobs"]["plan"]
+    reached = [
+        i
+        for i, s in enumerate(plan["steps"])
+        if "steps.leitura.outputs" in repr(s) or "private-key" in repr(s)
+    ]
+    checkout = next(i for i, s in enumerate(plan["steps"]) if "checkout" in s.get("uses", ""))
+    ci = plan["steps"].index(_step(plan, " hermes ci "))
+    assert len(reached) == 2
+    assert max(reached) < checkout < ci
+    assert "hermes leitura" in plan["steps"][reached[1]]["run"]
+    assert "LEITURA_CHAVE }}" not in repr(plan["env"])  # só se ela existe, nunca o valor
+    assert plan["steps"][reached[0]]["with"]["skip-token-revoke"] is True  # o comando revoga
+
+
+OTHER_READERS = [
+    ("ci", "comentario", "hermes comment"),
+    ("ci", "assinar", "hermes assinar"),
+    ("ci", "entrega", "hermes promote"),
+    ("ci", "hermes-ci", "hermes status"),
+    ("promote", "promover", "hermes promote"),
+    ("rollback", "rollback", "hermes rollback"),
+]
+
+
+@pytest.mark.parametrize(("workflow", "job", "command"), OTHER_READERS)
+def test_every_other_job_reads_a_private_org_with_the_least_permission(
+    workflow: str, job: str, command: str
+) -> None:
+    found = _load(workflow)["jobs"][job]
+    step = _step(found, command)
+    assert "steps.leitura.outputs.token" in step["env"]["HERMES_TOKEN_LEITURA"]
+    app = next(s for s in found["steps"] if s.get("id") == "leitura")
+    assert app["continue-on-error"] is True
+    assert app["if"] == "env.HERMES_TEM_LEITURA == 'true'"
+    assert app["with"]["repositories"] == ".github"
+    assert {k: v for k, v in app["with"].items() if k.startswith("permission-")} == {
+        "permission-contents": "read"
+    }
+
+
+@pytest.mark.parametrize(
+    ("workflow", "job", "command"), [*OTHER_READERS, ("ci", "plan", " hermes ci ")]
+)
+def test_engine_knows_that_the_org_has_the_reading_app(
+    workflow: str, job: str, command: str
+) -> None:
+    text = _step(_load(workflow)["jobs"][job], command)["env"]["HERMES_LEITURA_CONFIGURADA"]
+    assert "vars.HERMES_LEITURA_CLIENT_ID" in text and "||" in text
+
+
+@pytest.mark.parametrize("name", REUSABLE)
+def test_uv_version_is_never_chosen_by_the_repository(name: str) -> None:
+    for job in _load(name)["jobs"].values():
+        for step in job["steps"]:
+            if "setup-uv" in step.get("uses", ""):
+                assert step["with"]["version"] == "latest"
+                assert "version-file" not in step["with"]
+
+
+@pytest.mark.parametrize("name", ["promote-caller", "rollback-caller", "caller"])
+def test_generated_callers_pass_the_reading_key(name: str) -> None:
+    text = (ROOT / "src/hermes/templates" / f"{name}.yml.tmpl").read_text()
+    assert "HERMES_LEITURA_CHAVE: ${{ secrets.HERMES_LEITURA_CHAVE }}" in text
+
+
 def test_delivery_token_is_scoped_to_the_repository() -> None:
     for name in ("ci", "promote", "rollback"):
         jobs = _load(name)["jobs"]

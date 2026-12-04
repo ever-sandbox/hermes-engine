@@ -7,10 +7,11 @@ from collections.abc import Callable
 from hermes.adapters.git import GitError, GitRepo
 from hermes.adapters.github import GitHubClient
 from hermes.adapters.github_prs import PullRequests
+from hermes.domain.ci_event import DELIVERED
 from hermes.domain.org_setup import REQUIRED_CHECK
 from hermes.services.main_state import MainState
 
-__all__ = ["check_reader", "main_state"]
+__all__ = ["check_reader", "delivered_reader", "main_state"]
 
 
 def main_state(args: argparse.Namespace, sha: str, branch: str) -> MainState:
@@ -26,8 +27,19 @@ def main_state(args: argparse.Namespace, sha: str, branch: str) -> MainState:
     return MainState(repo, repo.resolve(sha), tip)
 
 
-def check_reader(slug: str, fallback: PullRequests) -> Callable[[str], str | None]:
-    """Leitor do ``Hermes CI`` de um commit, com o ``GITHUB_TOKEN`` (a App não lê status)."""
+def _status_reader(slug: str, fallback: PullRequests) -> PullRequests:
+    """Com o ``GITHUB_TOKEN``: a App não lê status."""
     token = os.environ.get("GITHUB_TOKEN")
-    prs = PullRequests(GitHubClient(token), slug) if token else fallback
+    return PullRequests(GitHubClient(token), slug) if token else fallback
+
+
+def check_reader(slug: str, fallback: PullRequests) -> Callable[[str], str | None]:
+    """Leitor do ``Hermes CI`` de um commit."""
+    prs = _status_reader(slug, fallback)
     return lambda sha: prs.check_state(sha, REQUIRED_CHECK)
+
+
+def delivered_reader(slug: str, fallback: PullRequests) -> Callable[[str], bool]:
+    """A execução de entrega do commit terminou bem? Sem como saber, não."""
+    prs = _status_reader(slug, fallback)
+    return lambda sha: prs.check_description(sha, REQUIRED_CHECK) == DELIVERED

@@ -24,7 +24,7 @@ from hermes.entrypoints import cli, platform_commands
 from hermes.services.config_validation import validate_overlays
 from hermes.services.execute import ExecOptions, _judge, execute_plan
 from hermes.services.release_tags import ImageTag, tag_images
-from hermes.services.smoke import run_smoke
+from hermes.services.smoke import SmokeRequest, run_smoke
 
 SHA = "c" * 40
 ASK: Any = SimpleNamespace(document=None)
@@ -92,7 +92,7 @@ def test_execution_without_dagger_still_gives_findings() -> None:
 @pytest.mark.usefixtures("no_dagger")
 def test_smoke_and_tags_without_dagger_do_not_crash() -> None:
     ref = ("ghcr.io/acme/api", "sha256:" + "1" * 64)
-    (result,) = run_smoke(Path(), "dev", {"api": ref}, {"api": SmokeCheck(porta=80)})
+    (result,) = run_smoke(SmokeRequest(Path(), "dev", {"api": ref}, {"api": SmokeCheck(porta=80)}))
     assert (result.ok, result.infra) == (False, True)
     (line,) = tag_images(Path(), [ImageTag("api", *ref, "v1.0.0")], None)
     assert line.startswith("✗ v1.0.0 não gravada")

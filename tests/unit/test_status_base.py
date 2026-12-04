@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from hermes.adapters.worktree import read_template
-from hermes.domain.ci_event import facts_from_event
+from hermes.domain.ci_event import DELIVERED, facts_from_event
 from hermes.domain.findings import ExitCode
 from hermes.entrypoints import cli, event_context, platform_commands
 
@@ -85,6 +85,30 @@ def test_status_command(
     code = cli.main(["status", "--repo", str(tmp_path)])
     assert code == (ExitCode.PASS if result == "success" else ExitCode.CHECK_FAILED)
     assert hub.statuses == ([("Hermes CI", result)] if base == "main" else [])
+
+
+@pytest.mark.parametrize(("event", "text"), [("push", DELIVERED), ("merge_group", "todos os")])
+def test_only_the_push_says_that_it_delivered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, event: str, text: str
+) -> None:
+    sent: list[str] = []
+
+    class Gh:
+        def call(self, _method: str, _path: str, body: dict[str, Any]) -> None:
+            sent.append(body["description"])
+
+    path = tmp_path / "event.json"
+    path.write_text(json.dumps(_push("refs/heads/main") if event == "push" else _group("main")))
+    monkeypatch.setattr(platform_commands, "client_from_env", lambda *_: Gh())
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(path))
+    monkeypatch.setenv("GITHUB_SHA", SHA)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "acme/loja")
+    delivery = {"result": "success" if event == "push" else "skipped"}
+    needs = {"plan": {"result": "success"}, "assinar": delivery, "entrega": delivery}
+    monkeypatch.setenv("NEEDS_JSON", json.dumps(needs))
+    assert cli.main(["status", "--repo", str(tmp_path)]) == 0
+    assert sent[0].startswith(text)
 
 
 def test_caller_listens_to_what_withdraws_an_approval() -> None:

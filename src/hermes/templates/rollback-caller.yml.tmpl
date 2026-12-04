@@ -8,7 +8,7 @@ on:
         description: Ambiente a voltar para um digest anterior
         required: true
       target:
-        description: Target a voltar (vazio = todos)
+        description: Target a voltar (vazio = os da última promoção; * = todos)
         required: false
         default: ""
       digest:
@@ -36,6 +36,7 @@ jobs:
       HERMES_ENTREGA_CHAVE: ${{ secrets.HERMES_ENTREGA_CHAVE }}
       # PAT de reserva: só sem token de App (a org pode proibir com governanca.permitir_pat).
       hermes-token: ${{ secrets.HERMES_PAT }}
+      HERMES_LEITURA_CHAVE: ${{ secrets.HERMES_LEITURA_CHAVE }}   # só com .github privado
       # Opcional: avisos no Teams (ADR 0024/0025). Sem os secrets, nada é enviado.
       teams-webhook: ${{ secrets.HERMES_TEAMS_WEBHOOK }}
       teams-canais: ${{ secrets.HERMES_TEAMS_CANAIS }}

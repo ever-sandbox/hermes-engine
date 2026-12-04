@@ -15,7 +15,7 @@ on:
         type: string
         required: true
       target:
-        description: Target a voltar (vazio = todos os do ambiente).
+        description: Target a voltar (vazio = os da última promoção em vigor; * = todos do ambiente).
         type: string
         required: false
         default: ""
@@ -30,6 +30,9 @@ on:
         required: false
       hermes-token:
         description: PAT de reserva, usado só sem token de App (a org pode proibir com permitir_pat).
+        required: false
+      HERMES_LEITURA_CHAVE:
+        description: Chave da App Hermes Leitura (só leitura do .github). Obrigatória com .github privado.
         required: false
       teams-webhook:
         description: URL do webhook do Teams (secret HERMES_TEAMS_WEBHOOK). Vazio = sem avisos.
@@ -51,12 +54,26 @@ jobs:
     permissions:
       contents: read
     env:
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
       HERMES_TEM_APP: ${{ vars.HERMES_ENTREGA_CLIENT_ID != '' && secrets.HERMES_ENTREGA_CHAVE != '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: latest   # explícita: sem ela, vale a que o repositório pedir no uv.toml
+      # Só para .github privado: lê o hermes-org.yml. Este job não roda código do PR.
+      - id: leitura
+        if: env.HERMES_TEM_LEITURA == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.HERMES_LEITURA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_LEITURA_CHAVE }}
+          owner: ${{ github.repository_owner }}
+          repositories: .github
+          permission-contents: read
       # Token curto, só deste repositório, revogado no fim do job. Se falhar, vale a reserva.
       - id: app
         if: env.HERMES_TEM_APP == 'true'
@@ -74,6 +91,8 @@ jobs:
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
           HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
           HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
+          HERMES_LEITURA_CONFIGURADA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' || secrets.HERMES_LEITURA_CHAVE != '' }}
+          HERMES_TOKEN_LEITURA: ${{ steps.leitura.outputs.token }}
           HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
           HERMES_TOKEN: ${{ steps.app.outputs.token || secrets.hermes-token }}
           HERMES_APP_RESULTADO: ${{ steps.app.outcome }}

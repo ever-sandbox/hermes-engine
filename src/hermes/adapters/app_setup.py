@@ -12,6 +12,7 @@ import os
 import re
 import secrets
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -57,26 +58,81 @@ class AppStore:
         self.root.chmod(0o700)
 
     def load(self, key: str) -> AppKey | None:
-        """App já criado, ou ``None``."""
+        """App já criado, ou ``None``. Termina a gravação que uma queda deixou pela metade."""
+        if self._pending(key).is_file():
+            self._finish(key)
         info, pem = self.root / f"{key}.json", self.root / f"{key}.pem"
         if not info.is_file() or not pem.is_file():
             return None
         return AppKey(int(json.loads(info.read_text(encoding="utf-8"))["id"]), pem)
 
     def save(self, key: str, data: Mapping[str, Any]) -> AppKey:
-        """Grava a chave antes do ID; nunca sobrescreve uma chave existente."""
+        """Grava o App; nunca troca uma chave existente por outra.
+
+        O que o GitHub devolveu vai inteiro para um arquivo só, antes de tudo: ele não devolve a
+        chave de novo, e uma queda a qualquer momento é retomada por ``load``."""
         self._ready()
+        self._refuse_other_key(key, str(data["pem"]))
+        whole = {k: data[k] for k in ("id", "slug", "client_id", "pem")}
+        _replace(self._pending(key), json.dumps(whole))
+        return self._finish(key)
+
+    def _pending(self, key: str) -> Path:
+        return self.root / f"{key}.novo"
+
+    def _refuse_other_key(self, key: str, text: str) -> None:
         pem = self.root / f"{key}.pem"
-        _private(pem, str(data["pem"]))
+        if pem.is_file() and pem.read_text(encoding="utf-8") != text:
+            msg = f"já existe outra chave em {pem}: mova-a antes (o Hermes não a sobrescreve)"
+            raise FileExistsError(msg)
+
+    def _finish(self, key: str) -> AppKey:
+        pending, pem = self._pending(key), self.root / f"{key}.pem"
+        data = json.loads(pending.read_text(encoding="utf-8"))
+        self._refuse_other_key(key, data["pem"])
+        _replace(pem, data["pem"])
         info = {k: data[k] for k in ("id", "slug", "client_id")}
-        _private(self.root / f"{key}.json", json.dumps(info))
+        _replace(self.root / f"{key}.json", json.dumps(info))
+        pending.unlink()
+        self.drop_code(key)
         return AppKey(int(data["id"]), pem)
 
+    def orphan(self, key: str) -> Path | None:
+        """Chave sem a identidade do App (gravação interrompida de uma versão anterior)."""
+        pem = self.root / f"{key}.pem"
+        return pem if pem.is_file() and not (self.root / f"{key}.json").is_file() else None
 
-def _private(path: Path, text: str) -> None:
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    def info(self, key: str) -> dict[str, Any]:
+        """ID, slug e client ID gravados."""
+        found: dict[str, Any] = json.loads((self.root / f"{key}.json").read_text(encoding="utf-8"))
+        return found
+
+    def save_code(self, key: str, code: str) -> None:
+        """Guarda o código que o GitHub mandou, antes de trocá-lo pela chave."""
+        self._ready()
+        _replace(self.root / f"{key}.codigo", json.dumps({"codigo": code, "em": time.time()}))
+
+    def code(self, key: str) -> tuple[str, float] | None:
+        """(código, idade em segundos) de uma criação interrompida."""
+        path = self.root / f"{key}.codigo"
+        if not path.is_file():
+            return None
+        found = json.loads(path.read_text(encoding="utf-8"))
+        return str(found["codigo"]), time.time() - float(found["em"])
+
+    def drop_code(self, key: str) -> None:
+        """Esquece o código (já trocado ou vencido)."""
+        (self.root / f"{key}.codigo").unlink(missing_ok=True)
+
+
+def _replace(path: Path, text: str) -> None:
+    """Grava ``0600`` de uma vez: nunca sobra um arquivo pela metade."""
+    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=".gravando-")  # já nasce 0600
     with os.fdopen(descriptor, "w", encoding="utf-8") as file:
         file.write(text)
+        file.flush()
+        os.fsync(file.fileno())
+    Path(name).replace(path)
 
 
 def wait_for_code(
@@ -146,7 +202,7 @@ def convert(code: str) -> dict[str, Any]:
         found: dict[str, Any] = GitHubClient("").call("POST", f"/app-manifests/{code}/conversions")
     except GitHubError as error:
         # A mensagem original traz o código na URL: não vai para a tela.
-        msg = f"o GitHub não devolveu a chave do App (HTTP {error.status}); crie-o de novo"
+        msg = f"o GitHub não devolveu a chave do App (HTTP {error.status})"
         raise GitHubError(msg, error.status) from None
     return found
 

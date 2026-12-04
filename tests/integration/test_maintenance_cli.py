@@ -14,7 +14,7 @@ from hermes.adapters.yaml_loader import dump_yaml
 from hermes.contracts.report import Artifact, HermesReport
 from hermes.domain.hotfix import HotfixRecord, HotfixTarget, record_path
 from hermes.domain.promotion import Origin, origin_path, overlay_path
-from hermes.entrypoints import delivery_commands, event_context, platform_commands, tokens
+from hermes.entrypoints import delivery_commands, event_context, live_pr, platform_commands, tokens
 from hermes.entrypoints.cli import main
 from hermes.entrypoints.maintenance_context import line_checks_enabled, line_event
 from hermes.services.line_signers import line_digests
@@ -41,7 +41,7 @@ OFF = HERMES_YML.replace("  linhas_de_manutencao: true\n", "")
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Repo:
     found = build(tmp_path / "repo")
-    for module in (platform_commands, event_context, tokens):
+    for module in (platform_commands, event_context, live_pr, tokens):
         monkeypatch.setattr(module, "client_from_env", lambda *_: found.gh)
     monkeypatch.setattr(delivery_commands, "GitHubClient", lambda _token: found.gh)
     for name in ("GITHUB_STEP_SUMMARY", "GITHUB_RUN_NUMBER"):
@@ -229,7 +229,9 @@ def test_urgent_pr_of_the_line_needs_hotfix_approval(
     _urgent_pull(repo, monkeypatch, head)
     repo.gh.pulls[9] = {  # type: ignore[attr-defined]
         "user": {"login": "hermes-pat"},
+        "title": "hermes: hotfix 1 para prod (abc1234)",
         "head": {"sha": head, "ref": "hermes/hotfix-1-x", "repo": {"full_name": "acme/loja"}},
+        "base": {"ref": "main", "repo": {"full_name": "acme/loja"}},
     }
     approved = {"state": "APPROVED", "commit_id": head}
     assert _ids(_ci(repo)[1], "HOT") == ["HOT006"]

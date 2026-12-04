@@ -13,7 +13,7 @@ branch padrão, e o que um commit mais novo já mudou fica com a execução dele
 """
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import FileTree
@@ -48,7 +48,9 @@ from hermes.services.overlays import digests_in, origins_in
 from hermes.services.production import promote_candidate
 from hermes.services.promotion_pr import Move, open_promotion, report_origins
 from hermes.services.refresh import PromotionCheck, refresh_promotions, trim_rollbacks
+from hermes.services.released import resume_released
 from hermes.services.smoke import SmokeResult
+from hermes.services.smoke_scope import held_targets, smoke_scope
 
 __all__ = [
     "PromoteHooks",
@@ -106,6 +108,8 @@ class PromoteHooks:
     rollback: Callable[[EnvSpec, list[str], str], list[str]]
     was_rolled_back: Callable[[str], bool] = lambda _env: False
     tag_candidate: Tagger | None = None
+    delivered: Callable[[str], bool] | None = None
+    """A execução de entrega do commit terminou bem? (``None``: não há como saber)."""
     release: Callable[[str, int], list[str]] | None = None
     """Liberação (tags, Release) da candidata ``N`` que entrou no ambiente de produção."""
     release_hotfix: Callable[[str, int], list[str]] | None = None
@@ -152,6 +156,28 @@ def _smoke(
     return lines, failed
 
 
+def _verify(
+    prs: PullRequests,
+    tree: FileTree,
+    data: PromoteInput,
+    hooks: PromoteHooks | None,
+    env: EnvSpec,
+    overtaken: frozenset[str],
+) -> tuple[list[str], list[str], dict[str, str]]:
+    """Smoke do que este commit mudou: (linhas, targets a voltar, targets que não seguem)."""
+    nxt = next_environment(env_specs(data.config), env.name)
+    delivered = hooks.delivered if hooks is not None else None
+    scope = smoke_scope(tree, data.state, env, nxt, _touched(data.changed), delivered)
+    wanted = (scope.tested | scope.restored) - overtaken
+    digests = {t: d for t, d in digests_in(tree, env.name).items() if t in wanted}
+    lines, failed = _smoke(data, hooks, env, digests)
+    held = {
+        **(held_targets(prs, env.name) if nxt is not None else {}),
+        **{t: f"a versão restaurada falhou no smoke de {env.name}" for t in failed},
+    }
+    return lines, [t for t in failed if t in scope.tested], held
+
+
 def _after_promotion(
     prs: PullRequests,
     tree: FileTree,
@@ -159,20 +185,20 @@ def _after_promotion(
     hooks: PromoteHooks | None,
     current: EnvSpec,
 ) -> list[str]:
-    envs = env_specs(data.config)
-    nxt = next_environment(envs, current.name)
+    nxt = next_environment(env_specs(data.config), current.name)
     newer, overtaken = _overtaken(data, current.name)
-    if newer is not None and nxt is not None:
-        return [
-            f"{current.name} mudou depois deste commit ({newer[:7]}): a próxima etapa é da "
-            "execução dele"
-        ]
-    every = digests_in(tree, current.name)
-    digests = {t: d for t, d in every.items() if t not in overtaken}
-    lines, failed = _smoke(data, hooks, current, digests)
+    lines, failed, held = _verify(prs, tree, data, hooks, current, overtaken)
     if failed and hooks is not None:
         reason = f"smoke falhou em {current.name}: {', '.join(failed)}"
         return lines + hooks.rollback(current, failed, reason)
+    if newer is not None and nxt is not None:
+        return [
+            *lines,
+            f"{current.name} mudou depois deste commit ({newer[:7]}): a próxima etapa é da "
+            "execução dele",
+        ]
+    every = digests_in(tree, current.name)
+    release = replace(data.release, held=held)
     if nxt is None:
         return [
             *lines,
@@ -183,10 +209,10 @@ def _after_promotion(
         if nxt.name in data.config.ciclo.entrega.pausar:
             return [*lines, f"ambiente {nxt.name} congelado (entrega.pausar): sem candidata"]
         tagger = hooks.tag_candidate if hooks is not None else None
-        return lines + open_candidate(prs, tree, data.release, current, nxt, tagger)
+        return lines + open_candidate(prs, tree, release, current, nxt, tagger)
     origins = origins_in(tree, current.name, every)
     move = Move(nxt, every, f"promoção de {current.name}", origins, current.name)
-    return lines + open_promotion(prs, tree, data.release, move)
+    return lines + open_promotion(prs, tree, release, move)
 
 
 def _release(
@@ -235,14 +261,17 @@ def _delivers_hotfix(data: PromoteInput) -> bool:
 def delivery_step(
     prs: PullRequests, tree: FileTree, data: PromoteInput, hooks: PromoteHooks | None
 ) -> list[str]:
-    """Etapa que o commit pede (merge de promoção, candidata ou rollback); vazia se for código."""
+    """Etapa que o commit pede (merge de promoção, candidata, rollback ou liberação); vazia se for
+    código."""
     envs = env_specs(data.config)
     if is_rollback_commit(data.head_subject):
         return _after_rollback(prs, tree, data, hooks, envs)
     candidate = merged_candidate(data.changed)
     if candidate is not None:
         return promote_candidate(prs, tree, data.release, envs, candidate)
-    return _from_overlays(prs, tree, data, hooks, envs)
+    tagger = hooks.tag_candidate if hooks is not None else None
+    resumed = resume_released(prs, tree, data.release, envs, data.changed, tagger)
+    return resumed + _from_overlays(prs, tree, data, hooks, envs)
 
 
 def _after_rollback(

@@ -76,6 +76,8 @@ class ReleaseContext:
     state: MainState | None = None
     """A branch padrão agora (ADR 0028); ``None`` só fora do CI."""
     quarantine: Quarantine = NO_QUARANTINE
+    held: Mapping[str, str] = field(default_factory=dict)
+    """Targets que esta execução não leva adiante, com o motivo (reprovados na origem)."""
 
     @property
     def from_sha(self) -> str:
@@ -107,6 +109,8 @@ class ReleaseContext:
             hit = next((h for h in hits if h is not None), None)
             if hit is not None:
                 found[target] = hit.describe()
+            elif target in self.held:
+                found[target] = self.held[target]
         return found
 
 
@@ -132,7 +136,8 @@ def open_candidate(
         left = {**no_longer_valid(extra - set(changes), tree, source.name, target.name), **rejected}
         if not changes:
             both = f"{source.name} e {target.name} já têm os mesmos digests"
-            why = "todos os digests a liberar estão em quarentena" if rejected else both
+            held = "o que falta liberar está em quarentena ou em rollback"
+            why = held if rejected else both
             return Plan(None, left_out=left, why_not=f"{why}: nada a liberar")
         number = next_candidate_number(tree.list_files())
         origins = origins_in(tree, source.name, changes)

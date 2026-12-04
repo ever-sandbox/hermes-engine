@@ -20,7 +20,7 @@ from hermes.domain.github_apps import APPS, AppSpec, app_specs, manifest, name_p
 from hermes.entrypoints import apps_commands
 from hermes.entrypoints.cli import main
 from hermes.services import apps as service
-from hermes.services.apps import check_app, create_app
+from hermes.services.apps import AppSource, check_app, create_app
 
 GOVERNED = ("hermes-engine", "loja", "pagamentos")
 DATA = {"id": 7, "slug": "hermes-entrega", "client_id": "c", "pem": "SEGREDO"}
@@ -112,17 +112,34 @@ def test_conversion_error_hides_the_code(monkeypatch: pytest.MonkeyPatch) -> Non
     assert "CODIGO123" not in str(error.value)
 
 
+def _source(*answers: Any) -> AppSource:
+    """Confirmação no navegador sempre certa; ``convert`` responde (ou falha com) ``answers``."""
+    left = list(answers or (DATA,))
+
+    def convert(_code: str) -> Any:
+        answer = left.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    return AppSource(lambda _: "abcdefgh", convert)
+
+
+NEVER = AppSource(lambda _: pytest.fail("recriou"), lambda _: pytest.fail("recriou"))
+
+
 def test_key_is_private_and_never_overwritten(tmp_path: Path) -> None:
     store = AppStore(tmp_path / "acme")
-    lines, url = create_app(store, _spec(), lambda _: DATA)
+    lines, url = create_app(store, _spec(), "acme", _source())
     pem = tmp_path / "acme/entrega.pem"
     assert stat.S_IMODE(pem.stat().st_mode) == 0o600
     assert stat.S_IMODE(pem.parent.stat().st_mode) == 0o700
     assert "SEGREDO" not in "".join(lines)
     assert url == "https://github.com/apps/hermes-entrega/installations/new"
-    assert create_app(store, _spec(), lambda _: pytest.fail("recriou"))[1] is None
+    assert create_app(store, _spec(), "acme", NEVER)[1] is None
     with pytest.raises(FileExistsError):
-        store.save("entrega", DATA)
+        store.save("entrega", {**DATA, "pem": "OUTRA"})
+    assert pem.read_text() == "SEGREDO"
 
 
 class FakeApp(GitHubClient):

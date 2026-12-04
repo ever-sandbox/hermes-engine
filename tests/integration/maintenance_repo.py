@@ -94,6 +94,8 @@ class FakeGitHub(GitHubClient):
             return [{"actor": {"login": "hermes-pat"}, "after": head}]
         path = path.split("?", 1)[0].removeprefix("/repos/acme/loja")
         parts = path.strip("/").split("/")
+        if parts[:2] == ["git", "commits"]:
+            return {"tree": {"sha": "base"}}
         if parts[:2] == ["rules", "branches"]:
             return self.rules.get("/".join(parts[2:]))  # type: ignore[attr-defined]
         if parts[0] == "commits":
@@ -118,9 +120,13 @@ class FakeGitHub(GitHubClient):
         if method == "POST" and path.endswith("/pulls"):
             self.created.append(body)  # type: ignore[attr-defined]
             return {"number": 50, "node_id": "n", "html_url": "https://example/pr/50"}
-        if method == "PUT" and "/contents/" in path:
-            text = base64.b64decode(body["content"]).decode()
-            self.written[path.split("/contents/")[1]] = text  # type: ignore[attr-defined]
+        if path.endswith("/git/trees"):
+            files = {e["path"]: e.get("content") for e in body["tree"]}
+            self.written.update(files)  # type: ignore[attr-defined]
+            return {"sha": "arvore"}
+        if path.endswith("/git/commits"):
+            self.written["parents"] = body["parents"]  # type: ignore[attr-defined]
+            return {"sha": "c" * 40}
         if "/statuses/" in path:
             self.statuses.append((body["context"], body["state"]))  # type: ignore[attr-defined]
         if method == "POST" and path.endswith("/git/refs"):

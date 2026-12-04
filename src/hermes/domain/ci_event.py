@@ -12,6 +12,7 @@ from typing import Any
 from hermes.domain.maintenance import is_line_ref
 
 __all__ = [
+    "DELIVERED",
     "EventFacts",
     "delivers",
     "facts_from_event",
@@ -20,6 +21,9 @@ __all__ = [
     "queue_pr_number",
 ]
 
+DELIVERED = "entrega concluída"
+"""Descrição do status de um push que entregou até o fim. O da fila de merge, no mesmo commit, diz
+outra coisa: ele não prova que o smoke do ambiente rodou."""
 DELIVERY_JOBS = ("assinar", "entrega")
 """Jobs do ``ci.yml`` que só rodam em push que entrega."""
 

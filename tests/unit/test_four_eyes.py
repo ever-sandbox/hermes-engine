@@ -12,6 +12,7 @@ from hermes.adapters.github_prs import PullRequests
 from hermes.contracts.org_config import HermesOrgConfig
 from hermes.domain.four_eyes import EyesMode, PrPeople, judge, request_message, requesters_in
 from hermes.domain.promotion import overlay_path
+from hermes.domain.quarantine import NO_QUARANTINE
 from hermes.domain.rollback import rollback_branch
 from hermes.entrypoints import delivery_commands
 from hermes.services.approvals import ProductionChange, approval_state, production_findings
@@ -289,7 +290,10 @@ def test_automation_signs_the_commits_with_who_asked(
     granted = argparse.Namespace(token="t", warning=None)
     monkeypatch.setattr(delivery_commands, "automation_token", lambda _s: granted)
     monkeypatch.setattr(delivery_commands, "org_text", lambda *_: (None, "x"))
-    monkeypatch.setattr(delivery_commands, "repo_config", lambda *_: CONFIG)
+    monkeypatch.setattr(delivery_commands, "repo_config", lambda *_, **__: CONFIG)
+    state = argparse.Namespace(tip="t", repo=argparse.Namespace(read_file=lambda *_: None))
+    monkeypatch.setattr(delivery_commands, "main_state", lambda *_: state)
+    monkeypatch.setattr(delivery_commands, "load_quarantine", lambda *_: NO_QUARANTINE)
     auto = delivery_commands._automation(argparse.Namespace(repo=tmp_path))
     assert auto.prs.requested_by == ("ana",)  # type: ignore[union-attr]
 

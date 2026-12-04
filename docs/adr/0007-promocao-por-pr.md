@@ -29,7 +29,8 @@ depois de uma queda no meio ("Re-run" do job). Para o mesmo commit:
 - PR urgente de hotfix: o número já usado pelo commit é mantido;
 - rollback de outro target no mesmo commit entra no PR já aberto, sem desfazer o primeiro.
 
-Reexecutar um commit antigo ainda abre a promoção **daquele** commit e substitui a aberta.
-
 **Atualização.** Produção muda também pelo render (base, patch, componente): ver
 [ADR 0029](0029-cache-e-producao-conferidos.md). Quem conta como aprovador: [ADR 0030](0030-quem-pode-aprovar.md).
+
+Reexecutar um commit antigo não substitui a promoção de um mais novo, e o PR novo leva os targets
+do que substitui ([ADR 0028](0028-entrega-reconciliada.md)).

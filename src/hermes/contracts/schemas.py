@@ -11,6 +11,7 @@ from types import MappingProxyType
 from pydantic import BaseModel
 
 from hermes.contracts.org_config import HermesOrgConfig
+from hermes.contracts.quarantine import QuarantineRelease
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import HermesReport
 from hermes.contracts.waivers import WaiversFile
@@ -24,6 +25,7 @@ CONTRACTS: Mapping[str, type[BaseModel]] = MappingProxyType(
         "hermes.schema.json": HermesRepoConfig,
         "hermes-org.schema.json": HermesOrgConfig,
         "hermes-waivers.schema.json": WaiversFile,
+        "hermes-quarentena.schema.json": QuarantineRelease,
         "hermes-report.schema.json": HermesReport,
     }
 )

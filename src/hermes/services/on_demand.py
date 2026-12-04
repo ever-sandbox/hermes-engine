@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from hermes.adapters.github_prs import PullRequests
-from hermes.adapters.worktree import Worktree
+from hermes.adapters.worktree import FileTree
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.findings import ExitCode
 from hermes.domain.promotion import EnvSpec
@@ -61,7 +61,7 @@ def _route(envs: Sequence[EnvSpec], name: str) -> tuple[EnvSpec, EnvSpec] | OnDe
 
 def promote_on_demand(
     prs: PullRequests,
-    tree: Worktree,
+    tree: FileTree,
     config: HermesRepoConfig,
     ctx: ReleaseContext,
     env: str,
@@ -85,15 +85,20 @@ def promote_on_demand(
             ExitCode.CONFIG_ERROR,
             f"target(s) sem imagem em {source.name}: {', '.join(unknown)}",
         )
-    changes = ctx.only_requested(differing_digests(available, digests_in(tree, dest.name)))
+    differ = differing_digests(available, digests_in(tree, dest.name))
+    changes = {t: d for t, d in differ.items() if not ctx.targets or t in ctx.targets}
     if not changes:
         message = f"⚠ nada a promover: {dest.name} já tem os mesmos digests de {source.name}"
         return OnDemandResult(ExitCode.PASS, (message,))
+    rejected = ctx.rejected(dest, changes, origins_in(tree, source.name, changes))
+    if rejected and (ctx.targets or rejected.keys() == changes.keys()):
+        lines = [f"{t}: {why}" for t, why in sorted(rejected.items())]
+        lines.append("nada aberto. Para liberar: hermes quarentena mostra o arquivo do PR.")
+        return OnDemandResult(ExitCode.BLOCKED_BY_POLICY, tuple(lines))
     if dest.production:
         lines = open_candidate(prs, tree, ctx, source, dest, tagger)
     else:
-        move = Move(
-            dest, changes, f"promoção de {source.name}", origins_in(tree, source.name, changes)
-        )
+        origins = origins_in(tree, source.name, available)
+        move = Move(dest, available, f"promoção de {source.name}", origins, source.name)
         lines = open_promotion(prs, tree, ctx, move)
     return OnDemandResult(ExitCode.PASS, tuple(lines))

@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -25,7 +26,9 @@ from hermes.contracts.report import HermesReport, SmokeEntry
 from hermes.domain.branding import Brand
 from hermes.domain.findings import ExitCode
 from hermes.domain.notifications import released
+from hermes.domain.quarantine import Quarantine
 from hermes.domain.targets import discover_targets
+from hermes.entrypoints.delivery_context import check_reader, main_state
 from hermes.entrypoints.event_context import (
     brand,
     changed_files,
@@ -41,8 +44,10 @@ from hermes.entrypoints.notify_commands import flush, outbox_for
 from hermes.entrypoints.signing_commands import checked_report
 from hermes.entrypoints.tokens import automation_token
 from hermes.services.candidate import ReleaseContext, Tagger
+from hermes.services.catch_up import CatchUp, catch_up
 from hermes.services.four_eyes import Eyes
 from hermes.services.hotfix_pr import HotfixInput
+from hermes.services.main_state import MainState
 from hermes.services.maintenance_delivery import open_line_hotfix
 from hermes.services.on_demand import promote_on_demand, requested_targets
 from hermes.services.outbox import Outbox
@@ -54,6 +59,7 @@ from hermes.services.promote import (
     env_specs,
     promote,
 )
+from hermes.services.quarantine import load_quarantine
 from hermes.services.release import (
     Announce,
     ReleaseItem,
@@ -63,7 +69,12 @@ from hermes.services.release import (
 )
 from hermes.services.release_tags import tag_candidate, tag_images
 from hermes.services.report_trust import ReportRefusedError
-from hermes.services.rollback import RollbackRequest, open_rollback, was_rolled_back
+from hermes.services.rollback import (
+    RollbackRequest,
+    open_rollback,
+    rollback_problem,
+    was_rolled_back,
+)
 from hermes.services.smoke import SmokeResult, run_smoke
 
 __all__ = ["register"]
@@ -76,18 +87,27 @@ class _Auto:
     prs: PullRequests
     config: HermesRepoConfig
     base: str
+    state: MainState
+    quarantine: Quarantine
     notes: tuple[str, ...] = ()
 
 
-def _automation(args: argparse.Namespace) -> _Auto | ExitCode:
+def _automation(args: argparse.Namespace, sha: str = "HEAD") -> _Auto | ExitCode:
+    """Token, e a configuração e a quarentena da ponta atual da branch padrão: a execução pode ser
+    antiga (``services/main_state``)."""
     slug = os.environ["GITHUB_REPOSITORY"]
     granted = automation_token(slug)
     if isinstance(granted, ExitCode):
         return granted
-    config = repo_config(args, *org_text(args, slug))
+    base = os.environ.get("GITHUB_REF_NAME", "main")
+    state = main_state(args, sha, base)
+    config = repo_config(
+        args, *org_text(args, slug), base_text=state.repo.read_file(state.tip, "hermes.yml")
+    )
     prs = PullRequests(GitHubClient(granted.token), slug, requested_by=_requesters())
     notes = (granted.warning,) if granted.warning else ()
-    return _Auto(prs, config, os.environ.get("GITHUB_REF_NAME", "main"), notes)
+    quarantine = load_quarantine(state.repo, state.tip)
+    return _Auto(prs, config, base, state, quarantine, notes)
 
 
 def _requesters() -> tuple[str, ...]:
@@ -163,7 +183,15 @@ def _hooks(
             prs,
             repo,
             RollbackRequest(
-                env, targets, reason, head, base, identity, outbox, f"smoke falhou em {env.name}"
+                env,
+                targets,
+                reason,
+                auto.state.tip,
+                base,
+                identity,
+                outbox,
+                f"smoke falhou em {env.name}",
+                auto.quarantine,
             ),
         ),
         was_rolled_back=lambda env: was_rolled_back(repo, head, env),
@@ -199,16 +227,15 @@ def _tagger(args: argparse.Namespace, prs: PullRequests, base: str) -> Tagger:
     return lambda found: tag_candidate(args.repo, found, _registry_auth(), on_main)
 
 
-def _main_config_text(args: argparse.Namespace) -> str | None:
-    """hermes.yml da main (a entrega roda depois do merge: o checkout é confiável)."""
-    path = Path(args.repo) / "hermes.yml"
-    return path.read_text(encoding="utf-8") if path.is_file() else None
+def _main_config_text(auto: _Auto) -> str | None:
+    """hermes.yml da ponta da branch padrão."""
+    return auto.state.repo.read_file(auto.state.tip, "hermes.yml")
 
 
-def _dev_mode(args: argparse.Namespace, slug: str) -> bool:
-    """Modo desenvolvimento pela main que está no checkout."""
-    history = dev_history(args, None)
-    return dev_mode(*org_text(args, slug), _main_config_text(args), history)[0]
+def _dev_mode(args: argparse.Namespace, slug: str, auto: _Auto) -> bool:
+    """Modo desenvolvimento pela ponta da branch padrão."""
+    history = dev_history(args, auto.state.tip)
+    return dev_mode(*org_text(args, slug), _main_config_text(auto), history)[0]
 
 
 def _promote_on_demand(args: argparse.Namespace) -> int:
@@ -221,11 +248,11 @@ def _promote_on_demand(args: argparse.Namespace) -> int:
     prs, config, base = auto.prs, auto.config, auto.base
     _write_lines(list(auto.notes))
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
-    dev = _dev_mode(args, slug)
+    dev = _dev_mode(args, slug, auto)
     actor = os.environ.get("GITHUB_ACTOR", "") or "desconhecido"
     outbox = outbox_for(args, slug, config)
     ctx = ReleaseContext(
-        head_sha=GitRepo(args.repo).resolve("HEAD"),
+        head_sha=auto.state.tip,
         base_branch=base,
         dev_mode=dev,
         paused=tuple(config.ciclo.entrega.pausar),
@@ -233,9 +260,11 @@ def _promote_on_demand(args: argparse.Namespace) -> int:
         requested=ManualRequest(actor, args.motivo or ""),
         targets=requested_targets(args.target),
         outbox=outbox,
+        state=auto.state.at(auto.state.tip),
+        quarantine=auto.quarantine,
     )
     tagger = _tagger(args, prs, base)
-    result = promote_on_demand(prs, Worktree(args.repo), config, ctx, args.ambiente, tagger)
+    result = promote_on_demand(prs, auto.state.tree, config, ctx, args.ambiente, tagger)
     out = sys.stdout if result.code is ExitCode.PASS else sys.stderr
     prefix = "" if result.code is ExitCode.PASS else "✗ "
     out.write("".join(f"{prefix}{line}\n" for line in result.lines))
@@ -292,22 +321,35 @@ def _run_promote(args: argparse.Namespace) -> int:
         _write_lines(["evento não confiável: só push na branch padrão promove"])
         return ExitCode.PASS
     report = checked_report(args.report, facts) if in_ci else _load_report(args.report)
-    auto = _automation(args)
+    auto = _automation(args, facts.head_sha)
     if isinstance(auto, ExitCode):
         return auto
     prs, config, base = auto.prs, auto.config, auto.base
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     outbox = outbox_for(args, slug, config)
     hooks, smoke = _hooks(args, auto, facts.head_sha, outbox)
-    dev = _dev_mode(args, slug)
+    dev = _dev_mode(args, slug, auto)
     changed = changed_files(args, facts)
     subject = repo.subject(facts.head_sha)
     eyes = Eyes(eyes_mode(*org_text(args, slug)))
     data = PromoteInput(
-        config, facts, report, changed, base, subject, dev, _brand(args), outbox, eyes
+        config,
+        facts,
+        report,
+        changed,
+        base,
+        subject,
+        dev,
+        _brand(args),
+        outbox,
+        eyes,
+        auto.state,
+        auto.quarantine,
     )
+    tree = auto.state.tree
     try:
-        lines = [*auto.notes, *promote(prs, Worktree(args.repo), data, hooks)]
+        lines = [*auto.notes, *promote(prs, tree, data, hooks)]
+        lines += catch_up(prs, tree, data, hooks, CatchUp(check_reader(slug, prs)))
     except SmokeUnavailableError as exc:
         # A falha do job vira o aviso "falha" no hermes status; aqui só o que já aconteceu.
         sys.stderr.write(f"✗ infraestrutura: smoke não pôde rodar; nada promovido.\n{exc}\n")
@@ -330,6 +372,14 @@ def _write_lines(lines: list[str]) -> None:
         sys.stdout.write(f"::warning title=Hermes::{line[1:].strip()}\n" if warn else line + "\n")
 
 
+def _stale_request(state: MainState, env: str, targets: Sequence[str]) -> str | None:
+    """Reexecutar um disparo antigo voltaria o ambiente outra vez: recusa se ele já mudou."""
+    moved = state.overtaken(env)
+    if not (moved & set(targets) if targets else moved):
+        return None
+    return f"{env} mudou depois deste pedido: dispare o hermes-rollback de novo para o estado atual"
+
+
 def _rollback(args: argparse.Namespace) -> int:
     if _off_default_branch():
         return ExitCode.BLOCKED_BY_POLICY
@@ -341,12 +391,26 @@ def _rollback(args: argparse.Namespace) -> int:
     if env is None:
         sys.stderr.write(f"✗ ambiente '{args.ambiente}' não existe no hermes.yml\n")
         return ExitCode.CONFIG_ERROR
-    repo = GitRepo(args.repo)
-    head = repo.resolve("HEAD")
+    state, targets = auto.state, requested_targets(args.target)
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     outbox = outbox_for(args, slug, config)
-    req = RollbackRequest(env, args.target or [], args.motivo, head, base, _brand(args), outbox)
-    lines = open_rollback(prs, repo, req)
+    req = RollbackRequest(
+        env,
+        targets,
+        args.motivo,
+        state.tip,
+        base,
+        _brand(args),
+        outbox,
+        quarantine=auto.quarantine,
+        digest=args.digest or None,
+    )
+    problem = _stale_request(state, env.name, targets)
+    problem = problem or rollback_problem(state.repo, state.tip, req)
+    if problem is not None:
+        sys.stderr.write(f"✗ {problem}\n")
+        return ExitCode.BLOCKED_BY_POLICY
+    lines = open_rollback(prs, state.repo, req)
     _write_lines([*auto.notes, *lines, *flush(args, outbox, slug)])
     return ExitCode.PASS
 
@@ -368,5 +432,10 @@ def register(sub: Any) -> None:
     rollback_cmd.set_defaults(handler=_rollback)
     rollback_cmd.add_argument("--repo", type=Path, default=Path())
     rollback_cmd.add_argument("--ambiente", required=True)
-    rollback_cmd.add_argument("--target", action="append", help="repita para vários")
+    rollback_cmd.add_argument(
+        "--target", action="append", help="repita ou separe por vírgula (vazio = todos)"
+    )
+    rollback_cmd.add_argument(
+        "--digest", help="digest já usado no ambiente (sha256:...); exige um target"
+    )
     rollback_cmd.add_argument("--motivo", default="rollback solicitado manualmente")

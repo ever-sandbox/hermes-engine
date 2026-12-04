@@ -90,7 +90,9 @@ def test_fork_pr_with_the_same_branch_name_is_not_reused(tmp_path: Path) -> None
 
 @pytest.fixture
 def rolled(monkeypatch: pytest.MonkeyPatch) -> None:
-    def files(_repo: object, _head: str, env: str, targets: list[str]) -> dict[str, str | None]:
+    def files(
+        _repo: object, _head: str, env: str, targets: list[str], *_: object
+    ) -> dict[str, str | None]:
         return {overlay_path(t, env): D1 for t in targets}
 
     monkeypatch.setattr("hermes.services.rollback.rollback_files", files)
@@ -130,3 +132,21 @@ def test_rollback_already_merged_is_a_no_op() -> None:
     hub.pulls[0].update(state="closed", merged_at="2026-12-01T00:00:00Z")
     assert "nada a fazer" in _rollback(hub, "loja-api")[0]
     assert len(hub.pulls) == 1
+
+
+@pytest.mark.parametrize("moment", ["/git/refs", "/pulls"])
+def test_branch_or_pr_created_by_another_run_in_the_middle_is_reused(moment: str) -> None:
+    hub = FakeHub()
+    prs = PullRequests(hub, REPO)
+    spec = PrSpec(BRANCH, SHA, "main", {"a": "1"}, "t", "b", "m")
+
+    def other_run(_method: str, path: str) -> None:
+        if path.endswith(moment):
+            hub.__dict__["before_write"] = None
+            ensure_pr(prs, spec)
+
+    hub.__dict__["before_write"] = other_run
+    done = ensure_pr(prs, spec)
+    assert hub.open_branches() == [BRANCH]
+    assert done.number == 1
+    assert hub.branches[BRANCH] == {"a": "1"}

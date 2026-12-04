@@ -1,7 +1,7 @@
 """Rollback: o digest anterior de um overlay, a partir do seu histórico."""
 
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 
 __all__ = [
     "ROLLBACK_PREFIX",
@@ -20,9 +20,11 @@ def rollback_branch(env: str, sha: str) -> str:
     return f"hermes/rollback-{env}-{sha[:7]}"
 
 
-def previous_digest(history: Iterable[str | None], current: str) -> str | None:
-    """Primeiro digest diferente do atual, do mais recente para o mais antigo."""
-    return next((d for d in history if d and d != current), None)
+def previous_digest(
+    history: Iterable[str | None], current: str, rejected: Collection[str] = ()
+) -> str | None:
+    """Primeiro digest diferente do atual e não rejeitado, do mais recente para o mais antigo."""
+    return next((d for d in history if d and d != current and d not in rejected), None)
 
 
 _ROLLBACK_SUBJECT = re.compile(r"^(hermes|chore\(hermes\)): rollback\b")

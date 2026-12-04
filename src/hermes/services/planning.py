@@ -4,6 +4,7 @@ Config, waivers e política vêm da **base** (ADR 0003). O head só fornece o di
 contra a base para detectar afrouxamento.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -17,6 +18,8 @@ from hermes.domain.impact import select_targets
 from hermes.domain.levels import ResolvedSecurity, resolve_security
 from hermes.domain.plan import build_waves, plan_hash
 from hermes.services.content import target_hashes
+from hermes.services.main_state import undelivered
+from hermes.services.quarantine import load_quarantine
 from hermes.services.snapshot import Snapshot, security_of, take_snapshot, union_graph
 
 __all__ = ["PlanOutcome", "PlanPolicy", "make_plan"]
@@ -31,6 +34,8 @@ class PlanPolicy:
     trusted: bool = False
     governing_rev: str | None = None
     """Revisão que governa no lugar da base: a main, num evento de linha (ADR 0026)."""
+    resume: bool = False
+    """Push que publica: inclui os targets que ainda não chegaram ao 1º ambiente (ADR 0028)."""
 
 
 @dataclass(frozen=True)
@@ -67,7 +72,10 @@ def _governing_config(
 
 
 def _target_plans(
-    head: Snapshot, reasons: dict[str, tuple[str, ...]], hashes: dict[str, str]
+    head: Snapshot,
+    reasons: dict[str, tuple[str, ...]],
+    hashes: dict[str, str],
+    resumed: Collection[str] = (),
 ) -> tuple[TargetPlan, ...]:
     return tuple(
         TargetPlan(
@@ -77,6 +85,7 @@ def _target_plans(
             selected=t.id in reasons,
             reasons=reasons.get(t.id, ("nenhum arquivo do alvo ou dependência alterado",)),
             content_hash=hashes.get(t.id),
+            resumed=t.id in resumed,
         )
         for t in head.targets
     )
@@ -85,6 +94,15 @@ def _target_plans(
 def _full_run(head: Snapshot) -> dict[str, tuple[str, ...]]:
     why = ("execução completa: evento sem base de comparação",)
     return {t.id: why for t in head.targets}
+
+
+def _resumed(repo: GitRepo, head: str, config: HermesRepoConfig) -> dict[str, tuple[str, ...]]:
+    """Targets de pushes anteriores que não chegaram ao primeiro ambiente (congelado = nenhum)."""
+    first = next(e.nome for e in config.ciclo.ambientes if e.promove_de is None)
+    if first in config.ciclo.entrega.pausar:
+        return {}
+    found = undelivered(repo, head, first, load_quarantine(repo, head))
+    return {t: (why,) for t, why in found.items()}
 
 
 def make_plan(
@@ -129,10 +147,14 @@ def make_plan(
         if base_rev is None
         else dict(select_targets(changed, head.targets, graph).reasons)
     )
+    resumed = _resumed(repo, head.sha, config) if policy.resume and base_rev is not None else {}
+    resumed = {t: why for t, why in resumed.items() if t not in reasons}
+    reasons |= resumed
     waves = build_waves(frozenset(reasons), graph)
     payload = {"waves": waves, "level": security.level, "mode": security.mode}
     hashes = target_hashes(repo, head.sha, head.targets, head.graph)
-    plan = Plan(hash=plan_hash(payload), targets=_target_plans(head, reasons, hashes), waves=waves)
+    targets = _target_plans(head, reasons, hashes, resumed)
+    plan = Plan(hash=plan_hash(payload), targets=targets, waves=waves)
     return PlanOutcome(
         plan=plan, security=security, findings=tuple(findings), waivers=active_waivers
     )

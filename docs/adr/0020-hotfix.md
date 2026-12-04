@@ -81,3 +81,7 @@ ciclo:
 
 **Atualização.** O HOT008 confere a lista exata de arquivos e o HOT006 aplica os quatro olhos
 ([ADR 0029](0029-cache-e-producao-conferidos.md) e [ADR 0030](0030-quem-pode-aprovar.md)).
+
+**Atualização ([ADR 0028](0028-entrega-reconciliada.md)).** Target retomado de um push anterior não entra
+no PR urgente. Digest em quarentena na produção é barrado nele (QUA001). Execução antiga não abre o PR
+urgente se a produção já mudou.

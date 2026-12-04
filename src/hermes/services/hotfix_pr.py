@@ -73,7 +73,8 @@ def _origin_pr(prs: PullRequests, sha: str) -> PrSummary | None:
 
 
 def _targets(report: HermesReport, tree: FileTree, env: str) -> dict[str, HotfixTarget]:
-    selected = {t.id for t in report.plan.targets if t.selected}
+    # Target retomado de outro push não é deste hotfix: não pega carona para a produção.
+    selected = {t.id for t in report.plan.targets if t.selected and not t.resumed}
     built = {a.target: (a.image, a.digest) for a in report.artifacts if a.target in selected}
     changes = differing_digests(built, digests_in(tree, env))
     versions = {a.target: a.version for a in report.artifacts}
@@ -155,7 +156,6 @@ def open_urgent(
         files=files,
         title=f"hermes: hotfix {record.number} para {env} ({ctx.head_sha[:7]})",
         body=hotfix_body(ctx.brand, record, approvers, env in ctx.paused),
-        supersede=branch,
         commit_message=f"chore(hermes): hotfix {record.number} para {env}",
         approvers=tuple(approvers),
         not_approvers=(record.declarant,),

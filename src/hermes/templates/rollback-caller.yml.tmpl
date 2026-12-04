@@ -5,8 +5,16 @@ on:
   workflow_dispatch:
     inputs:
       ambiente:
-        description: Ambiente a voltar para o digest anterior
+        description: Ambiente a voltar para um digest anterior
         required: true
+      target:
+        description: Target a voltar (vazio = todos)
+        required: false
+        default: ""
+      digest:
+        description: Digest já usado no ambiente (vazio = o último não rejeitado)
+        required: false
+        default: ""
       motivo:
         description: Motivo (vai para o PR)
         required: true
@@ -20,6 +28,8 @@ jobs:
     with:
       engine-ref: @@ENGINE_REF@@
       ambiente: ${{ inputs.ambiente }}
+      target: ${{ inputs.target }}
+      digest: ${{ inputs.digest }}
       motivo: ${{ inputs.motivo }}
     secrets:
       # App Hermes Entrega (ADR 0027): a chave só existe no environment hermes-entrega.

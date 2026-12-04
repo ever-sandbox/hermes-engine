@@ -9,7 +9,14 @@ from hermes.contracts.waivers import WaiversFile
 from hermes.domain.governance import WAIVERS_FILE, SecuritySetting, WaiverEntry
 from hermes.domain.targets import Stack, Target, discover_targets, dotnet_references, owner_of
 
-__all__ = ["CONFIG_FILE", "Snapshot", "security_of", "take_snapshot", "union_graph"]
+__all__ = [
+    "CONFIG_FILE",
+    "Snapshot",
+    "security_of",
+    "take_snapshot",
+    "targets_at",
+    "union_graph",
+]
 
 CONFIG_FILE = "hermes.yml"
 
@@ -61,6 +68,16 @@ def take_snapshot(repo: GitRepo, rev: str) -> Snapshot:
     files = repo.list_files(sha)
     targets = discover_targets(files)
     return Snapshot(sha, config, _waivers(repo, sha), targets, _graph(repo, sha, targets, files))
+
+
+def targets_at(
+    repo: GitRepo, rev: str
+) -> tuple[tuple[Target, ...], dict[str, frozenset[str]], tuple[str, ...]]:
+    """Alvos, grafo e arquivos de uma revisão, sem ler a config (commit antigo pode ter uma que o
+    contrato de hoje não aceita)."""
+    files = repo.list_files(rev)
+    targets = discover_targets(files)
+    return targets, _graph(repo, rev, targets, files), files
 
 
 def union_graph(*snapshots: Snapshot) -> dict[str, frozenset[str]]:

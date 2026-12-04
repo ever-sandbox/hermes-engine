@@ -56,6 +56,7 @@ from hermes.entrypoints.production_context import (
     delivery_eyes,
     environment_changes,
 )
+from hermes.entrypoints.quarantine_commands import pr_quarantine_findings
 from hermes.entrypoints.signing_commands import engine_repo, write_job_outputs
 from hermes.entrypoints.tokens import pull_requests, setup_token_problem
 from hermes.services.app_setup import REFUSED
@@ -249,6 +250,8 @@ def _evaluate(args: argparse.Namespace) -> int:
         if line
         else _approval_findings(args, facts, slug, dev, (org, org_source), render)
     )
+    if line is None:
+        approvals += pr_quarantine_findings(args, facts, (org, org_source), dev)
     frozen = [*_freeze_findings(args, facts, render), *_overdue_findings(args, facts)]
     governed = governance_findings(org, org_source, slug)
     titled = (title,) if title else ()

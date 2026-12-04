@@ -31,6 +31,7 @@ from hermes.entrypoints import (
     notify_commands,
     platform_commands,
     politicas_commands,
+    quarantine_commands,
     render,
     signing_commands,
 )
@@ -152,6 +153,7 @@ def _parser() -> argparse.ArgumentParser:
     politicas_commands.register(sub)
     notify_commands.register(sub)
     apps_commands.register(sub)
+    quarantine_commands.register(sub)
     return parser
 
 

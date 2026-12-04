@@ -166,6 +166,8 @@ jobs:
           if-no-files-found: error
 
   # Promoção: só em push da branch padrão ou de linha. Único job que alcança a chave da entrega.
+  # Sem concurrency de propósito (ADR 0028): o GitHub guarda um só pendente por grupo e cancelaria
+  # a entrega do meio. Execuções sobrepostas se resolvem por ancestralidade e idempotência.
   entrega:
     name: entrega
     needs: [plan, assinar]
@@ -178,6 +180,7 @@ jobs:
     permissions:
       contents: read
       packages: write   # smoke de imagem privada e etiquetas (rc.<N>, vX.Y.Z)
+      statuses: read   # execução anterior que não terminou (ADR 0028)
     env:
       HERMES_TEM_APP: ${{ vars.HERMES_ENTREGA_CLIENT_ID != '' && secrets.HERMES_ENTREGA_CHAVE != '' }}
     steps:

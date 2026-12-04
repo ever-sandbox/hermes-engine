@@ -16,22 +16,40 @@ class FakeHub(GitHubClient):
     def __init__(self, main: Mapping[str, str] | None = None) -> None:
         super().__init__("t")
         self.__dict__.update(
-            main=dict(main or {}), branches={}, pulls=[], writes=[], fail_at=0, commits={}
+            main=dict(main or {}),
+            branches={},
+            bases={},
+            final={},
+            pulls=[],
+            writes=[],
+            fail_at=0,
+            commits={},
+            objects={},
+            states={},
+            messages={},
+            pushers={},
+            before_write=None,
         )
 
-    def call(self, method: str, path: str, body: Mapping[str, Any] | None = None) -> Any:  # noqa: PLR0911
+    def call(self, method: str, path: str, body: Mapping[str, Any] | None = None) -> Any:  # noqa: C901, PLR0911
+        if self.before_write is not None:
+            self.before_write(method, path)
         self.writes.append((method, path))
         if len(self.writes) == self.fail_at:
             msg = "queda simulada"
             raise GitHubError(msg)
         route = urlsplit(path).path.removeprefix(f"/repos/{REPO}")
         data = dict(body or {})
+        if route == "/graphql" and "commits(first" in data.get("query", ""):
+            return self._graphql_commits(data["variables"]["number"])
         if route == "/graphql":
             return {"data": {}}
         if method == "POST" and route == "/git/refs":
             return self._new_ref(data["ref"].removeprefix("refs/heads/"))
         if "/git/refs/heads/" in route:
-            return self._ref(method, route.split("/git/refs/heads/", 1)[1])
+            return self._ref(method, route.split("/git/refs/heads/", 1)[1], data)
+        if route in ("/git/trees", "/git/commits"):
+            return self._object(route, data)
         if route.startswith("/contents/"):
             return self._write(method, route.removeprefix("/contents/"), data)
         if method == "POST" and route == "/pulls":
@@ -47,20 +65,52 @@ class FakeHub(GitHubClient):
             msg = "HTTP 422 Reference already exists"
             raise GitHubError(msg, 422)
         self.branches[branch] = dict(self.main)
+        self.bases[branch] = dict(self.main)
         self.commits[branch] = 0
+        self.messages[branch] = []
         return {}
 
-    def _ref(self, method: str, branch: str) -> Any:
+    def _object(self, route: str, data: dict[str, Any]) -> Any:
+        sha = f"o{len(self.objects)}"
+        if route == "/git/trees":
+            files = dict(self.main)
+            for entry in data["tree"]:
+                if "content" in entry:
+                    files[entry["path"]] = entry["content"]
+                else:
+                    files.pop(entry["path"])
+            self.objects[sha] = files
+        else:
+            self.objects[sha] = self.objects[data["tree"]]
+            self.messages[sha] = [data["message"]]
+        return {"sha": sha}
+
+    def _ref(self, method: str, branch: str, data: dict[str, Any]) -> Any:
         if method == "DELETE":
             self.branches.pop(branch, None)
         else:
-            self.branches[branch] = dict(self.main)
-            self.commits[branch] = 0
+            self.branches[branch] = dict(self.objects.get(data["sha"], self.main))
+            self.bases[branch] = dict(self.main)
+            self.commits[branch] = int(data["sha"] in self.objects)
+            self.messages[branch] = list(self.messages.get(data["sha"], []))
         return {}
+
+    def merge(self, number: int) -> dict[str, str | None]:
+        """Squash do PR: arquivos que ele muda (conflito com a main falha, como no GitHub)."""
+        pr = self._pull(number)
+        branch = pr["head"]["ref"]
+        files, base = self.branches.pop(branch), self.bases[branch]
+        self.final[branch] = files
+        changed = {p: files.get(p) for p in {*files, *base} if files.get(p) != base.get(p)}
+        for path, text in changed.items():
+            assert self.main.get(path) in (base.get(path), text), f"conflito em {path}"
+        pr.update(state="closed", merged_at="2026-12-01T00:00:00Z", merged=True)
+        return changed
 
     def _write(self, method: str, path: str, data: dict[str, Any]) -> Any:
         files = self.branches[data["branch"]]
         self.commits[data["branch"]] += 1
+        self.messages.setdefault(data["branch"], []).append(data["message"])
         if method == "DELETE":
             files.pop(path)
         else:
@@ -72,7 +122,7 @@ class FakeHub(GitHubClient):
         if any(p["head"]["ref"] == data["head"] and p["state"] == "open" for p in own):
             msg = "HTTP 422 A pull request already exists"
             raise GitHubError(msg, 422)
-        return self.add_pull(data["head"], title=data["title"])
+        return self.add_pull(data["head"], title=data["title"], body=data["body"])
 
     def add_pull(self, branch: str, repo: str | None = REPO, **extra: Any) -> dict[str, Any]:
         number = len(self.pulls) + 1
@@ -93,7 +143,7 @@ class FakeHub(GitHubClient):
     def open_branches(self) -> list[str]:
         return [p["head"]["ref"] for p in self.pulls if p["state"] == "open"]
 
-    def get(self, path: str) -> Any:  # noqa: PLR0911
+    def get(self, path: str) -> Any:  # noqa: C901, PLR0911, PLR0912
         url = urlsplit(path)
         route, query = url.path.removeprefix(f"/repos/{REPO}"), parse_qs(url.query)
         if route == "/pulls":
@@ -111,9 +161,39 @@ class FakeHub(GitHubClient):
             return {"sha": "s", "content": base64.b64encode(text.encode()).decode()}
         if route.startswith("/compare/"):
             return self._compare(unquote(route.split("...", 1)[1]))
+        if route == "/activity":
+            return self._activity(unquote(query["ref"][0]).removeprefix("refs/heads/"))
+        if route.startswith("/pulls/") and route.endswith("/commits"):
+            return [
+                {"commit": {"message": m}} for m in self.commit_messages(int(route.split("/")[2]))
+            ]
+        if route.startswith("/git/commits/"):
+            return {"tree": {"sha": "base"}}
+        if route.startswith("/commits/") and route.endswith("/status"):
+            state = self.states.get(route.split("/")[2])
+            return {"statuses": [{"context": "Hermes CI", "state": state}] if state else []}
         if route.endswith("/files"):
             return self._files(int(route.split("/")[2]))
-        return {"user": {"login": "bot"}} if route.startswith("/pulls/") else None
+        if not route.startswith("/pulls/"):
+            return None
+        pr = self._pull(int(route.split("/")[2]))
+        return {"user": {"login": "bot"}, **pr, "head": {**pr["head"], "sha": "h"}}
+
+    def commit_messages(self, number: int) -> list[str]:
+        return list(self.messages.get(self._pull(number)["head"]["ref"], []))
+
+    def _graphql_commits(self, number: int) -> Any:
+        nodes = [
+            {"commit": {"message": m, "authors": {"nodes": []}, "committer": None}}
+            for m in self.commit_messages(number)
+        ]
+        page = {"hasNextPage": False, "endCursor": None}
+        found = {"commits": {"pageInfo": page, "nodes": nodes}}
+        return {"data": {"repository": {"pullRequest": found}}}
+
+    def _activity(self, branch: str) -> Any:
+        people = ["bot", *self.pushers.get(branch, [])]
+        return [{"actor": {"login": p}, "after": "h", "activity_type": "push"} for p in people]
 
     def _list(self, query: dict[str, list[str]]) -> Any:
         page, size = int(query.get("page", ["1"])[0]), int(query.get("per_page", ["30"])[0])
@@ -131,10 +211,11 @@ class FakeHub(GitHubClient):
         return self._diff(self._pull(number)["head"]["ref"])
 
     def _diff(self, branch: str) -> list[dict[str, str]]:
-        files = self.branches[branch]
-        names = sorted(set(files) | set(self.main))
+        files = self.branches.get(branch, self.final.get(branch, self.main))
+        base = self.bases.get(branch, self.main)
+        names = sorted(set(files) | set(base))
         return [
             {"filename": n, "status": "modified" if n in files else "removed"}
             for n in names
-            if files.get(n) != self.main.get(n)
+            if files.get(n) != base.get(n)
         ]

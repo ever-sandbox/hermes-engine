@@ -72,3 +72,6 @@ for renomeada, promova a partir de um build novo.
 - Cada entrega com environment aparece como um *deployment* `hermes-entrega` no repo.
 - O PR da automação passa a ter a App como autora. O HOT008 continua conferindo o conteúdo.
 - As dependências do engine ainda são resolvidas na instalação; travá-las fica para outra decisão.
+
+**Atualização ([ADR 0028](0028-entrega-reconciliada.md)).** O job `entrega` ganhou `statuses: read` (o
+caller já concede `statuses: write`) para ver a execução anterior que não terminou.

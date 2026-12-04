@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 from hermes.adapters.github import GitHubClient, GitHubError
 from hermes.adapters.github_people import commit_people, pr_people
-from hermes.domain.four_eyes import PrPeople, request_message
+from hermes.domain.four_eyes import PrPeople, request_message, requesters_in
 from hermes.domain.hermes_branches import in_family
 
 __all__ = ["HERMES_BRANCH_PREFIX", "BranchPr", "PrSummary", "PullRequests"]
@@ -108,6 +108,31 @@ class PullRequests:
         )
         self._write_files(branch, files, message)
 
+    def rewrite_branch(
+        self, branch: str, onto_sha: str, files: Mapping[str, str | None], message: str
+    ) -> None:
+        """Troca a branch (do Hermes) por ``onto_sha`` + um commit com os arquivos, numa escrita
+        só da ref: uma queda no meio deixa a branch como estava, nunca vazia."""
+        repo = f"/repos/{self.repo}"
+        entries: list[dict[str, Any]] = []
+        for path, content in files.items():
+            entry: dict[str, Any] = {"path": path, "mode": "100644", "type": "blob"}
+            if content is not None:
+                entries.append({**entry, "content": content})
+            elif self.file_exists(onto_sha, path):
+                entries.append({**entry, "sha": None})
+        base = self.gh.get(f"{repo}/git/commits/{onto_sha}")
+        if not isinstance(base, dict):
+            msg = f"commit {onto_sha[:7]} não encontrado em {self.repo}"
+            raise GitHubError(msg)
+        tree = self.gh.call(
+            "POST", f"{repo}/git/trees", {"base_tree": base["tree"]["sha"], "tree": entries}
+        )
+        body = {"message": self._signed(message), "tree": tree["sha"], "parents": [onto_sha]}
+        commit = self.gh.call("POST", f"{repo}/git/commits", body)
+        ref = f"{repo}/git/refs/heads/{branch}"
+        self.gh.call("PATCH", ref, {"sha": commit["sha"], "force": True})
+
     def open_prs_with_prefix(self, prefix: str) -> list[tuple[int, str]]:
         """(número, branch) dos PRs abertos da família ``prefix`` (``<prefixo><sha7>``).
 
@@ -116,6 +141,11 @@ class PullRequests:
         pulls = self.gh.get_all(f"/repos/{self.repo}/pulls?state=open") or []
         heads = [(int(p["number"]), str(p["head"]["ref"])) for p in pulls if self._own(p)]
         return [(number, branch) for number, branch in heads if in_family(branch, prefix)]
+
+    def changed_paths(self, number: int) -> tuple[str, ...]:
+        """Caminhos que o PR altera (sem ler o conteúdo)."""
+        changed = self.gh.get_all(f"/repos/{self.repo}/pulls/{number}/files") or []
+        return tuple(str(item["filename"]) for item in changed)
 
     def files_at(self, number: int, branch: str) -> dict[str, str | None]:
         """Arquivos que o PR altera, com o conteúdo na branch (``None`` = removido)."""
@@ -137,7 +167,7 @@ class PullRequests:
         message: str,
         only_changed: bool = False,
     ) -> None:
-        message = request_message(message, self.requested_by)
+        message = self._signed(message)
         for path, content in files.items():
             current = self.gh.get(f"/repos/{self.repo}/contents/{path}?ref={branch}")
             if only_changed and content is not None and _content(current) == content:
@@ -152,6 +182,17 @@ class PullRequests:
                 continue
             body["content"] = base64.b64encode(content.encode()).decode()
             self.gh.call("PUT", f"/repos/{self.repo}/contents/{path}", body)
+
+    def _signed(self, message: str) -> str:
+        """Mensagem com o rodapé de quem disparou, sem repetir quem ela já cita."""
+        cited = requesters_in(message)
+        return request_message(message, [n for n in self.requested_by if n not in cited])
+
+    def requesters(self, number: int) -> frozenset[str]:
+        """Quem pediu o PR à mão, pelos rodapés dos commits da branch dele."""
+        commits = self.gh.get_all(f"/repos/{self.repo}/pulls/{number}/commits") or []
+        texts = (str((c.get("commit") or {}).get("message", "")) for c in commits)
+        return frozenset(name for text in texts for name in requesters_in(text))
 
     def create(self, branch: str, base: str, title: str, body: str) -> tuple[int, str, str]:
         """Abre o PR; retorna (número, node_id, url)."""
@@ -313,6 +354,12 @@ class PullRequests:
             merged_at=pr.get("merged_at"),
             base_ref=str((pr.get("base") or {}).get("ref", "")),
         )
+
+    def check_state(self, sha: str, context: str) -> str | None:
+        """Estado do commit status ``context`` no commit, ou ``None`` se não há."""
+        found = self.gh.get(f"/repos/{self.repo}/commits/{sha}/status?per_page=100") or {}
+        states = (s for s in found.get("statuses") or [] if s.get("context") == context)
+        return next((str(s.get("state")) for s in states), None)
 
     def branch_rules(self, branch: str) -> list[dict[str, Any]]:
         """Regras ativas (rulesets) da branch, pela API."""

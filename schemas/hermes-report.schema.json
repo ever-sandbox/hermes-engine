@@ -502,6 +502,12 @@
           "title": "Reasons",
           "type": "array"
         },
+        "resumed": {
+          "default": false,
+          "description": "Não mudou neste commit: entrou porque ainda não chegou ao 1º ambiente.",
+          "title": "Resumed",
+          "type": "boolean"
+        },
         "selected": {
           "title": "Selected",
           "type": "boolean"

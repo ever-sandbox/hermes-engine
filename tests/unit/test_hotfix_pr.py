@@ -72,7 +72,10 @@ class FakePRs(BranchFakes):
 
 
 def _report(*artifacts: Artifact, selected: tuple[str, ...] = ("apps-api",)) -> Any:
-    targets = [SimpleNamespace(id=a.target, selected=a.target in selected) for a in artifacts]
+    targets = [
+        SimpleNamespace(id=a.target, selected=a.target in selected, resumed=False)
+        for a in artifacts
+    ]
     run = SimpleNamespace(sha=SHA, url="https://ci/run/7")
     return SimpleNamespace(artifacts=artifacts, plan=SimpleNamespace(targets=targets), run=run)
 

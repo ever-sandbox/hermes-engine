@@ -45,6 +45,9 @@
 | LIN008 | block/warn | não | a entrega da linha rebaixaria ou trocaria a produção (bloqueia a entrega; no PR para a linha é aviso); ou PR de produção da main sem a correção que a linha já levou, ou com versão da série da linha |
 | LIN009 | warn | — | `ciclo.linhas_de_manutencao: true` sem hotfix ligado ou sem `release/**` no caller |
 | LIN010 | warn | — | cherry-pick adaptado: o diff do PR difere do commit da main |
+| QUA001 | block | não | o PR leva a um ambiente um digest que um rollback tirou dele ou do ambiente anterior (candidata também). Promova um build corrigido ou libere o digest (ADR 0028) |
+| QUA002 | block | não | liberação em `.hermes/quarentena/` inválida, que não corresponde a uma rejeição em vigor, junto com outra mudança, ou mudando/apagando uma que já existe |
+| QUA003 | block | não | liberação de quarentena sem APPROVED de um aprovador de produção (sem lista, qualquer revisor) que não seja o autor nem tenha empurrado commit no PR (ADR 0030) |
 | INF001 | block/warn | não | a infraestrutura falhou (Dagger, registry, API do GitHub, download de banco ou regras do scanner) e algo não pôde ser avaliado: código de saída 4, gate `error`. Reexecute o job. Em gate que não bloqueia no nível/modo, é aviso |
 | TST001 | block/warn | sim | build ou testes de um alvo falharam |
 | BLD001 | block/warn | não | o build da imagem de um alvo falhou: em PR, fila de merge ou dispatch, sem publicar; na main, ao publicar (aí sempre bloqueia). Registry ou rede fora do ar é INF001. A mensagem traz o fim do erro e o comando para reproduzir na raiz do repo: `docker build -f <alvo>/Dockerfile .` (ADR 0021) |
@@ -73,4 +76,4 @@ repositório inteiro. O achado desse gate nesse target continua no relatório, c
 dispensáveis (coluna acima, incluindo os de `signature` e `build`) e vulnerabilidades CRITICAL
 (pelo relatório estruturado do Trivy, não pelo texto) nunca são dispensados.
 
-As regras de PR (CMT001, ENV001, ACE001, PRD001, REL001, REL002, GOV010, HOT001 a HOT008 e LIN001 a LIN008) rodam no evento `pull_request` e, desde a v0.24.0, também na fila de merge (`merge_group`), contra a `main` atual (ADR 0018).
+As regras de PR (CMT001, ENV001, ACE001, PRD001, REL001, REL002, GOV010, HOT001 a HOT008, LIN001 a LIN008 e QUA001 a QUA003) rodam no evento `pull_request` e, desde a v0.24.0, também na fila de merge (`merge_group`), contra a `main` atual (ADR 0018).

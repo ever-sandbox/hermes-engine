@@ -32,3 +32,6 @@ mergeado com o check antigo (ADR 0016, consequências). As saídas eram duas:
   `hermes promote` trate vários commits por push.
 - O auto-merge do Hermes (`enablePullRequestAutoMerge`) passa a colocar o PR na fila quando os
   checks ficam verdes.
+
+**Atualização ([ADR 0028](0028-entrega-reconciliada.md)).** A fila serializa os merges, não as execuções
+de push. A ordem entre elas vem da ancestralidade na main, sem `concurrency`.

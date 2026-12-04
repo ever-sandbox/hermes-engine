@@ -102,3 +102,37 @@ def test_delivery_token_is_scoped_to_the_repository() -> None:
             "permission-pull-requests",
             "permission-members",
         }
+
+
+def test_delivery_is_never_serialized_by_concurrency() -> None:
+    """O GitHub guarda um só pendente por grupo: a entrega do meio seria cancelada (ADR 0028)."""
+    for name in ("ci", "promote", "rollback"):
+        workflow = _load(name)
+        assert "concurrency" not in workflow
+        assert all("concurrency" not in job for job in workflow["jobs"].values())
+
+
+@pytest.mark.parametrize("name", ["ci", "promote", "rollback"])
+def test_delivery_jobs_can_fetch_the_current_main(name: str) -> None:
+    for job in _load(name)["jobs"].values():
+        if "environment" not in job:
+            continue
+        checkout = next(s for s in job["steps"] if "actions/checkout" in s.get("uses", ""))
+        assert checkout["with"] == {"fetch-depth": 0}
+        assert job["permissions"]["contents"] == "read"
+
+
+def test_delivery_reads_the_status_of_previous_runs_and_writes_none() -> None:
+    assert _load("ci")["jobs"]["entrega"]["permissions"]["statuses"] == "read"
+
+
+def test_rollback_inputs_are_optional_and_reach_the_command_by_env() -> None:
+    workflow = _load("rollback")
+    inputs = (workflow.get("on") or workflow.get(True))["workflow_call"]["inputs"]
+    for name in ("target", "digest"):
+        assert inputs[name]["required"] is False
+        assert inputs[name]["default"] == ""
+    step = next(s for s in workflow["jobs"]["rollback"]["steps"] if "run" in s)
+    assert '--target "$HERMES_TARGET" --digest "$HERMES_DIGEST"' in step["run"]
+    assert step["env"]["HERMES_TARGET"] == "${{ inputs.target }}"
+    assert step["env"]["HERMES_DIGEST"] == "${{ inputs.digest }}"

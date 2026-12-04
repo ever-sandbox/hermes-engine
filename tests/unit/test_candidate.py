@@ -5,8 +5,9 @@ from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
 from hermes.domain.promotion import EnvSpec, Origin, origin_path, overlay_path
 from hermes.domain.release import Candidate, candidate_path, rc_tag, rc_tag_args, rc_tags
-from hermes.services.candidate import ReleaseContext, open_candidate, promote_candidate
+from hermes.services.candidate import ReleaseContext, open_candidate
 from hermes.services.overlays import SUPERSEDED_LABEL
+from hermes.services.production import promote_candidate
 from tests.unit.pr_fakes import BranchFakes
 
 D1, D2 = "sha256:" + "1" * 64, "sha256:" + "2" * 64
@@ -63,6 +64,7 @@ def test_new_candidate_marks_the_previous_one_as_superseded(tmp_path: Path) -> N
     _overlay(tmp_path, "homolog", D2)
     _overlay(tmp_path, "prod", D1)
     prs, tagged = FakePRs(), []
+    prs.open = [(7, "hermes/candidata-prod-bbbbbbb")]
 
     def tagger(candidate: Candidate) -> list[str]:
         tagged.append(candidate)

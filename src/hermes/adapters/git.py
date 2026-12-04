@@ -1,10 +1,12 @@
-"""Acesso ao git, só leitura. É o único módulo que executa processos externos.
+"""Acesso ao git, só leitura (``fetch_branch`` só atualiza a ref local de ``origin``). É o único
+módulo que executa processos externos.
 
 Falha fechado: clone raso (shallow) ou revisão inexistente viram ``GitError``, nunca
 "nenhuma mudança".
 """
 
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -12,6 +14,22 @@ from pathlib import Path
 __all__ = ["GitError", "GitRepo", "GitTree", "TreeEntry"]
 
 _TIMEOUT_SECONDS = 60
+_REMOVED = "0" * 40
+
+
+LogEntry = tuple[str, tuple[tuple[str, str | None], ...]]
+
+
+def _log_entry(chunk: str) -> LogEntry:
+    sha, _, raw = chunk.partition("\n")
+    files: list[tuple[str, str | None]] = []
+    for line in raw.splitlines():
+        meta, _, path = line.partition("\t")
+        if not meta.startswith(":"):
+            continue
+        blob = meta.split()[3]
+        files.append((path, None if blob == _REMOVED else blob))
+    return sha.strip(), tuple(files)
 
 
 class GitError(Exception):
@@ -90,6 +108,72 @@ class GitRepo:
         out = self._run("log", "--first-parent", "--format=%H %ct", rev, "--", path)
         pairs = (line.split() for line in out.splitlines() if line)
         return tuple((sha, datetime.fromtimestamp(int(ts), UTC).date()) for sha, ts in pairs)
+
+    def fetch_branch(self, branch: str) -> str:
+        """Busca a ponta atual da branch em ``origin`` (só a ref local muda) e devolve o SHA."""
+        ref = f"refs/remotes/origin/{branch}"
+        self._run("fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{branch}:{ref}")
+        return self.resolve(ref)
+
+    def last_change(self, revs: str, pathspec: str) -> str | None:
+        """Commit mais novo de ``revs`` (primeiro pai) que muda ``pathspec``."""
+        out = self._run("log", "-1", "--first-parent", "--format=%H", revs, "--", pathspec)
+        return out.strip() or None
+
+    def commit_files(self, rev: str) -> tuple[str, ...]:
+        """Arquivos que o commit mudou em relação ao primeiro pai."""
+        args = ("--first-parent", "--diff-merges=first-parent", "--no-renames")
+        out = self._run("log", "-1", *args, "--format=", "--name-only", "-z", rev)
+        return tuple(sorted(name.strip("\n") for name in out.split("\0") if name.strip("\n")))
+
+    def commit_time(self, rev: str) -> int:
+        """Data do commit (segundos desde 1970)."""
+        return int(self._run("log", "-1", "--format=%ct", rev).strip())
+
+    def path_log(self, rev: str, path: str) -> tuple[LogEntry, ...]:
+        """(commit, ((arquivo, blob), ...)) de cada mudança em ``path``, do mais antigo
+        para o mais novo (primeiro pai). Blob ``None`` = arquivo removido."""
+        # NUL separa os commits: não existe em nome de arquivo nem em mensagem.
+        args = ("--first-parent", "--diff-merges=first-parent", "--raw", "--no-abbrev")
+        fmt = "--format=%x00%H"
+        out = self._run(
+            "-c", "core.quotepath=off", "log", "--reverse", "--no-renames", *args, fmt, rev,
+            "--", path,
+        )  # fmt: skip
+        return tuple(_log_entry(chunk) for chunk in out.split("\0") if chunk.strip())
+
+    def blobs(self, ids: Iterable[str]) -> dict[str, str]:
+        """Conteúdo de cada blob, numa leitura só."""
+        wanted = list(dict.fromkeys(ids))
+        if not wanted:
+            return {}
+        found: dict[str, str] = {}
+        data = self._raw("cat-file", "--batch", stdin="\n".join(wanted) + "\n")
+        position = 0
+        for blob in wanted:
+            end = data.index(b"\n", position)
+            header = data[position:end].split()
+            if header[-1] == b"missing":
+                position = end + 1
+                continue
+            size = int(header[2])
+            found[blob] = data[end + 1 : end + 1 + size].decode(errors="replace")
+            position = end + 1 + size + 1
+        return found
+
+    def _raw(self, *args: str, stdin: str) -> bytes:
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(self.root), *args],
+                capture_output=True,
+                check=True,
+                timeout=_TIMEOUT_SECONDS,
+                input=stdin.encode(),
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            msg = f"git {' '.join(args)} falhou: {exc}"
+            raise GitError(msg) from exc
+        return result.stdout
 
     def tree_entries(self, rev: str, paths: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
         """(caminho, blob) dos arquivos versionados em ``paths`` na revisão."""

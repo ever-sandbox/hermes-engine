@@ -1,6 +1,6 @@
 """Hash de conteúdo de cada target a partir dos blobs do git (ver ``domain/content_hash``)."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 
 from hermes.adapters.git import GitRepo
 from hermes.domain.content_hash import (
@@ -17,15 +17,21 @@ __all__ = ["target_hashes"]
 
 
 def target_hashes(
-    repo: GitRepo, rev: str, targets: Sequence[Target], graph: Mapping[str, frozenset[str]]
+    repo: GitRepo,
+    rev: str,
+    targets: Sequence[Target],
+    graph: Mapping[str, frozenset[str]],
+    only: Collection[str] | None = None,
 ) -> dict[str, str]:
     """Alvo -> hash dos arquivos dele, das dependências internas e das entradas compartilhadas
-    do build (``is_shared_input``) na revisão."""
+    do build (``is_shared_input``) na revisão. ``only`` limita os alvos calculados."""
     every = repo.tree_entries(rev, ())
     loose = [e for e in every if outside_targets(e[0], targets)]
     by_id = {t.id: t for t in targets}
     hashes: dict[str, str] = {}
     for target in targets:
+        if only is not None and target.id not in only:
+            continue
         if not target.path:
             entries = [e for e in every if in_root_target(e[0])]
             hashes[target.id] = content_hash(entries)

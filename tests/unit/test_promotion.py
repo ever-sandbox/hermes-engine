@@ -131,7 +131,7 @@ class FakePRs(BranchFakes):
     def files_at(self, number: int, branch: str) -> dict[str, str | None]:
         return {f"overlay-of-{number}": "conteúdo do build novo"}
 
-    def rebase_branch_with_files(self, branch: str, sha: str, files: Any, message: str) -> None:
+    def rewrite_branch(self, branch: str, sha: str, files: Any, message: str) -> None:
         self.files = dict(files)
         self.calls.append(f"rebase {branch} {sha[:7]}")
 

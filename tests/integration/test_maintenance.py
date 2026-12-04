@@ -265,7 +265,7 @@ def test_line_tag_is_not_the_base_of_main_even_without_the_branch(repo: Repo) ->
 
 def _report(digest: str = D2) -> Any:
     artifact = Artifact(target="api", image=IMAGE, digest=digest, version="1.2.1", signed=True)
-    plan = SimpleNamespace(targets=[SimpleNamespace(id="api", selected=True)])
+    plan = SimpleNamespace(targets=[SimpleNamespace(id="api", selected=True, resumed=False)])
     return SimpleNamespace(
         artifacts=(artifact,), plan=plan, run=SimpleNamespace(sha="", url="https://ci/7")
     )

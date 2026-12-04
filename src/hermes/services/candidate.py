@@ -7,7 +7,7 @@
    aceite. A produção ainda exige a aprovação de produção (PRD001).
 
 Target cuja versão já foi liberada em outro commit ganha um aviso no PR (REL003): ele vai para
-produção sem tag nem Release.
+produção como reconstrução ``+build.<N>``.
 """
 
 from collections.abc import Callable, Collection, Mapping, Sequence

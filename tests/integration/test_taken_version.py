@@ -1,8 +1,9 @@
 """REL003: versão já liberada com outro conteúdo é avisada na candidata e na produção.
 
 A imagem de um target muda (novo commit, novo digest) sem subir a versão (só ``chore:``). A tag
-``<alvo>/vX.Y.Z`` já existe em outro commit: depois de produção não haverá tag nem Release. Quem
-aceita a candidata e quem aprova a produção ficam sabendo antes do merge.
+``<alvo>/vX.Y.Z`` já existe em outro commit: depois de produção a liberação é uma reconstrução
+``vX.Y.Z+build.<N>``. Quem aceita a candidata e quem aprova a produção ficam sabendo antes do
+merge.
 """
 
 from pathlib import Path
@@ -16,7 +17,10 @@ from hermes.services.release_policy import ReleaseCheck, release_findings
 from tests.integration.delivery_world import TARGETS, World, new_world
 from tests.integration.test_cli import git
 
-NOTICE = "vai para produção sem tag nem Release: a versão 1.0.0 já foi liberada com outro conteúdo"
+NOTICE = (
+    "vai para produção como reconstrução 1.0.0+build.2 (tag loja/v1.0.0+build.2 e Release "
+    "próprio): a versão 1.0.0 já foi liberada com outro conteúdo"
+)
 
 
 @pytest.fixture
@@ -83,7 +87,7 @@ def test_no_warning_when_the_version_is_new(world: World) -> None:
     world.hub.__dict__["tags"] = {}
     _rebuild_loja(world)
     [candidate] = world.open("hermes/candidata-prod-")
-    assert "sem tag nem Release" not in world.body(candidate.number)
+    assert "reconstrução" not in world.body(candidate.number)
     assert _rel003(world, candidate.number) == []
 
 
@@ -100,7 +104,7 @@ def test_unreadable_tags_do_not_stop_the_candidate(world: World) -> None:
     world.hub.__dict__["get"] = broken
     _rebuild_loja(world)
     [candidate] = world.open("hermes/candidata-prod-")
-    assert "sem tag nem Release" not in world.body(candidate.number)
+    assert "reconstrução" not in world.body(candidate.number)
 
 
 def test_release_uses_the_same_rule_as_the_warning(world: World) -> None:
@@ -114,3 +118,11 @@ def test_release_uses_the_same_rule_as_the_warning(world: World) -> None:
     assert releases.tagged("loja/v9.9.9") is None
     assert releases.tag_commit("loja/v1.0.0", first) == "exists"
     assert releases.tag_commit("loja/v1.0.0", "f" * 40) == "conflict"
+
+
+def test_candidate_names_the_next_free_rebuild(world: World) -> None:
+    """Com a ``+build.2`` já de outro commit, o aviso anuncia a 3, a mesma que a liberação grava."""
+    world.hub.__dict__["tags"]["loja/v1.0.0+build.2"] = "e" * 40
+    _rebuild_loja(world)
+    [candidate] = world.open("hermes/candidata-prod-")
+    assert "loja vai para produção como reconstrução 1.0.0+build.3" in world.body(candidate.number)

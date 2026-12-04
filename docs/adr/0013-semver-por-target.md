@@ -33,12 +33,17 @@ já tinha a regra (Conventional Commits por unidade do monorepo), validada com o
     - `vX.Y.Z` na imagem, no mesmo digest;
     - um GitHub Release `<alvo> vX.Y.Z` com as notas, agrupadas em quebras, novidades e
       correções, desde a versão anterior.
-  - Tag já existente em outro commit pula o alvo sem gravar nada, com um aviso (`⚠`) no log
-    explicando que a versão já existe com outro digest e que um PR `fix:` ou `feat:` gera a
-    versão nova. Reexecutar é seguro.
-  - O mesmo conflito é avisado antes, na candidata e no PR de produção (REL003, aviso): o corpo
-    do PR diz que o target vai para produção sem tag nem Release, e o `Hermes CI` do PR registra
-    o achado. A regra é a mesma da liberação (tag existente apontando para outro commit), lida
+  - Tag já existente em outro commit (imagem reconstruída só com `chore:`, `ci:`...) vira uma
+    reconstrução, desde a v0.37.0: tag `<alvo>/vX.Y.Z+build.<N>` (metadado de build do SemVer;
+    a original conta como 1, a primeira reconstrução é 2), etiqueta `vX.Y.Z_build.<N>` na
+    imagem (OCI não aceita `+`) e Release `<alvo> vX.Y.Z+build.<N>` com as notas desde a
+    reconstrução anterior. A tag original nunca muda, e tags `+build` não contam no cálculo da
+    próxima versão. Passadas 50 reconstruções, o alvo vai sem tag nem Release, com um aviso
+    (`⚠`) pedindo um PR `fix:` ou `feat:`. Reexecutar é seguro: a reconstrução já gravada
+    para o mesmo commit é reaproveitada. Antes, o alvo ia para produção sem tag nem Release.
+  - O mesmo caso é avisado antes, na candidata e no PR de produção (REL003, aviso): o corpo do
+    PR diz que o target vai para produção como reconstrução `X.Y.Z+build.<N>`, e o `Hermes CI`
+    do PR registra o achado. A regra é a mesma da liberação (tag existente apontando para outro commit), lida
     na API do GitHub; se a leitura falhar, o PR abre sem o aviso.
   - O CHANGELOG são as notas dos Releases, não um arquivo no target. Commitar um arquivo
     mudaria o hash e reconstruiria a imagem.

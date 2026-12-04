@@ -55,6 +55,12 @@ class _Org(GitHubClient):
         text = PUBLISHED.get("text")
         return (text, "s") if text is not None else None
 
+    def get(self, path: str) -> Any:
+        found = SEEN.get(path)
+        if isinstance(found, Exception):
+            raise found
+        return found
+
 
 PUBLISHED: dict[str, str | None] = {}
 
@@ -118,13 +124,69 @@ def test_unreadable_org_in_actions_fails_closed(
         _grant(monkeypatch, token)
 
 
-def test_without_org_on_purpose_there_is_no_policy(monkeypatch: pytest.MonkeyPatch) -> None:
-    """HERMES_SEM_ORG (ADR 0005) só vale com a org ilegível; legível, vale a política."""
+SEEN: dict[str, Any] = {}
+
+
+@pytest.fixture
+def no_org(monkeypatch: pytest.MonkeyPatch) -> None:
+    """HERMES_SEM_ORG=true e nenhum hermes-org.yml legível."""
     monkeypatch.setenv("HERMES_SEM_ORG", "true")
     PUBLISHED["text"] = None
+    SEEN.clear()
+    SEEN["/users/acme"] = {"type": "Organization"}
+
+
+VARIABLES = "/repos/acme/app/actions/organization-variables?per_page=30&page="
+OTHER = [{"name": f"V{n}", "value": "true"} for n in range(30)]
+OPT_OUT = {"name": "HERMES_SEM_ORG", "value": "true"}
+
+
+@pytest.mark.usefixtures("no_org")
+@pytest.mark.parametrize(
+    "seen",
+    [
+        {"/users/acme": {"type": "User"}},
+        {"/repos/acme/.github": {}},  # legível, e sem o arquivo
+        {VARIABLES + "1": {"variables": [OPT_OUT]}},
+        {VARIABLES + "1": {"variables": OTHER}, VARIABLES + "2": {"variables": [OPT_OUT]}},
+    ],
+)
+def test_without_org_on_purpose_there_is_no_policy(
+    monkeypatch: pytest.MonkeyPatch, seen: dict[str, Any]
+) -> None:
+    SEEN.update(seen)
     assert isinstance(_grant(monkeypatch, "ghp_x"), Automation)
-    PUBLISHED["text"] = NO_PAT
+    PUBLISHED["text"] = NO_PAT  # legível, vale a política
     assert _grant(monkeypatch, "ghp_x") is ExitCode.BLOCKED_BY_POLICY
+
+
+@pytest.mark.usefixtures("no_org")
+@pytest.mark.parametrize(
+    "found",
+    [
+        None,
+        GitHubError("x", 403),
+        {"variables": OTHER[:3]},
+        {"variables": [{"name": "HERMES_SEM_ORG", "value": "false"}]},
+    ],
+)
+def test_repository_variable_does_not_skip_the_policy_of_a_hidden_org(
+    monkeypatch: pytest.MonkeyPatch, found: Any
+) -> None:
+    """404 no .github pode ser só privado: com PAT, a desistência tem de ser da org."""
+    SEEN[VARIABLES + "1"] = found
+    with pytest.raises(GitHubError, match="variable da org"):
+        _grant(monkeypatch, "ghp_x")
+    assert _grant(monkeypatch, "ghs_app") == Automation("ghs_app")  # a App sempre é aceita
+
+
+@pytest.mark.usefixtures("no_org")
+def test_reading_app_proves_that_there_is_an_org(monkeypatch: pytest.MonkeyPatch) -> None:
+    SEEN["/users/acme"] = {"type": "User"}
+    monkeypatch.setenv("HERMES_LEITURA_CONFIGURADA", "true")
+    for token in ("ghp_x", "ghs_app"):
+        with pytest.raises(GitHubError, match="App Hermes Leitura"):
+            _grant(monkeypatch, token)
 
 
 def test_invalid_org_file_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:

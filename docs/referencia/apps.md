@@ -28,12 +28,20 @@ só com o `HERMES_PAT`, com um aviso `⚠` em cada entrega.
 | Organization secrets: read | `GET /orgs/{org}/actions/secrets/{s}` (só o nome) |
 | Metadata: read | `GET /repos/{r}/rules/branches/{b}` |
 
-### Hermes Leitura (opcional, só no `.github`)
+### Hermes Leitura (só no `.github`)
+
+Opcional com o `.github` público e sem aprovador por time. **Obrigatória com o `.github` privado**: sem
+ela, os jobs não leem o `hermes-org.yml` e param (código 4, com a explicação).
+
+| Job | O que lê | Quem recebe o token |
+|---|---|---|
+| plano e gates | `hermes-org.yml` e membros dos times citados nele e no `hermes.yml` | só o passo `hermes leitura`, antes do checkout do PR; ele revoga o token no fim. O `hermes ci` recebe o resultado num arquivo do job, nunca o token nem a chave |
+| comentário, assinatura, entrega, status, `hermes-promover`, `hermes-rollback` | `hermes-org.yml` | o passo do comando (só Contents: read no `.github`); esses jobs não rodam código do PR |
 
 | Permissão | Para quê (endpoint) |
 |---|---|
-| Members (org): read | `GET /orgs/{org}/teams/{time}/memberships/{user}`: aprovador por time |
-| Contents: read | `hermes-org.yml` quando o `.github` é privado |
+| Members (org): read | `GET /orgs/{org}/teams/{time}/members`: aprovador por time (só no plano) |
+| Contents: read | `hermes-org.yml` com o `.github` privado |
 
 ## Secrets e variables
 
@@ -45,9 +53,12 @@ só com o `HERMES_PAT`, com um aviso `⚠` em cada entrega.
 | `HERMES_GOVERNANCA_CHAVE` | environment `hermes-governanca` do `.github` | pessoa |
 | `HERMES_GOVERNANCA_CLIENT_ID` | variable da org | pessoa |
 | `HERMES_GOVERNANCA_AMBIENTE` | variable do `.github` | `setup org` |
-| `HERMES_LEITURA_CHAVE` | secret da org (só lê) | pessoa |
+| `HERMES_LEITURA_CHAVE` | secret da org (só lê; visível aos repos governados) | pessoa |
 | `HERMES_LEITURA_CLIENT_ID` | variable da org | pessoa |
 | `HERMES_PAT` | secret (reserva) | opcional |
+
+Com o `.github` privado, os callers `hermes-promover` e `hermes-rollback` também repassam
+`HERMES_LEITURA_CHAVE` (copie a linha dos templates). Com ele público, nada muda.
 
 ## Migração, na ordem
 

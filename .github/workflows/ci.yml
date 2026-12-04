@@ -18,7 +18,7 @@ on:
         description: PAT de reserva, usado só sem token de App (a org pode proibir com permitir_pat).
         required: false
       HERMES_LEITURA_CHAVE:
-        description: Chave da App Hermes Leitura (só leitura de times e do .github). Opcional.
+        description: Chave da App Hermes Leitura (só leitura de times e do .github). Obrigatória com .github privado.
         required: false
       teams-webhook:
         description: URL do webhook do Teams (secret HERMES_TEAMS_WEBHOOK). Vazio = sem avisos.
@@ -46,11 +46,12 @@ jobs:
     env:
       HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      # Opcional: o GITHUB_TOKEN não lê membros de time (aprovadores por time).
+        with:
+          version: latest   # explícita: sem ela, vale a que o repositório pedir no uv.toml
+          ignore-empty-workdir: true   # de propósito antes do checkout
+      # Opcional: o GITHUB_TOKEN não lê membros de time nem .github privado. O token fica nestes dois
+      # passos, antes do checkout do PR, e o segundo o revoga.
       - id: leitura
         if: env.HERMES_TEM_LEITURA == 'true'
         continue-on-error: true
@@ -62,6 +63,20 @@ jobs:
           repositories: .github
           permission-contents: read
           permission-members: read
+          skip-token-revoke: true
+      - if: steps.leitura.outcome == 'success'
+        continue-on-error: true
+        run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes leitura
+        env:
+          HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
+          HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
+          HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
+          HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
+          HERMES_TOKEN_LEITURA: ${{ steps.leitura.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
       - id: ci
         run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes ci --execute --registry "$HERMES_REGISTRY" --engine-ref "$HERMES_ENGINE_REF"
         env:
@@ -69,9 +84,9 @@ jobs:
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
           HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
           HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
+          HERMES_LEITURA_CONFIGURADA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' || secrets.HERMES_LEITURA_CHAVE != '' }}
           HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
           HERMES_REGISTRY: ${{ vars.HERMES_REGISTRY }}
-          HERMES_TOKEN_LEITURA: ${{ steps.leitura.outputs.token }}
           GITHUB_TOKEN: ${{ github.token }}
       # hermes-report é o que o portal lê; hermes-report-plano é o que o job seguinte confere.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -106,9 +121,24 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+    env:
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: latest   # explícita: sem ela, vale a que o repositório pedir no uv.toml
+      # Só para .github privado: lê o hermes-org.yml. Este job não roda código do PR.
+      - id: leitura
+        if: env.HERMES_TEM_LEITURA == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.HERMES_LEITURA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_LEITURA_CHAVE }}
+          owner: ${{ github.repository_owner }}
+          repositories: .github
+          permission-contents: read
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: hermes-report-plano
@@ -118,6 +148,8 @@ jobs:
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
           HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
           HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
+          HERMES_LEITURA_CONFIGURADA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' || secrets.HERMES_LEITURA_CHAVE != '' }}
+          HERMES_TOKEN_LEITURA: ${{ steps.leitura.outputs.token }}
           GITHUB_TOKEN: ${{ github.token }}
 
   # Único job com id-token: assina os digests que o plano publicou (nada é construído aqui).
@@ -132,11 +164,26 @@ jobs:
       id-token: write
     outputs:
       relatorio-sha256: ${{ steps.assinar.outputs.relatorio-sha256 }}
+    env:
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: latest   # explícita: sem ela, vale a que o repositório pedir no uv.toml
+      # Só para .github privado: lê o hermes-org.yml. Este job não roda código do PR.
+      - id: leitura
+        if: env.HERMES_TEM_LEITURA == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.HERMES_LEITURA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_LEITURA_CHAVE }}
+          owner: ${{ github.repository_owner }}
+          repositories: .github
+          permission-contents: read
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: hermes-report-plano
@@ -147,6 +194,8 @@ jobs:
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
           HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
           HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
+          HERMES_LEITURA_CONFIGURADA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' || secrets.HERMES_LEITURA_CHAVE != '' }}
+          HERMES_TOKEN_LEITURA: ${{ steps.leitura.outputs.token }}
           HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
           HERMES_RELATORIO_SHA256: ${{ needs.plan.outputs.relatorio-sha256 }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -182,12 +231,26 @@ jobs:
       packages: write   # smoke de imagem privada e etiquetas (rc.<N>, vX.Y.Z)
       statuses: read   # execução anterior que não terminou (ADR 0028)
     env:
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
       HERMES_TEM_APP: ${{ vars.HERMES_ENTREGA_CLIENT_ID != '' && secrets.HERMES_ENTREGA_CHAVE != '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: latest   # explícita: sem ela, vale a que o repositório pedir no uv.toml
+      # Só para .github privado: lê o hermes-org.yml. Este job não roda código do PR.
+      - id: leitura
+        if: env.HERMES_TEM_LEITURA == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.HERMES_LEITURA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_LEITURA_CHAVE }}
+          owner: ${{ github.repository_owner }}
+          repositories: .github
+          permission-contents: read
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: hermes-report-assinado
@@ -208,6 +271,8 @@ jobs:
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
           HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
           HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
+          HERMES_LEITURA_CONFIGURADA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' || secrets.HERMES_LEITURA_CHAVE != '' }}
+          HERMES_TOKEN_LEITURA: ${{ steps.leitura.outputs.token }}
           HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
           HERMES_RELATORIO_SHA256: ${{ needs.assinar.outputs.relatorio-sha256 }}
           HERMES_TOKEN: ${{ steps.app.outputs.token || secrets.hermes-token }}
@@ -234,9 +299,24 @@ jobs:
     permissions:
       contents: read
       statuses: write
+    env:
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: latest   # explícita: sem ela, vale a que o repositório pedir no uv.toml
+      # Só para .github privado: lê o hermes-org.yml. Este job não roda código do PR.
+      - id: leitura
+        if: env.HERMES_TEM_LEITURA == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.HERMES_LEITURA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_LEITURA_CHAVE }}
+          owner: ${{ github.repository_owner }}
+          repositories: .github
+          permission-contents: read
       # Na main vermelha, o relatório diz quais targets falharam (canal de cada um, ADR 0025).
       - if: github.event_name == 'push' && (needs.plan.result != 'success' || needs.assinar.result == 'failure')
         continue-on-error: true
@@ -249,6 +329,8 @@ jobs:
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
           HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
           HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
+          HERMES_LEITURA_CONFIGURADA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' || secrets.HERMES_LEITURA_CHAVE != '' }}
+          HERMES_TOKEN_LEITURA: ${{ steps.leitura.outputs.token }}
           HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
           NEEDS_JSON: ${{ toJSON(needs) }}
           GITHUB_TOKEN: ${{ github.token }}

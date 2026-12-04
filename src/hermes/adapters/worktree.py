@@ -1,12 +1,13 @@
 """Leitura e escrita de arquivos na cópia de trabalho, sempre confinadas à raiz do repo."""
 
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 from typing import Protocol
 
-__all__ = ["FileTree", "Worktree", "read_template", "write_files", "write_output"]
+__all__ = ["FileTree", "Worktree", "read_template", "write_files", "write_output", "write_private"]
 
 
 class FileTree(Protocol):
@@ -76,6 +77,14 @@ def write_files(root: Path, files: Mapping[str, bytes]) -> None:
             raise ValueError(msg)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
+
+
+def write_private(path: Path, text: str) -> None:
+    """Grava um arquivo ``0600``, sem seguir um que já exista."""
+    path.unlink(missing_ok=True)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+        file.write(text)
 
 
 def write_output(path: Path, content: str, append: bool = False) -> None:

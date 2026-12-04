@@ -79,6 +79,16 @@ def test_explicit_opt_out_and_local_use_go_on_without_org(monkeypatch: pytest.Mo
     assert org_text(ARGS, SLUG)[0] is None
 
 
+def test_opt_out_does_not_count_where_the_reading_app_exists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Token da App que não saiu (chave errada, por exemplo) não vira "sem org"."""
+    monkeypatch.setenv("HERMES_SEM_ORG", "true")
+    monkeypatch.setenv("HERMES_LEITURA_CONFIGURADA", "true")
+    with pytest.raises(GitHubError, match="App Hermes Leitura"):
+        org_text(ARGS, SLUG)
+
+
 def test_readable_org_wins_over_the_opt_out(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HERMES_SEM_ORG", "true")
     _answer(monkeypatch, ("org", "sha"))

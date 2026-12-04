@@ -28,7 +28,14 @@ from hermes.domain.dev_mode import (
 from hermes.domain.findings import Finding
 from hermes.domain.four_eyes import EyesMode
 from hermes.domain.org_setup import ungoverned_finding
-from hermes.entrypoints.tokens import NO_ORG_ENV, ORG_FILE, read_token_env
+from hermes.entrypoints.tokens import (
+    NO_ORG_ENV,
+    ORG_FILE,
+    PRIVATE_ORG_HELP,
+    opted_out,
+    org_reading,
+    read_token_env,
+)
 from hermes.services.approvals import with_org_approvers
 from hermes.services.dev_history import git_history
 
@@ -103,6 +110,9 @@ def org_text(args: argparse.Namespace, slug: str) -> tuple[str | None, str]:
     """
     if getattr(args, "org", None):
         return Path(args.org).read_text(encoding="utf-8"), args.org
+    already = org_reading()
+    if already is not None and already.org_text is not None:
+        return already.org_text, "hermes-org.yml"
     actions = os.environ.get("GITHUB_ACTIONS") == "true"
     token = os.environ.get("GITHUB_TOKEN") or (os.environ.get("HERMES_TOKEN") if actions else None)
     if not token or "/" not in slug:
@@ -120,11 +130,11 @@ def org_text(args: argparse.Namespace, slug: str) -> tuple[str | None, str]:
 
 def _without_org(source: str, why: str, actions: bool) -> tuple[None, str]:
     """Segue sem org só fora do Actions ou com a desistência explícita (``HERMES_SEM_ORG``)."""
-    if actions and os.environ.get(NO_ORG_ENV) != "true":
+    if actions and not opted_out():
         msg = (
             f"{source}: {why}. O Hermes não avalia sem a configuração da org. Confira se o "
-            "repositório .github existe na org, tem o hermes-org.yml e pode ser lido pelo token "
-            f"do job. Uso sem org de propósito: crie a variable {NO_ORG_ENV}=true (ADR 0005)."
+            f"repositório .github existe na org e tem o hermes-org.yml. {PRIVATE_ORG_HELP}. Uso "
+            f"sem org de propósito: crie a variable {NO_ORG_ENV}=true (ADR 0005)."
         )
         raise GitHubError(msg)
     return None, source

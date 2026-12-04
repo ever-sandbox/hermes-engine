@@ -12,7 +12,7 @@ a branch nem o evento, e o job que roda código do PR também tinha o OIDC.
    |---|---|---|---|
    | Hermes Entrega | só repos de produto (nunca engine, nunca `.github`) | environment `hermes-entrega` do repo, só a branch padrão (e `release/*`, `release/*/*` com as linhas ligadas), sem revisores | `hermes promote`, `hermes rollback` |
    | Hermes Governança | repos governados, engine e `.github` | environment `hermes-governanca` do `.github`, só a branch padrão | `hermes setup org` |
-   | Hermes Leitura (opcional) | só `.github` | secret da org (só lê) | `hermes ci`: membros de time e `hermes-org.yml` |
+   | Hermes Leitura (opcional; obrigatória com `.github` privado) | só `.github` | secret da org (só lê) | membros de time (plano) e `hermes-org.yml` (todos os jobs) |
 
    O token é emitido no job pela action oficial fixada por SHA, vale no máximo uma hora e é
    revogado no fim. O da Entrega só alcança o próprio repositório e três permissões.
@@ -75,3 +75,12 @@ for renomeada, promova a partir de um build novo.
 
 **Atualização ([ADR 0028](0028-entrega-reconciliada.md)).** O job `entrega` ganhou `statuses: read` (o
 caller já concede `statuses: write`) para ver a execução anterior que não terminou.
+
+**Atualização: `.github` privado.** Todos os jobs leem o `hermes-org.yml` com a App Leitura. No job que
+roda código do PR, a leitura é um passo próprio (`hermes leitura`), antes do checkout: ele grava o
+resultado num arquivo da execução e revoga o token. O `hermes ci` não recebe token nem chave. A versão do
+uv é explícita nos workflows: sem isso, quem escolhia era um arquivo do repositório avaliado.
+- Alternativas descartadas: um job só de leitura (a saída apareceria no log e nos artefatos, e uma
+  reexecução parcial usaria uma política velha) e o token no `hermes ci` apagado do ambiente (continua
+  legível no processo).
+- O que isola: processo, passo e contêiner. O job ainda é a mesma máquina.

@@ -10,6 +10,7 @@ from hermes.adapters.github_commits import Files, commit_files, content_of
 from hermes.adapters.github_people import commit_people, pr_people
 from hermes.domain.four_eyes import PrPeople, request_message, requesters_in
 from hermes.domain.hermes_branches import in_family
+from hermes.domain.org_reading import OrgReading
 
 __all__ = ["HERMES_BRANCH_PREFIX", "BranchPr", "PrSummary", "PullRequests"]
 
@@ -63,6 +64,8 @@ class PullRequests:
     repo: str
     reader: GitHubClient | None = None
     """Lê membros de time (o ``GITHUB_TOKEN`` não lê); sem ele, usa ``gh`` (ADR 0027)."""
+    reading: OrgReading | None = None
+    """Times já lidos por um passo anterior; vale no lugar de ``reader``."""
     requested_by: tuple[str, ...] = ()
     """Quem disparou à mão: vai no rodapé dos commits que o Hermes grava (ADR 0030)."""
 
@@ -335,8 +338,15 @@ class PullRequests:
 
     def is_team_member(self, org: str, team: str, user: str) -> bool:
         """Se o usuário é membro ativo do time."""
+        if self.reading is not None:
+            return self.reading.is_member(org, team, user)
         found = (self.reader or self.gh).get(f"/orgs/{org}/teams/{team}/memberships/{user}")
         return isinstance(found, dict) and found.get("state") == "active"
+
+    @property
+    def reads_teams(self) -> bool:
+        """Há como reconhecer os membros de um time?"""
+        return self.reader is not None or self.reading is not None
 
     def current_labelers(self, number: int, label: str) -> list[str]:
         """Quem colocou a etiqueta, se ela ainda está no PR (remoção posterior anula)."""

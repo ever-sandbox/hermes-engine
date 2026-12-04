@@ -169,7 +169,7 @@ def _approval_findings(
     lost = [] if rollback else main_regressions(args, check, hotfix.allowed, gate is not None)
     loosened = cycle_loosening(args, facts, prs, org)
     found = [*hotfix.findings, *production, *release_findings(prs, check), *lost, *loosened]
-    readable = prs.reader is not None
+    readable = prs.reads_teams
     return [*found, *team_warning(config, found, readable, org_approvers(org))]
 
 
@@ -199,7 +199,7 @@ def _freeze_findings(
 
 def _line_findings(line: LineEvent, prs: PullRequests) -> list[Finding]:
     found = line.findings(prs)
-    return [*found, *team_warning(line.config, found, prs.reader is not None)]
+    return [*found, *team_warning(line.config, found, prs.reads_teams)]
 
 
 def _ci(args: argparse.Namespace) -> int:

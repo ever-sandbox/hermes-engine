@@ -32,7 +32,9 @@ class _Tree:
         return ()
 
 
-@pytest.mark.parametrize(("env", "opener"), [("homolog", "open_promotion"), ("prod", "open_candidate")])
+@pytest.mark.parametrize(
+    ("env", "opener"), [("homolog", "open_promotion"), ("prod", "open_candidate")]
+)
 def test_only_the_released_target_is_resumed(
     env: str, opener: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -46,7 +48,7 @@ def test_only_the_released_target_is_resumed(
     ctx = ReleaseContext("a" * 40, "main")
     lines = released.resume_released(
         None,  # type: ignore[arg-type]
-        _Tree(env),  # type: ignore[arg-type]
+        _Tree(env),
         ctx,
         ENVS,
         [".hermes/quarentena/x.yml"],

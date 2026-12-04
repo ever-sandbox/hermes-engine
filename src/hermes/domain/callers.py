@@ -3,7 +3,13 @@
 import re
 from collections.abc import Collection
 
-__all__ = ["TEAMS_SECRETS", "comment_permission", "missing_teams_secrets", "passes_secret"]
+__all__ = [
+    "TEAMS_SECRETS",
+    "comment_permission",
+    "deployments_permission",
+    "missing_teams_secrets",
+    "passes_secret",
+]
 
 TEAMS_SECRETS = {
     "HERMES_TEAMS_WEBHOOK": "teams-webhook",
@@ -24,6 +30,12 @@ def passes_secret(caller: str, name: str) -> bool:
 def comment_permission(caller: str) -> bool:
     """``pull-requests: write``: sem ela o GitHub recusa iniciar o workflow reutilizável."""
     return re.search(r"^\s*pull-requests:\s*write\b", caller, re.MULTILINE) is not None
+
+
+def deployments_permission(caller: str) -> bool:
+    """``deployments: read`` (ou ``write``): sem ela o GitHub recusa iniciar o workflow do engine
+    desde que o job de entrega lê os Deployments (ADR 0031)."""
+    return re.search(r"^\s*deployments:\s*(read|write)\b", caller, re.MULTILINE) is not None
 
 
 def missing_teams_secrets(caller: str, wanted: Collection[str] = tuple(TEAMS_SECRETS)) -> list[str]:

@@ -10,12 +10,14 @@ from typing import Literal
 from pydantic import ConfigDict, Field
 
 from hermes.contracts.common import Approver, EngineRef, RepoSlug, Slug, StrictModel
+from hermes.domain.deployments import MAX_MINUTES, DeployPrefs
 from hermes.domain.dev_mode import TOTAL_DAYS
 from hermes.domain.four_eyes import EyesMode
 from hermes.domain.levels import GateMode, SecurityLevel
 from hermes.domain.notifications import NoticeEvent, NoticePrefs
 
 __all__ = [
+    "DeployConfirmation",
     "DevMode",
     "EngineSource",
     "Governance",
@@ -158,6 +160,33 @@ class TeamsNotifications(StrictModel):
         return NoticePrefs(self.ligado, self.eventos, self.canal)
 
 
+class DeployConfirmation(StrictModel):
+    """Confirmação da implantação pelo GitHub Deployments (ADR 0031). Vazio herda: org, depois
+    ``ciclo.implantacao`` do ``hermes.yml``, depois o ambiente; sem nenhum, desligada."""
+
+    confirmar: bool | None = Field(
+        default=None,
+        description=(
+            "Antes do smoke, da próxima promoção e da Release, espera o CD postar um GitHub "
+            "Deployment 'success' do commit (environment = nome do ambiente, ou "
+            "<ambiente>/<target>). Padrão: false."
+        ),
+    )
+    prazo_minutos: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_MINUTES,
+        description=(
+            "Minutos, contados do merge, para a confirmação chegar. Esgotado: DPL001, nada segue "
+            "(sem rollback automático). Padrão: 15."
+        ),
+    )
+
+    def prefs(self) -> DeployPrefs:
+        """Preferência no formato do domínio."""
+        return DeployPrefs(self.confirmar, self.prazo_minutos)
+
+
 class Notifications(StrictModel):
     """Canais de notificação do Hermes."""
 
@@ -192,5 +221,12 @@ class HermesOrgConfig(StrictModel):
         description=(
             "Avisos no Teams (ADR 0024/0025). Só adicione (ou use 'canal') depois que todos os "
             "repos usarem um engine que conheça o campo (contrato estrito)."
+        ),
+    )
+    implantacao: DeployConfirmation = Field(
+        default=DeployConfirmation(),
+        description=(
+            "Padrão da org para a confirmação da implantação (ADR 0031); o hermes.yml sobrescreve. "
+            "Só adicione depois que todos os repos usarem um engine que conheça o campo."
         ),
     )

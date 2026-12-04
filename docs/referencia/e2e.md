@@ -49,7 +49,7 @@ Antes de criar a tag `hermes/vX.Y.Z`:
 | semgrep, trivy | Imitados (relatório vazio): dependem de regras e bancos baixados na hora. |
 | Teams | Imitado (recebe os avisos). |
 | Runner, concorrência, environments, rulesets no servidor | Imitados: os jobs rodam em sequência. |
-| Cluster / Argo CD | Fora: o smoke sobe a imagem promovida em contêiner. |
+| Cluster / Argo CD | Fora: o smoke sobe a imagem promovida em contêiner. O CD só aparece como quem posta o GitHub Deployment (ADR 0031). |
 
 **Por que não há chave de teste no engine.** O laboratório muda a rede em volta do processo, não o
 código: `HTTPS_PROXY` e `SSL_CERT_FILE` (do Python e do OpenSSL) levam `api.github.com` ao servidor
@@ -70,6 +70,7 @@ do engine do Dagger do laboratório. Nenhuma variável, opção ou URL alternati
 | `test_people.py` | Quatro olhos com três pessoas e afrouxamento do ciclo (GOV010). |
 | `test_hotfix.py` | Hotfix com pós-mortem e linha de manutenção de ponta a ponta. |
 | `test_trust.py` | PAT proibido, org ilegível, relatório adulterado, `engine-ref` divergente. |
+| `test_deploy.py` | Confirmação da implantação: o CD imitado posta o GitHub Deployment e a cadeia segue; sem ele, DPL001, nada segue e o push seguinte retoma. |
 | `test_private_org.py` | `.github` privado lido pela App Hermes Leitura antes do código do PR, token revogado, aprovador por time. |
 
 ## Escrever um cenário

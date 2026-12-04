@@ -230,6 +230,7 @@ jobs:
       contents: read
       packages: write   # smoke de imagem privada e etiquetas (rc.<N>, vX.Y.Z)
       statuses: read   # execução anterior que não terminou (ADR 0028)
+      deployments: read   # o CD confirmou a implantação? (ADR 0031)
     env:
       HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
       HERMES_TEM_APP: ${{ vars.HERMES_ENTREGA_CLIENT_ID != '' && secrets.HERMES_ENTREGA_CHAVE != '' }}

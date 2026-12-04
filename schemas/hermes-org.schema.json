@@ -1,5 +1,41 @@
 {
   "$defs": {
+    "DeployConfirmation": {
+      "additionalProperties": false,
+      "description": "Confirmação da implantação pelo GitHub Deployments (ADR 0031). Vazio herda: org, depois\n``ciclo.implantacao`` do ``hermes.yml``, depois o ambiente; sem nenhum, desligada.",
+      "properties": {
+        "confirmar": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Antes do smoke, da próxima promoção e da Release, espera o CD postar um GitHub Deployment 'success' do commit (environment = nome do ambiente, ou <ambiente>/<target>). Padrão: false.",
+          "title": "Confirmar"
+        },
+        "prazo_minutos": {
+          "anyOf": [
+            {
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Minutos, contados do merge, para a confirmação chegar. Esgotado: DPL001, nada segue (sem rollback automático). Padrão: 15.",
+          "title": "Prazo Minutos"
+        }
+      },
+      "title": "DeployConfirmation",
+      "type": "object"
+    },
     "DevMode": {
       "additionalProperties": false,
       "description": "Modo desenvolvimento: temporário, para um projeto avançar com uma pessoa só.\n\nPermite que o próprio autor aprove promoções de produção pela etiqueta\n``hermes:aprovado``. Expira sozinho; toda execução mostra o aviso DEV001. Vale na org\ninteira (``governanca.modo_dev``) ou num repo (``modo_dev`` no hermes.yml, ADR 0022).",
@@ -382,6 +418,14 @@
         "icone": null,
         "nome": null
       }
+    },
+    "implantacao": {
+      "$ref": "#/$defs/DeployConfirmation",
+      "default": {
+        "confirmar": null,
+        "prazo_minutos": null
+      },
+      "description": "Padrão da org para a confirmação da implantação (ADR 0031); o hermes.yml sobrescreve. Só adicione depois que todos os repos usarem um engine que conheça o campo."
     },
     "notificacoes": {
       "$ref": "#/$defs/Notifications",

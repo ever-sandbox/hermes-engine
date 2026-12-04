@@ -44,6 +44,7 @@ nav:
       - 0028 Entrega reconciliada: adr/0028-entrega-reconciliada.md
       - 0029 Cache e produção conferidos: adr/0029-cache-e-producao-conferidos.md
       - 0030 Quem pode aprovar: adr/0030-quem-pode-aprovar.md
+      - 0031 Implantação confirmada: adr/0031-implantacao-confirmada.md
 
 plugins:
   - techdocs-core

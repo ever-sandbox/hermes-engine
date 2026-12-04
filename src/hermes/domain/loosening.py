@@ -24,6 +24,8 @@ class EnvView:
     approvers: People = frozenset()
     acceptors: People = frozenset()
     promotes_from: str | None = None
+    deploy: bool = False
+    """Espera a confirmação da implantação (ADR 0031)."""
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,8 @@ def _environments(base: CycleView, head: CycleView) -> Iterator[str]:
             continue
         if before.smoke and not after.smoke:
             yield f"desliga o smoke de {name}"
+        if before.deploy and not after.deploy:
+            yield f"desliga a confirmação da implantação de {name}"
         if not before.production:
             continue
         if not after.production:

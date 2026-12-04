@@ -61,5 +61,6 @@ def cycle_loosening(
         bool(config and config.governanca.linhas_de_manutencao),
         _org_dev_mode(config),
         Eyes(eyes_mode(*org)),
+        config.implantacao.prefs() if config else None,
     )
     return loosening_findings(prs, check)

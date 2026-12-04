@@ -12,6 +12,7 @@ from tests.e2e.lab.hub import REPO, RefusedError
 _R, _W = "read", "write"
 _RANK = {"none": 0, _R: 1, _W: 2}
 _PULLS, _CONTENTS, _STATUSES, _ISSUES = "pull-requests", "contents", "statuses", "issues"
+_DEPLOYMENTS = "deployments"
 
 # (método, rota, permissões que servem, nível). Vale a primeira que casar.
 _RULES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
@@ -22,6 +23,8 @@ _RULES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ("GET", r"/commits/[^/]+/status(es)?", (_STATUSES,), _R),
     ("GET", r"/issues/.*", (_ISSUES, _PULLS), _R),
     ("GET", r"/(contents|git|compare|activity|releases).*", (_CONTENTS,), _R),
+    ("GET", r"/deployments(/\d+/statuses)?", (_DEPLOYMENTS,), _R),
+    ("POST", r"/deployments(/\d+/statuses)?", (_DEPLOYMENTS,), _W),
     ("POST", r"/statuses/.+", (_STATUSES,), _W),
     ("POST", r"/pulls.*", (_PULLS,), _W),
     ("PATCH", r"/pulls/\d+", (_PULLS,), _W),

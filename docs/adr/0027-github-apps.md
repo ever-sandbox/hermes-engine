@@ -76,6 +76,10 @@ for renomeada, promova a partir de um build novo.
 **Atualização ([ADR 0028](0028-entrega-reconciliada.md)).** O job `entrega` ganhou `statuses: read` (o
 caller já concede `statuses: write`) para ver a execução anterior que não terminou.
 
+**Atualização ([ADR 0031](0031-implantacao-confirmada.md)).** O job `entrega` ganhou `deployments: read`
+para ler a confirmação do CD, com o `GITHUB_TOKEN`: a App Entrega não muda. O caller precisa conceder
+`deployments: read`.
+
 **Atualização: `.github` privado.** Todos os jobs leem o `hermes-org.yml` com a App Leitura. No job que
 roda código do PR, a leitura é um passo próprio (`hermes leitura`), antes do checkout: ele grava o
 resultado num arquivo da execução e revoga o token. O `hermes ci` não recebe token nem chave. A versão do

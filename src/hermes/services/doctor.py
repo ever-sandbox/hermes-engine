@@ -13,7 +13,12 @@ from hermes.adapters.git import GitError, GitRepo
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.repo_config import HermesRepoConfig
-from hermes.domain.callers import comment_permission, missing_teams_secrets, passes_secret
+from hermes.domain.callers import (
+    comment_permission,
+    deployments_permission,
+    missing_teams_secrets,
+    passes_secret,
+)
 from hermes.domain.config_check import base_file, targets_without_base
 from hermes.domain.findings import Severity
 from hermes.domain.targets import discover_targets
@@ -56,6 +61,8 @@ def _caller_permissions(caller: str) -> str | None:
         return "caller sem 'id-token: write': o gate signature não consegue assinar imagens"
     if not comment_permission(caller):
         return "caller sem 'pull-requests: write': o GitHub recusa iniciar o workflow do engine"
+    if not deployments_permission(caller):
+        return "caller sem 'deployments: read': o GitHub recusa iniciar o workflow do engine"
     return None
 
 

@@ -37,6 +37,7 @@ from hermes.entrypoints.tokens import (
     read_token_env,
 )
 from hermes.services.approvals import with_org_approvers
+from hermes.services.deploy_confirmation import with_org_deploy
 from hermes.services.dev_history import git_history
 
 __all__ = [
@@ -154,8 +155,10 @@ def repo_config(
         if base_text
         else load_contract(args.repo / "hermes.yml", HermesRepoConfig)
     )
-    defaults = parse_contract(org, source, HermesOrgConfig).aprovadores_padrao if org else ()
-    return with_org_approvers(config, defaults)
+    found = parse_contract(org, source, HermesOrgConfig) if org else None
+    defaults = found.aprovadores_padrao if found else ()
+    deploy = found.implantacao if found else None
+    return with_org_deploy(with_org_approvers(config, defaults), deploy)
 
 
 def trusted_repo_text(args: argparse.Namespace, facts: EventFacts) -> str | None:

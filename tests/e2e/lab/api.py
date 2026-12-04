@@ -6,6 +6,7 @@ chamada nova do engine aparece em vez de passar por "não existe".
 
 import base64
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -25,6 +26,8 @@ class Api:
     tokens: dict[str, Token] = field(default_factory=dict)
     unknown: list[str] = field(default_factory=list)
     denied: list[str] = field(default_factory=list)
+    on_read: Callable[[str], None] | None = None
+    """Vê cada leitura do repositório (rota), como o CD que reage ao que o Hermes pergunta."""
 
     def handle(self, method: str, target: str, token: str, body: Json) -> tuple[int, Any]:
         """(código HTTP, JSON)."""
@@ -103,6 +106,8 @@ class Api:
     # ------------------------------------------------------------------ leitura
 
     def _get(self, route: str, query: Json) -> Any:
+        if self.on_read is not None:
+            self.on_read(route)
         if route.startswith(_CONTENTS):
             ref = query.get("ref", "main")
             return self._content(self.hub.repo, ref, route.removeprefix(_CONTENTS))
@@ -117,6 +122,8 @@ class Api:
         return self._other(route, query)
 
     def _other(self, route: str, query: Json) -> Any:
+        if route.startswith("/deployments"):
+            return self._deployments(route.removeprefix("/deployments"), query)
         if route.startswith("/compare/"):
             return self._compare(route.removeprefix("/compare/"))
         if route == "/activity":
@@ -130,6 +137,22 @@ class Api:
             if found:
                 return found[0]
         raise RefusedError(404, "Not Found")
+
+    def _deployments(self, rest: str, query: Json) -> Any:
+        """Do mais novo para o mais antigo, como a API (filtro por ``environment`` e ``sha``)."""
+        every: list[Json] = self.hub.state["deployments"]
+        if not rest:
+            found = [
+                {k: v for k, v in d.items() if k != "statuses"}
+                for d in reversed(every)
+                if all(d[k] == query[k] for k in ("environment", "sha") if k in query)
+            ]
+            return _page(found, query)
+        match = re.fullmatch(r"/(\d+)/statuses", rest)
+        deployment = next((d for d in every if match and d["id"] == int(match[1])), None)
+        if deployment is None:
+            raise RefusedError(404, "Not Found")
+        return _page(list(reversed(deployment["statuses"])), query)
 
     def _git(self, rest: str, query: Json) -> Any:
         repo = self.hub.repo
@@ -229,6 +252,9 @@ class Api:
             return self._write_pull(token, method, route.removeprefix("/pulls"), body)
         if route.startswith("/issues/"):
             return self._write_issue(token, method, route.removeprefix("/issues/"), body)
+        return self._write_other(token, route, body)
+
+    def _write_other(self, token: Token, route: str, body: Json) -> Any:
         if route.startswith("/statuses/"):
             status = {**body, "created_at": now(), "creator": {"login": token.login}}
             sha = route.removeprefix("/statuses/")
@@ -236,7 +262,31 @@ class Api:
             return status
         if route == "/releases":
             return self._release(body)
+        if route.startswith("/deployments"):
+            return self._deploy(token, route.removeprefix("/deployments"), body)
         raise RefusedError(404, "Not Found")
+
+    def _deploy(self, token: Token, rest: str, body: Json) -> Json:
+        """``POST /deployments`` e ``POST /deployments/{id}/statuses``: o que o CD faz."""
+        hub = self.hub
+        if not rest:
+            sha = hub.repo.rev(str(body["ref"]))
+            if sha is None:
+                raise RefusedError(422, "No ref found")
+            found: Json = {"id": hub.next_id(), "sha": sha, "ref": body["ref"]}
+            found |= {"environment": body.get("environment", "production"), "statuses": []}
+            found |= {"creator": {"login": token.login}, "created_at": now()}
+            hub.state["deployments"].append(found)
+            return {k: v for k, v in found.items() if k != "statuses"}
+        match = re.fullmatch(r"/(\d+)/statuses", rest)
+        every: list[Json] = hub.state["deployments"]
+        deployment = next((d for d in every if match and d["id"] == int(match[1])), None)
+        if deployment is None:
+            raise RefusedError(404, "Not Found")
+        status = {k: body[k] for k in ("state", "description", "log_url") if k in body}
+        status |= {"id": hub.next_id(), "creator": {"login": token.login}}
+        deployment["statuses"].append(status)
+        return status
 
     def _release(self, body: Json) -> Json:
         if self.hub.repo.rev(f"refs/tags/{body['tag_name']}") is None:

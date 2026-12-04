@@ -39,6 +39,7 @@ mesmo, a aprovação de alguém de `aprovadores_padrao` (não o autor nem quem e
   livre; vazio conta como o padrão da org);
 - hotfix ou linhas de manutenção ligados, pós-mortem mais longo, incidente dispensado;
 - `smoke` desligado, check de `alvos.smoke` removido (de target que ainda existe) ou sem `contem`;
+- confirmação da implantação desligada num ambiente que a tinha (ADR 0031);
 - `modo_dev` ligado ou renovado.
 
 Endurecer não pede nada. Só o modo dev **da org** permite a autoaprovação aqui (com a etiqueta): o

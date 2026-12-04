@@ -8,7 +8,7 @@ lugares, lógica escondida em YAML, gates que passavam calados.
 
 ```bash
 uv sync                      # Python 3.12 + dependências
-uv run pytest                # testes
+uv run pytest -n auto        # testes em paralelo (um processo por CPU)
 ```
 
 Rodar o self-CI inteiro localmente (é o mesmo que o CI roda):
@@ -17,7 +17,7 @@ Rodar o self-CI inteiro localmente (é o mesmo que o CI roda):
 uv run ruff format --check . && uv run ruff check .
 uv run mypy
 uv run lint-imports
-uv run pytest && uv run hermes-schemas check
+uv run pytest -n auto && uv run hermes-schemas check
 uv run python -m tools.guards size
 uv run python -m tools.guards workflows
 uv run python -m tools.guards literals

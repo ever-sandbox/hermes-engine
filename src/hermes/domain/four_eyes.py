@@ -13,6 +13,7 @@ __all__ = [
     "EyesMode",
     "PrPeople",
     "Push",
+    "add_requesters",
     "judge",
     "request_message",
     "requesters_in",
@@ -113,6 +114,12 @@ def request_message(message: str, requesters: Iterable[str]) -> str:
     """Mensagem do commit com o rodapé de quem pediu (sem pedido, a mesma mensagem)."""
     lines = [f"{REQUEST_TRAILER}: {who}" for who in dict.fromkeys(requesters) if who]
     return "\n".join([message, "", *lines]) if lines else message
+
+
+def add_requesters(message: str, names: Iterable[str]) -> str:
+    """Mensagem com os rodapés que ainda faltam (ordem estável)."""
+    cited = requesters_in(message)
+    return request_message(message, sorted(n for n in names if n not in cited))
 
 
 def requesters_in(message: str) -> frozenset[str]:

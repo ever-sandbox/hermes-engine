@@ -1,5 +1,6 @@
 """Rollback por PR: devolve o overlay do ambiente ao digest anterior do seu histórico."""
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -15,6 +16,7 @@ from hermes.domain.promotion import (
     parse_overlay_path,
     with_image_digest,
 )
+from hermes.domain.quarantine import NO_QUARANTINE, Quarantine
 from hermes.domain.reviewers import review_request
 from hermes.domain.rollback import (
     ROLLBACK_PREFIX,
@@ -31,9 +33,13 @@ __all__ = [
     "RollbackRequest",
     "open_rollback",
     "rollback_files",
+    "rollback_problem",
     "targets_in",
     "was_rolled_back",
 ]
+
+
+_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
 @dataclass(frozen=True)
@@ -50,6 +56,9 @@ class RollbackRequest:
     """Avisos desta execução (Teams, ADR 0024)."""
     notice_reason: str | None = None
     """Motivo no aviso, quando ``reason`` cita targets de outros canais (ADR 0025)."""
+    quarantine: Quarantine = NO_QUARANTINE
+    digest: str | None = None
+    """Digest pedido (um target só), já usado no ambiente; vazio = o último não rejeitado."""
 
 
 def _image_of(repo: GitRepo, rev: str, path: str) -> tuple[str, str] | None:
@@ -58,24 +67,34 @@ def _image_of(repo: GitRepo, rev: str, path: str) -> tuple[str, str] | None:
     return (str(images[0]["name"]), str(images[0]["digest"])) if images else None
 
 
+_HISTORY = 200
 Files = dict[str, str | None]
 """Caminho -> conteúdo; ``None`` remove o arquivo."""
 
 
-def rollback_files(repo: GitRepo, head: str, env: str, targets: Sequence[str]) -> Files:
-    """Overlays do ambiente com o digest anterior e a origem daquela época. Sem origem
-    daquela época, a atual (que descreve o digest que sai) é removida.
-    Target sem histórico anterior fica de fora."""
+def rollback_files(
+    repo: GitRepo,
+    head: str,
+    env: str,
+    targets: Sequence[str],
+    quarantine: Quarantine = NO_QUARANTINE,
+    digest: str | None = None,
+) -> Files:
+    """Overlays do ambiente com o último digest não rejeitado (ou ``digest``) e a origem daquela
+    época. Sem origem daquela época, a atual (que descreve o digest que sai) é removida.
+    Target sem digest para onde voltar fica de fora."""
     files: Files = {}
     for target in targets:
         path = overlay_path(target, env)
         current = _image_of(repo, head, path)
         if current is None:
             continue
-        shas = repo.file_history(head, path)
+        shas = repo.file_history(head, path, _HISTORY)
         images = [_image_of(repo, sha, path) or ("", "") for sha in shas]
         history = [digest for _, digest in images]
-        previous = previous_digest(history, current[1])
+        rejected = quarantine.digests(env, target)
+        wanted = [d for d in history if digest in (None, d)]
+        previous = previous_digest(wanted, current[1], rejected)
         if not previous:
             continue
         name = next(n for n, d in images if d == previous)  # nome da imagem daquela época
@@ -131,18 +150,55 @@ def _already_asked(prs: PullRequests, branch: str, env: str) -> Files:
     return {p: c for p, c in files.items() if (o := parse_overlay_path(p)) and o[1] == env}
 
 
+def _without_previous(files: Files, targets: Sequence[str]) -> list[str]:
+    moved = {p[0] for p in map(parse_overlay_path, files) if p is not None}
+    stuck = [t for t in targets if t not in moved]
+    return [f"⚠ {t}: sem digest anterior não rejeitado para voltar" for t in stuck]
+
+
+def rollback_problem(repo: GitRepo, head: str, req: RollbackRequest) -> str | None:
+    """Por que o pedido não pode ser atendido (target ou digest inválido), ou ``None``."""
+    unknown = sorted(set(req.targets) - set(targets_in(repo, head, req.env.name)))
+    if unknown:
+        return f"target(s) sem overlay em {req.env.name}: {', '.join(unknown)}"
+    if req.digest is None:
+        return None
+    if not _DIGEST.match(req.digest):
+        return "digest inválido: use o valor completo (sha256: e 64 dígitos hexadecimais)"
+    if len(req.targets) != 1:
+        return "o digest é de um target: informe exatamente um em target"
+    return _digest_problem(repo, head, req, req.targets[0])
+
+
+def _digest_problem(repo: GitRepo, head: str, req: RollbackRequest, target: str) -> str | None:
+    env, digest = req.env.name, req.digest or ""
+    rejected = req.quarantine.find(env, target, digest)
+    if rejected is not None:
+        return f"{target}: {rejected.describe()}; libere por PR (hermes quarentena) ou use outro"
+    path = overlay_path(target, env)
+    current = _image_of(repo, head, path)
+    if current is not None and current[1] == digest:
+        return f"{target} já está neste digest em {env}"
+    used = (_image_of(repo, sha, path) for sha in repo.file_history(head, path, _HISTORY))
+    if digest not in {i[1] for i in used if i is not None}:
+        return f"{target} nunca usou este digest em {env}: rollback só volta a digest já usado"
+    return None
+
+
 def open_rollback(prs: PullRequests, repo: GitRepo, req: RollbackRequest) -> list[str]:
     """Abre o PR de rollback. Ambiente automático ganha auto-merge; prod exige aprovação."""
     env, head = req.env, req.head
-    files = rollback_files(repo, head, env.name, req.targets or targets_in(repo, head, env.name))
+    targets = req.targets or targets_in(repo, head, env.name)
+    files = rollback_files(repo, head, env.name, targets, req.quarantine, req.digest)
     if not files:
-        return [f"rollback de {env.name}: nenhum digest anterior encontrado no histórico"]
+        return [f"rollback de {env.name}: nenhum digest anterior não rejeitado no histórico"]
+    stuck = _without_previous(files, targets)
     branch = rollback_branch(env.name, head)
     title = f"{ROLLBACK_PREFIX} {env.name} ({head[:7]})"
     files = {**_already_asked(prs, branch, env.name), **files}
     body = rollback_body(req.brand, env, req.reason, files)
     done = ensure_pr(prs, PrSpec(branch, head, req.base_branch, files, title, body, title))
-    lines = [f"rollback: {done.line}"]
+    lines = [f"rollback: {done.line}", *stuck]
     if done.merged:
         return lines
     number, node_id, url = done.number, done.node_id, done.url

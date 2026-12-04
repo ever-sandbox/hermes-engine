@@ -44,3 +44,8 @@ congelava a candidata e exigia aceite antes da produção.
   registry.
 
 **Atualização.** Quem pode aceitar e aprovar: quatro olhos, no [ADR 0030](0030-quem-pode-aprovar.md).
+
+**Atualização ([ADR 0028](0028-entrega-reconciliada.md)).** A candidata nova leva os targets da que
+substitui e os da produção aberta. O PR de produção leva também os targets da produção que substitui,
+cada um pela sua candidata aceita, com um registro de aceite por candidata. Digest em quarentena fica
+de fora, com o motivo no PR. Candidata aberta com o mesmo conjunto é mantida.

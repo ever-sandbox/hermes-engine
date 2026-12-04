@@ -5,16 +5,21 @@ PR. Repetir o mesmo pedido termina o que faltou, sem duplicar nada:
 
 - PR da branch já mergeado: nada a fazer;
 - branch existente: completada (ou refeita, se tiver arquivo a mais) e reaproveitada;
+- branch ou PR criados por outra execução no meio desta: reaproveitados;
 - PR aberto: atualizado no lugar. O que já está certo não ganha commit novo, para não derrubar
   aprovações.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
+from hermes.adapters.github import GitHubError
 from hermes.adapters.github_prs import PullRequests
+from hermes.domain.four_eyes import add_requesters, requesters_in
 
 __all__ = ["EnsuredPr", "PrSpec", "ensure_pr"]
+
+_CONFLICT = 422
 
 
 @dataclass(frozen=True)
@@ -49,13 +54,39 @@ def ensure_pr(prs: PullRequests, spec: PrSpec) -> EnsuredPr:
     if found is not None and found.state == "merged":
         line = f"PR #{found.number} já foi mergeado ({found.url}): nada a fazer"
         return EnsuredPr(found.number, found.node_id, found.url, line, merged=True)
-    if prs.branch_exists(spec.branch):
-        prs.complete_branch(spec.branch, spec.from_sha, spec.files, spec.message)
-    else:
-        prs.open_branch_with_files(spec.branch, spec.from_sha, spec.files, spec.message)
     if found is not None and found.state == "open":
-        url = prs.update(found.number, spec.title, spec.body)
-        line = f"PR #{found.number} já estava aberto: atualizado ({url})"
-        return EnsuredPr(found.number, found.node_id, url, line)
-    number, node_id, url = prs.create(spec.branch, spec.base, spec.title, spec.body)
-    return EnsuredPr(number, node_id, url, f"PR #{number} aberto: {url}")
+        # Quem pediu antes continua contando, e quem pede agora passa a contar (ADR 0030).
+        before = prs.requesters(found.number)
+        asked = requesters_in(spec.message) | set(prs.requested_by)
+        spec = replace(spec, message=add_requesters(spec.message, before | asked))
+        if asked - before:
+            prs.rewrite_branch(spec.branch, spec.from_sha, spec.files, spec.message)
+        else:
+            _ensure_branch(prs, spec)
+    else:
+        _ensure_branch(prs, spec)
+    if found is None or found.state != "open":
+        try:
+            number, node_id, url = prs.create(spec.branch, spec.base, spec.title, spec.body)
+        except GitHubError as error:
+            found = prs.pr_for_branch(spec.branch) if error.status == _CONFLICT else None
+            if found is None or found.state != "open":
+                raise
+        else:
+            return EnsuredPr(number, node_id, url, f"PR #{number} aberto: {url}")
+    url = prs.update(found.number, spec.title, spec.body)
+    line = f"PR #{found.number} já estava aberto: atualizado ({url})"
+    return EnsuredPr(found.number, found.node_id, url, line)
+
+
+def _ensure_branch(prs: PullRequests, spec: PrSpec) -> None:
+    """Branch com os arquivos. Outra execução pode criá-la entre a consulta e a criação (422)."""
+    if not prs.branch_exists(spec.branch):
+        try:
+            prs.open_branch_with_files(spec.branch, spec.from_sha, spec.files, spec.message)
+        except GitHubError as error:
+            if error.status != _CONFLICT or not prs.branch_exists(spec.branch):
+                raise
+        else:
+            return
+    prs.complete_branch(spec.branch, spec.from_sha, spec.files, spec.message)

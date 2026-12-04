@@ -31,3 +31,8 @@ o ambiente; com cluster, configure `urls` para testar o ambiente real.
 **Atualização.** `smoke: true` num ambiente sem nenhum target com check em `alvos.smoke` passa sem
 testar nada. O CI avisa (CFG014, sem bloquear). Com ao menos um check, os targets sem check
 continuam pulados.
+
+**Atualização ([ADR 0028](0028-entrega-reconciliada.md)).** O digest que um rollback tira do ambiente
+fica em quarentena: "até o próximo build" não o traz de volta. O rollback vai para o último digest não
+rejeitado, aceita `target` e `digest`, e o merge dele roda o smoke dos targets que voltaram. A promoção
+que entra só fecha o rollback dos mesmos targets.

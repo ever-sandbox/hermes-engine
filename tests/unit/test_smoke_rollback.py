@@ -57,10 +57,17 @@ def test_smoke_ok_then_next_promotion(tmp_path: Path) -> None:
 
 
 class StaleRollbackPRs(FakePRs):
+    def __init__(self) -> None:
+        super().__init__()
+        self.open = [(95, "hermes/rollback-dev-1b1b2fa")]
+
+    def files_at(self, number: int, branch: str) -> dict[str, str | None]:
+        return {overlay_path("apps-api", "dev"): "images: []\n"}
+
     def close_open_with_prefix(
         self, prefix: str, keep: int, comment: str, label: Any = None
     ) -> list[int]:
-        return [95] if prefix == "hermes/rollback-dev-" else []
+        return [95] if prefix == "hermes/rollback-dev-1b1b2fa" else []
 
 
 def test_newer_promotion_closes_stale_rollback_of_the_env(tmp_path: Path) -> None:

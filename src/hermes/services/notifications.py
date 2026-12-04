@@ -13,7 +13,7 @@ from collections.abc import Collection, Mapping
 from hermes.adapters.github import GitHubError
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.teams import CHANNELS_ENV, WEBHOOK_ENV, channels_from_env
-from hermes.adapters.worktree import Worktree
+from hermes.adapters.worktree import FileTree
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig, TeamsNotifications
 from hermes.contracts.repo_config import HermesRepoConfig
@@ -105,7 +105,7 @@ def deliver(outbox: Outbox, brand: Brand, repo: str) -> list[str]:
     return lines
 
 
-def _versions(tree: Worktree, env: str, touched: Collection[str]) -> list[tuple[str, str]]:
+def _versions(tree: FileTree, env: str, touched: Collection[str]) -> list[tuple[str, str]]:
     """(target, texto) dos targets que o merge mudou: versão ou o começo do digest."""
     digests = {t: ref for t, ref in digests_in(tree, env).items() if t in touched}
     origins = origins_in(tree, env, digests)
@@ -129,7 +129,7 @@ def _approved_by(prs: PullRequests, sha: str) -> list[str]:
 
 def merged_notice(
     prs: PullRequests,
-    tree: Worktree,
+    tree: FileTree,
     outbox: Outbox,
     env: str,
     head: tuple[str, bool, Collection[str]],

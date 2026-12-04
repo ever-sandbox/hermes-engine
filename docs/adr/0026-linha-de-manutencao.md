@@ -100,3 +100,6 @@ sentidos). Exige o hotfix ligado.
 
 **Atualização.** Com as linhas desligadas, PR ou push em `release/**` é avaliado como antes, mas
 não publica mais o status `Hermes CI` (ADR 0006).
+
+**Atualização ([ADR 0028](0028-entrega-reconciliada.md)).** A linha não retoma targets. Digest em
+quarentena na produção é barrado no PR urgente dela (QUA001).

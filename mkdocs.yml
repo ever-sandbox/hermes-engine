@@ -40,6 +40,7 @@ nav:
       - 0025 Canais do Teams por contexto: adr/0025-canais-do-teams-por-contexto.md
       - 0026 Linha de manutenção: adr/0026-linha-de-manutencao.md
       - 0027 GitHub Apps: adr/0027-github-apps.md
+      - 0028 Entrega reconciliada: adr/0028-entrega-reconciliada.md
       - 0029 Cache e produção conferidos: adr/0029-cache-e-producao-conferidos.md
       - 0030 Quem pode aprovar: adr/0030-quem-pode-aprovar.md
 

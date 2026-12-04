@@ -1,0 +1,46 @@
+{
+  "$id": "https://hermes.schemas/hermes-quarentena.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Libera um digest rejeitado num ambiente.",
+  "properties": {
+    "alvo": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Alvo",
+      "type": "string"
+    },
+    "ambiente": {
+      "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api).",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+      "title": "Ambiente",
+      "type": "string"
+    },
+    "digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Digest",
+      "type": "string"
+    },
+    "motivo": {
+      "maxLength": 500,
+      "minLength": 20,
+      "title": "Motivo",
+      "type": "string"
+    },
+    "rollback": {
+      "description": "Commit da main em que o rollback entrou.",
+      "pattern": "^[0-9a-f]{40}$",
+      "title": "Rollback",
+      "type": "string"
+    }
+  },
+  "required": [
+    "ambiente",
+    "alvo",
+    "digest",
+    "rollback",
+    "motivo"
+  ],
+  "title": "quarentena v1",
+  "type": "object"
+}

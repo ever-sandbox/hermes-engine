@@ -55,3 +55,7 @@ uma entrada compartilhada reconstrói a imagem, mas não sobe a versão.
 
 **Atualização: prova.** A etiqueta `hash-` deixa de bastar: a main só reaproveita imagem que ela
 comprovadamente construiu ([ADR 0029](0029-cache-e-producao-conferidos.md)).
+
+**Atualização ([ADR 0028](0028-entrega-reconciliada.md)).** O hash de conteúdo, calculado do git,
+também diz que targets ainda não chegaram ao primeiro ambiente. A etiqueta `hash-` não decide o que
+entregar.

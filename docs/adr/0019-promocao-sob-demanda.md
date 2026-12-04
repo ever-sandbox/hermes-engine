@@ -37,3 +37,7 @@ overlay à mão. Casos comuns:
 - A promoção sob demanda leva só os targets cujo digest difere entre origem e destino. Os
   arquivos alterados no PR são os mesmos da cadeia.
 - O `hermes doctor` avisa (sem bloquear) quando o caller `hermes-promover.yml` falta.
+
+**Atualização ([ADR 0028](0028-entrega-reconciliada.md)).** O PR que substitui outro leva os targets dele,
+mesmo com `--target`. Target em quarentena é recusado (código 3). Reexecutar um disparo antigo usa o
+estado atual da main.

@@ -13,7 +13,8 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes assinar [--report F]` | Em push que entrega: assina as imagens do relatório (job próprio, o único com `id-token: write`). Exige `HERMES_RELATORIO_SHA256` | sim |
 | `hermes promote [--report F]` | Em push confiável: abre o PR de promoção (primeiro ambiente com digests novos, o seguinte após merge de uma promoção, ou a candidata antes da produção). Roda o smoke. Grava `smoke` e `delivery` no relatório. No Actions, confere o relatório (`HERMES_RELATORIO_SHA256`). Requer `HERMES_TOKEN` | não |
 | `hermes promote --ambiente X [--target T] [--motivo M]` | Promoção sob demanda (workflow `hermes-promover`): abre para o ambiente X o mesmo PR da cadeia automática, com os digests do ambiente anterior (`promove_de`). Veja abaixo. Requer `HERMES_TOKEN` | não |
-| `hermes rollback --ambiente X [--target T] [--motivo M]` | Abre o PR que devolve o ambiente ao digest anterior (histórico do overlay). Requer `HERMES_TOKEN` | não |
+| `hermes rollback --ambiente X [--target T] [--digest D] [--motivo M]` | Abre o PR que devolve o ambiente ao último digest não rejeitado (histórico do overlay) ou ao digest pedido. Veja abaixo. Requer `HERMES_TOKEN` | não |
+| `hermes quarentena [--rev R]` | Lista os digests rejeitados por rollback e o arquivo que libera cada um (ADR 0028) | não |
 | `hermes status [--report F]` | Publica o commit status `Hermes CI` a partir de `NEEDS_JSON` (job pulado = falha; `assinar` e `entrega` só podem estar pulados em evento que não entrega). Em push na main vermelha, o relatório diz quais targets avisar; em PR ou push de linha de manutenção ligada, publica também `Hermes Linha` (ADR 0026) | não |
 | `hermes comment [--report hermes-report.json]` | Cria ou atualiza o comentário do Hermes no PR com o relatório (em `pull_request` e `pull_request_review`, para refletir aprovações; usa o `GITHUB_TOKEN`; nunca reprova) | não |
 | `hermes apps criar ORG --config hermes-org.yml [--prefixo P] [--nome APP=NOME] [--app APP] [--repos-entrega A,B] [--chaves DIR]` | Cria os GitHub Apps do Hermes pelo navegador. Veja abaixo | não |
@@ -83,13 +84,14 @@ O que acontece:
   `rc.<N>`, igual à cadeia.
 - Já existe um PR aberto para o mesmo destino? Se for do mesmo commit, ele é atualizado no
   lugar. Se for de outro commit, o novo PR o substitui (o antigo é fechado com
-  `hermes:substituido`).
+  `hermes:substituido`) **e leva os targets dele**, mesmo com `--target`. O que não é mais válido
+  sai com o motivo no PR e no log.
 
 | Saída | Quando |
 |---|---|
 | 0 | PR aberto ou atualizado; ou "nada a promover" (destino já tem os mesmos digests), com aviso |
 | 2 | Ambiente não existe, não tem `promove_de` ou o target não tem imagem na origem |
-| 3 | Ambiente em `ciclo.entrega.pausar`, token recusado pela org (`permitir_pat: false`) ou disparo fora da branch padrão |
+| 3 | Ambiente em `ciclo.entrega.pausar`, target em quarentena, token recusado pela org (`permitir_pat: false`) ou disparo fora da branch padrão |
 | 4 | Sem `HERMES_TOKEN`, `hermes-org.yml` ilegível ou falha na API do GitHub |
 
 Caller gerado pelo `hermes init` (`.github/workflows/hermes-promover.yml`):
@@ -102,6 +104,41 @@ Caller gerado pelo `hermes init` (`.github/workflows/hermes-promover.yml`):
 
 Ele chama o workflow reutilizável `<engine>/.github/workflows/promote.yml@hermes/vX.Y.Z`. Os
 inputs chegam ao comando por variável de ambiente, nunca colados no shell.
+
+## `hermes rollback`
+
+| Flag (input do `hermes-rollback`) | O que é |
+|---|---|
+| `--ambiente X` | Ambiente a voltar |
+| `--target T` | Só este target (repita ou separe por vírgula). Vazio = todos os do ambiente |
+| `--digest D` | Digest completo que o target **já usou** nesse ambiente. Exige um target. Vazio = o último não rejeitado |
+| `--motivo M` | Vai para o PR |
+
+Recusas (código 3): target sem overlay, digest inválido, nunca usado, em quarentena ou já em uso, e
+reexecução de um pedido antigo depois que o ambiente mudou.
+
+O digest que sai fica em **quarentena** nesse ambiente: rollback, promoção, candidata e PR manual não
+o trazem de volta. Depois do merge do rollback, o smoke roda nos targets que voltaram.
+
+### Liberar um digest
+
+1. `hermes quarentena` mostra o que está rejeitado e o arquivo pronto.
+2. Abra um PR **só** com esse arquivo, com o motivo:
+
+   ```yaml
+   # .hermes/quarentena/dev-loja-api-1a2b3c4.yml
+   ambiente: dev
+   alvo: loja-api
+   digest: sha256:...              # completo
+   rollback: 1a2b3c4...            # commit do rollback na main, completo
+   motivo: "a falha era do banco, não da imagem"
+   ```
+
+3. Um aprovador de produção que não seja o autor aprova (QUA003).
+4. Depois do merge, o próprio push retoma o target. Uma nova rejeição pede outra liberação.
+
+Callers antigos do `hermes-rollback` continuam funcionando, sem os inputs novos. Para tê-los, copie o
+caller do `hermes init` (`target` e `digest`).
 
 ## Códigos de saída
 

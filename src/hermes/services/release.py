@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 
 from hermes.adapters.git import GitRepo
 from hermes.adapters.github_releases import Releases
-from hermes.adapters.worktree import Worktree
+from hermes.adapters.worktree import FileTree
 from hermes.adapters.yaml_loader import load_yaml
 from hermes.domain.hotfix import HotfixRecord, record_path
 from hermes.domain.maintenance import latest_in_series, parse_line, parse_version
@@ -51,7 +51,7 @@ class ReleaseItem:
         return f"{tag_prefix(self.target.id, not self.target.path)}v{self.version}"
 
 
-def release_items(tree: Worktree, env: str, number: int) -> tuple[list[ReleaseItem], list[str]]:
+def release_items(tree: FileTree, env: str, number: int) -> tuple[list[ReleaseItem], list[str]]:
     """Alvos da candidata ``number`` em ``env`` com versão e commit na origem; e avisos."""
     path = candidate_path(number)
     candidate = Candidate.from_doc(load_yaml(tree.read(path) or "", path) or {})
@@ -59,7 +59,7 @@ def release_items(tree: Worktree, env: str, number: int) -> tuple[list[ReleaseIt
 
 
 def hotfix_release_items(
-    tree: Worktree, env: str, number: int
+    tree: FileTree, env: str, number: int
 ) -> tuple[list[ReleaseItem], list[str]]:
     """Alvos do hotfix ``number`` em ``env``, como numa candidata (ADR 0020)."""
     path = record_path(number)
@@ -72,7 +72,7 @@ def hotfix_release_items(
 
 
 def _items(
-    tree: Worktree, env: str, digests: Mapping[str, tuple[str, str]], number: int, label: str
+    tree: FileTree, env: str, digests: Mapping[str, tuple[str, str]], number: int, label: str
 ) -> tuple[list[ReleaseItem], list[str]]:
     origins = origins_in(tree, env, digests)
     by_id = {t.id: t for t in discover_targets(tree.list_files())}

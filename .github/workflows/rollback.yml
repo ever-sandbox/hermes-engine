@@ -14,6 +14,16 @@ on:
       motivo:
         type: string
         required: true
+      target:
+        description: Target a voltar (vazio = todos os do ambiente).
+        type: string
+        required: false
+        default: ""
+      digest:
+        description: Digest já usado no ambiente (sha256:...); exige um target. Vazio = o último não rejeitado.
+        type: string
+        required: false
+        default: ""
     secrets:
       HERMES_ENTREGA_CHAVE:
         description: Chave da App Hermes Entrega (só no environment hermes-entrega). Repasse pelo nome.
@@ -58,7 +68,7 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
           permission-members: read
-      - run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes rollback --ambiente "$HERMES_AMBIENTE" --motivo "$HERMES_MOTIVO"
+      - run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes rollback --ambiente "$HERMES_AMBIENTE" --motivo "$HERMES_MOTIVO" --target "$HERMES_TARGET" --digest "$HERMES_DIGEST"
         env:
           HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
@@ -73,3 +83,5 @@ jobs:
           # Texto livre de quem disparou: só por variável de ambiente, nunca no comando.
           HERMES_AMBIENTE: ${{ inputs.ambiente }}
           HERMES_MOTIVO: ${{ inputs.motivo }}
+          HERMES_TARGET: ${{ inputs.target }}
+          HERMES_DIGEST: ${{ inputs.digest }}

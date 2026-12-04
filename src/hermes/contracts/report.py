@@ -73,6 +73,10 @@ class TargetPlan(StrictModel):
     reasons: tuple[str, ...] = Field(description="Explicação legível de --why.")
     content_hash: str | None = None
     cache: CacheStatus = CacheStatus.UNKNOWN
+    resumed: bool = Field(
+        default=False,
+        description="Não mudou neste commit: entrou porque ainda não chegou ao 1º ambiente.",
+    )
 
 
 class Plan(StrictModel):

@@ -210,6 +210,7 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
         ctx.waiver_policy,
         facts.trusted,
         ctx.line.governing_rev if ctx.line else None,
+        facts.trusted and ctx.exec_options is not None and ctx.exec_options.publish,
     )
     outcome = make_plan(repo, facts.base_sha, facts.head_sha, today, policy)
     findings = [*validate_worktree(tree, None, today), *outcome.findings, *ctx.extra_findings]

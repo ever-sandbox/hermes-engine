@@ -1,13 +1,28 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Estado coletado (estado.json)",
-  "description": "Retrato da org, só leitura. Campo que a API não devolve vem null (nunca inventado).",
+  "description": "Retrato da org, só leitura. Campo que a API não devolve vem null (nunca inventado). A version 1 (antiga) continua aceita, mas não traz a seção coleta: sem ela, nada fica conforme nas regras por repositório.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "coletado_em", "org", "times", "pacotes", "repos"],
+  "required": [
+    "version",
+    "coletado_em",
+    "org",
+    "times",
+    "pacotes",
+    "repos"
+  ],
   "properties": {
-    "version": {"const": 1},
-    "coletado_em": {"type": "string", "format": "date-time"},
+    "version": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "coletado_em": {
+      "type": "string",
+      "format": "date-time"
+    },
     "org": {
       "type": "object",
       "additionalProperties": false,
@@ -23,44 +38,107 @@
         "actions"
       ],
       "properties": {
-        "login": {"type": "string", "minLength": 1},
-        "default_repository_permission": {"enum": ["read", "write", "admin", "none", null]},
-        "members_can_create_repositories": {"$ref": "#/$defs/bool_ou_null"},
-        "members_can_create_private_repositories": {"$ref": "#/$defs/bool_ou_null"},
-        "members_can_create_internal_repositories": {"$ref": "#/$defs/bool_ou_null"},
-        "members_can_create_public_repositories": {"$ref": "#/$defs/bool_ou_null"},
-        "members_can_fork_private_repositories": {"$ref": "#/$defs/bool_ou_null"},
-        "owners": {"$ref": "#/$defs/lista_texto_ou_null"},
+        "login": {
+          "type": "string",
+          "minLength": 1
+        },
+        "default_repository_permission": {
+          "enum": [
+            "read",
+            "write",
+            "admin",
+            "none",
+            null
+          ]
+        },
+        "members_can_create_repositories": {
+          "$ref": "#/$defs/bool_ou_null"
+        },
+        "members_can_create_private_repositories": {
+          "$ref": "#/$defs/bool_ou_null"
+        },
+        "members_can_create_internal_repositories": {
+          "$ref": "#/$defs/bool_ou_null"
+        },
+        "members_can_create_public_repositories": {
+          "$ref": "#/$defs/bool_ou_null"
+        },
+        "members_can_fork_private_repositories": {
+          "$ref": "#/$defs/bool_ou_null"
+        },
+        "owners": {
+          "$ref": "#/$defs/lista_texto_ou_null"
+        },
         "actions": {
           "oneOf": [
-            {"type": "null"},
+            {
+              "type": "null"
+            },
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["default_workflow_permissions", "can_approve_pull_request_reviews", "allowed_actions", "sha_pinning_required"],
+              "required": [
+                "default_workflow_permissions",
+                "can_approve_pull_request_reviews",
+                "allowed_actions",
+                "sha_pinning_required"
+              ],
               "properties": {
-                "default_workflow_permissions": {"enum": ["read", "write", null]},
-                "can_approve_pull_request_reviews": {"$ref": "#/$defs/bool_ou_null"},
-                "allowed_actions": {"enum": ["all", "local_only", "selected", null]},
-                "sha_pinning_required": {"$ref": "#/$defs/bool_ou_null"}
+                "default_workflow_permissions": {
+                  "enum": [
+                    "read",
+                    "write",
+                    null
+                  ]
+                },
+                "can_approve_pull_request_reviews": {
+                  "$ref": "#/$defs/bool_ou_null"
+                },
+                "allowed_actions": {
+                  "enum": [
+                    "all",
+                    "local_only",
+                    "selected",
+                    null
+                  ]
+                },
+                "sha_pinning_required": {
+                  "$ref": "#/$defs/bool_ou_null"
+                }
               }
             }
+          ]
+        },
+        "plano": {
+          "type": [
+            "string",
+            "null"
           ]
         }
       }
     },
     "times": {
       "oneOf": [
-        {"type": "null"},
+        {
+          "type": "null"
+        },
         {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["slug", "nome"],
+            "required": [
+              "slug",
+              "nome"
+            ],
             "properties": {
-              "slug": {"type": "string", "minLength": 1},
-              "nome": {"type": "string"}
+              "slug": {
+                "type": "string",
+                "minLength": 1
+              },
+              "nome": {
+                "type": "string"
+              }
             }
           }
         }
@@ -68,18 +146,42 @@
     },
     "pacotes": {
       "oneOf": [
-        {"type": "null"},
+        {
+          "type": "null"
+        },
         {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["nome", "tipo", "visibilidade", "repositorio"],
+            "required": [
+              "nome",
+              "tipo",
+              "visibilidade",
+              "repositorio"
+            ],
             "properties": {
-              "nome": {"type": "string", "minLength": 1},
-              "tipo": {"type": "string"},
-              "visibilidade": {"enum": ["public", "private", "internal", null]},
-              "repositorio": {"type": ["string", "null"]}
+              "nome": {
+                "type": "string",
+                "minLength": 1
+              },
+              "tipo": {
+                "type": "string"
+              },
+              "visibilidade": {
+                "enum": [
+                  "public",
+                  "private",
+                  "internal",
+                  null
+                ]
+              },
+              "repositorio": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
             }
           }
         }
@@ -87,15 +189,127 @@
     },
     "repos": {
       "type": "array",
-      "items": {"$ref": "#/$defs/repo"}
+      "items": {
+        "$ref": "#/$defs/repo"
+      }
+    },
+    "coleta": {
+      "description": "O que a coleta alcançou (version 2).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repos_total",
+        "repos_coletados",
+        "visao_de_administrador",
+        "pacotes_nao_lidos"
+      ],
+      "properties": {
+        "repos_total": {
+          "description": "Repositórios que a org diz ter; null se o token não vê a contagem.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "repos_coletados": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "visao_de_administrador": {
+          "description": "O token vê as configurações da org (sem isso, membros e times ocultos não aparecem).",
+          "type": "boolean"
+        },
+        "pacotes_nao_lidos": {
+          "description": "Tipos de pacote que o token não conseguiu listar.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "referencias": {
+      "description": "Tags e branches da própria org usadas em workflows reutilizáveis (version 2).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "alvo",
+          "ref",
+          "tipo",
+          "protecoes"
+        ],
+        "properties": {
+          "alvo": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "tipo": {
+            "enum": [
+              "tag",
+              "branch",
+              null
+            ]
+          },
+          "protecoes": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "nome",
+                    "regras",
+                    "bypass"
+                  ],
+                  "properties": {
+                    "nome": {
+                      "type": "string"
+                    },
+                    "regras": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "bypass": {
+                      "$ref": "#/$defs/bypass"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
     }
   },
   "$defs": {
-    "bool_ou_null": {"type": ["boolean", "null"]},
+    "bool_ou_null": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
     "lista_texto_ou_null": {
       "oneOf": [
-        {"type": "null"},
-        {"type": "array", "items": {"type": "string"}}
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       ]
     },
     "repo": {
@@ -118,38 +332,85 @@
         "seguranca"
       ],
       "properties": {
-        "nome": {"type": "string", "minLength": 1},
-        "visibilidade": {"enum": ["public", "private", "internal", null]},
-        "arquivado": {"$ref": "#/$defs/bool_ou_null"},
-        "vazio": {"$ref": "#/$defs/bool_ou_null"},
-        "descricao": {"type": ["string", "null"]},
-        "branch_padrao": {"type": ["string", "null"]},
+        "nome": {
+          "type": "string",
+          "minLength": 1
+        },
+        "visibilidade": {
+          "enum": [
+            "public",
+            "private",
+            "internal",
+            null
+          ]
+        },
+        "arquivado": {
+          "$ref": "#/$defs/bool_ou_null"
+        },
+        "vazio": {
+          "$ref": "#/$defs/bool_ou_null"
+        },
+        "descricao": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "branch_padrao": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "pushed_at": {
           "oneOf": [
-            {"type": "null"},
-            {"type": "string", "format": "date-time"}
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "format": "date-time"
+            }
           ]
         },
         "arquivos": {
           "oneOf": [
-            {"type": "null"},
+            {
+              "type": "null"
+            },
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["readme", "codeowners", "gitignore"],
+              "required": [
+                "readme",
+                "codeowners",
+                "gitignore"
+              ],
               "properties": {
-                "readme": {"$ref": "#/$defs/bool_ou_null"},
-                "codeowners": {"$ref": "#/$defs/bool_ou_null"},
-                "gitignore": {"$ref": "#/$defs/bool_ou_null"}
+                "readme": {
+                  "$ref": "#/$defs/bool_ou_null"
+                },
+                "codeowners": {
+                  "$ref": "#/$defs/bool_ou_null"
+                },
+                "gitignore": {
+                  "$ref": "#/$defs/bool_ou_null"
+                }
               }
             }
           ]
         },
-        "colaboradores_diretos": {"$ref": "#/$defs/lista_texto_ou_null"},
-        "branches": {"$ref": "#/$defs/lista_texto_ou_null"},
+        "colaboradores_diretos": {
+          "$ref": "#/$defs/lista_texto_ou_null"
+        },
+        "branches": {
+          "$ref": "#/$defs/lista_texto_ou_null"
+        },
         "regras_branch_padrao": {
           "oneOf": [
-            {"type": "null"},
+            {
+              "type": "null"
+            },
             {
               "type": "object",
               "additionalProperties": false,
@@ -164,47 +425,89 @@
                 "checks_obrigatorios"
               ],
               "properties": {
-                "pr_obrigatorio": {"$ref": "#/$defs/bool_ou_null"},
-                "aprovacoes": {"type": ["integer", "null"], "minimum": 0},
-                "code_owners": {"$ref": "#/$defs/bool_ou_null"},
-                "descarta_aprovacoes": {"$ref": "#/$defs/bool_ou_null"},
-                "conversas_resolvidas": {"$ref": "#/$defs/bool_ou_null"},
-                "bloqueia_force_push": {"$ref": "#/$defs/bool_ou_null"},
-                "bloqueia_exclusao": {"$ref": "#/$defs/bool_ou_null"},
-                "checks_obrigatorios": {"$ref": "#/$defs/lista_texto_ou_null"}
-              }
-            }
-          ]
-        },
-        "workflows": {
-          "oneOf": [
-            {"type": "null"},
-            {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["caminho", "usos"],
-                "properties": {
-                  "caminho": {"type": "string", "minLength": 1},
-                  "usos": {"$ref": "#/$defs/lista_texto_ou_null"}
+                "pr_obrigatorio": {
+                  "$ref": "#/$defs/bool_ou_null"
+                },
+                "aprovacoes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "code_owners": {
+                  "$ref": "#/$defs/bool_ou_null"
+                },
+                "descarta_aprovacoes": {
+                  "$ref": "#/$defs/bool_ou_null"
+                },
+                "conversas_resolvidas": {
+                  "$ref": "#/$defs/bool_ou_null"
+                },
+                "bloqueia_force_push": {
+                  "$ref": "#/$defs/bool_ou_null"
+                },
+                "bloqueia_exclusao": {
+                  "$ref": "#/$defs/bool_ou_null"
+                },
+                "checks_obrigatorios": {
+                  "$ref": "#/$defs/lista_texto_ou_null"
+                },
+                "fontes": {
+                  "description": "De onde vem cada regra (version 2).",
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/fonte"
+                  }
+                },
+                "fontes_nao_lidas": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "rulesets",
+                      "protecao_classica"
+                    ]
+                  }
                 }
               }
             }
           ]
         },
+        "workflows": {
+          "$ref": "#/$defs/arquivos_com_usos"
+        },
         "environments": {
           "oneOf": [
-            {"type": "null"},
+            {
+              "type": "null"
+            },
             {
               "type": "array",
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["nome", "revisores"],
+                "required": [
+                  "nome",
+                  "revisores"
+                ],
                 "properties": {
-                  "nome": {"type": "string", "minLength": 1},
-                  "revisores": {"type": ["integer", "null"], "minimum": 0}
+                  "nome": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "revisores": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "impede_autoaprovacao": {
+                    "$ref": "#/$defs/bool_ou_null"
+                  },
+                  "admins_podem_pular": {
+                    "$ref": "#/$defs/bool_ou_null"
+                  }
                 }
               }
             }
@@ -212,19 +515,226 @@
         },
         "seguranca": {
           "oneOf": [
-            {"type": "null"},
+            {
+              "type": "null"
+            },
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["secret_scanning", "push_protection", "dependabot_alerts", "dependabot_security_updates"],
+              "required": [
+                "secret_scanning",
+                "push_protection",
+                "dependabot_alerts",
+                "dependabot_security_updates"
+              ],
               "properties": {
-                "secret_scanning": {"$ref": "#/$defs/bool_ou_null"},
-                "push_protection": {"$ref": "#/$defs/bool_ou_null"},
-                "dependabot_alerts": {"$ref": "#/$defs/bool_ou_null"},
-                "dependabot_security_updates": {"$ref": "#/$defs/bool_ou_null"}
+                "secret_scanning": {
+                  "$ref": "#/$defs/bool_ou_null"
+                },
+                "push_protection": {
+                  "$ref": "#/$defs/bool_ou_null"
+                },
+                "dependabot_alerts": {
+                  "$ref": "#/$defs/bool_ou_null"
+                },
+                "dependabot_security_updates": {
+                  "$ref": "#/$defs/bool_ou_null"
+                }
               }
             }
           ]
+        },
+        "actions": {
+          "description": "action.yml do repositório e o que usam (version 2).",
+          "$ref": "#/$defs/arquivos_com_usos"
+        }
+      }
+    },
+    "bypass": {
+      "description": "Quem passa por cima; null se o token não pode ver.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tipo",
+              "id",
+              "modo"
+            ],
+            "properties": {
+              "tipo": {
+                "type": "string"
+              },
+              "id": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "modo": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "arquivos_com_usos": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "caminho",
+              "usos"
+            ],
+            "properties": {
+              "caminho": {
+                "type": "string",
+                "minLength": 1
+              },
+              "usos": {
+                "$ref": "#/$defs/lista_texto_ou_null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "fonte": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "origem",
+        "nome",
+        "bypass",
+        "aprovacoes",
+        "checks",
+        "pr_obrigatorio",
+        "code_owners",
+        "descarta_aprovacoes",
+        "conversas_resolvidas",
+        "bloqueia_force_push",
+        "bloqueia_exclusao"
+      ],
+      "properties": {
+        "origem": {
+          "enum": [
+            "ruleset",
+            "protecao_classica"
+          ]
+        },
+        "nome": {
+          "type": "string"
+        },
+        "bypass": {
+          "$ref": "#/$defs/bypass"
+        },
+        "pr_obrigatorio": {
+          "type": "boolean"
+        },
+        "code_owners": {
+          "type": "boolean"
+        },
+        "descarta_aprovacoes": {
+          "type": "boolean"
+        },
+        "conversas_resolvidas": {
+          "type": "boolean"
+        },
+        "bloqueia_force_push": {
+          "type": "boolean"
+        },
+        "bloqueia_exclusao": {
+          "type": "boolean"
+        },
+        "aprovacoes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "contexto",
+              "app_id"
+            ],
+            "properties": {
+              "contexto": {
+                "type": "string"
+              },
+              "app_id": {
+                "description": "App que pode publicar o check; null ou -1 = qualquer um.",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "version": {
+        "const": 2
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "coleta",
+      "referencias"
+    ],
+    "properties": {
+      "org": {
+        "required": [
+          "plano"
+        ]
+      },
+      "repos": {
+        "items": {
+          "required": [
+            "actions"
+          ],
+          "properties": {
+            "environments": {
+              "items": {
+                "required": [
+                  "impede_autoaprovacao",
+                  "admins_podem_pular"
+                ]
+              }
+            },
+            "regras_branch_padrao": {
+              "if": {
+                "type": "object"
+              },
+              "then": {
+                "required": [
+                  "fontes",
+                  "fontes_nao_lidas"
+                ]
+              }
+            }
+          }
         }
       }
     }

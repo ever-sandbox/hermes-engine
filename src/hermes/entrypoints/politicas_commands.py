@@ -24,7 +24,7 @@ def _runner(args: argparse.Namespace) -> OpaRunner | None:
 
 
 def _auditar(args: argparse.Namespace) -> int:
-    request = Audit(args.org, args.catalogo, args.regras, args.saida)
+    request = Audit(args.org, args.catalogo, args.regras, args.saida, args.historico)
     try:
         result = audit(client_from_env(), request, _runner(args))
     except OpaError as exc:
@@ -50,6 +50,11 @@ def register(sub: Any) -> None:
     auditar.add_argument("--catalogo", type=Path, required=True, help="catalogo.yml")
     auditar.add_argument("--regras", type=Path, required=True, help="diretório policy/ (Rego)")
     auditar.add_argument("--saida", type=Path, required=True, help="onde gravar os JSON")
+    auditar.add_argument(
+        "--historico",
+        type=Path,
+        help="guarda também uma cópia datada em DIR/<org>/ (fora de repositório público)",
+    )
     auditar.add_argument("--apenas-coletar", action="store_true", help="só grava estado.json")
     auditar.add_argument(
         "--opa",

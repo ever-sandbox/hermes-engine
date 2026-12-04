@@ -1,12 +1,17 @@
 """Orquestração do ``hermes politicas auditar`` com OPA falso, sem rede."""
 
+import hashlib
 import json
 import stat
+import subprocess
+from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from hermes import __version__
 from hermes.adapters import opa
 from hermes.adapters.github import GitHubClient
 from hermes.entrypoints import politicas_commands
@@ -77,7 +82,63 @@ def test_audit_writes_state_and_report_as_returned(tmp_path: Path) -> None:
     result = audit(_gh(), request, fake_opa)
     assert seen == [(request.regras, request.catalogo, request.saida / "estado.json")]
     assert result.relatorio == request.saida / "conformidade.json"
-    assert json.loads(result.relatorio.read_text(encoding="utf-8")) == RELATORIO
+    saved = json.loads(result.relatorio.read_text(encoding="utf-8"))
+    provenance = saved.pop("proveniencia")
+    assert saved == RELATORIO
+    assert provenance["engine"] == {"versao": __version__}
+    assert provenance["estado"]["version"] == 2
+    digest = hashlib.sha256(request.catalogo.read_bytes()).hexdigest()
+    assert provenance["catalogo"] == {"sha256": digest}
+
+
+def _provenance(request: Audit) -> Any:
+    return audit(_gh(), request, lambda *_: RELATORIO).value["proveniencia"]
+
+
+def test_provenance_changes_with_rules_and_names_the_commit(tmp_path: Path) -> None:
+    request = _inputs(tmp_path)
+    assert _provenance(request)["regras"]["commit"] is None
+    (request.regras / "a.rego").write_text("package a\n", encoding="utf-8")
+    first = _provenance(request)["regras"]["sha256"]
+    (request.regras / "notas.md").write_text("não é regra\n", encoding="utf-8")
+    assert _provenance(request)["regras"]["sha256"] == first
+    (request.regras / "a.rego").write_text("package b\n", encoding="utf-8")
+    assert _provenance(request)["regras"]["sha256"] != first
+    for args in (
+        ("init", "-q"),
+        ("add", "."),
+        ("-c", "user.name=a", "-c", "user.email=a@b.c", "commit", "-qm", "x"),
+    ):
+        subprocess.run(["git", "-C", str(request.regras), *args], check=True)
+    commit = _provenance(request)["regras"]["commit"]
+    assert commit is not None and len(commit) == 40
+    (request.regras / "a.rego").write_text("package c\n", encoding="utf-8")
+    assert _provenance(request)["regras"]["commit"] is None  # não é o que está no commit
+
+
+def test_history_keeps_one_dated_copy_per_run(tmp_path: Path) -> None:
+    request = replace(_inputs(tmp_path), historico=tmp_path / "historico")
+    for day in (1, 2):
+        audit(_gh(), request, lambda *_: RELATORIO, datetime(2026, 12, day, 10, 30, 5, tzinfo=UTC))
+    folder = tmp_path / "historico" / "acme"
+    assert sorted(p.name for p in folder.iterdir()) == [
+        "20261201T103005Z-conformidade.json",
+        "20261201T103005Z-estado.json",
+        "20261202T103005Z-conformidade.json",
+        "20261202T103005Z-estado.json",
+    ]
+    saved = (folder / "20261202T103005Z-conformidade.json").read_text(encoding="utf-8")
+    assert saved == (request.saida / "conformidade.json").read_text(encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        audit(_gh(), request, lambda *_: RELATORIO, datetime(2026, 12, 2, 10, 30, 5, tzinfo=UTC))
+
+
+def test_summary_warns_partial_collection_old_rules_and_validity() -> None:
+    assert "não conferem se a coleta está completa" in summary_lines(RELATORIO, CATALOGO, "c")[-1]
+    partial = {**RELATORIO, "coleta": {"completa": False, "motivo": "viu 1 de 2"}}
+    assert "coleta incompleta: viu 1 de 2" in summary_lines(partial, CATALOGO, "c")[-1]
+    full = {**RELATORIO, "coleta": {"completa": True}, "valido_ate": "2026-12-07T12:00:00Z"}
+    assert summary_lines(full, CATALOGO, "c")[3:] == ["  relatório válido até 2026-12-07T12:00:00Z"]
 
 
 def test_audit_only_collect_skips_opa(tmp_path: Path) -> None:
@@ -104,9 +165,9 @@ def test_summary_counts_and_failing_rules_per_domain() -> None:
         "Conformidade da org acme: conforme 0 · parcial 0 · nao conforme 2 · a verificar 1"
         " · nao aplicavel 0"
     )
-    assert lines[1:] == ["  IAM: GOV-IAM-002", "  REPO: GOV-REPO-001"]
+    assert lines[1:3] == ["  IAM: GOV-IAM-002", "  REPO: GOV-REPO-001"]
     clean = {"org": "acme", "regras": [{"id": "GOV-X-001", "status": "conforme"}]}
-    assert summary_lines(clean, "regras: []\n", "c")[1:] == ["  nenhuma regra não conforme"]
+    assert summary_lines(clean, "regras: []\n", "c")[1:2] == ["  nenhuma regra não conforme"]
     assert "conforme 1" in summary_lines(clean, "regras: []\n", "c")[0]
 
 
@@ -129,8 +190,11 @@ def test_command_prints_summary_and_exits_zero(
         str(request.saida),
         "--opa",
         "local",
+        "--historico",
+        str(tmp_path / "historico"),
     ]
     assert main(argv) == 0
+    assert len(list((tmp_path / "historico" / "acme").iterdir())) == 2
     out = capsys.readouterr().out
     assert "nao conforme 2" in out and "IAM: GOV-IAM-002" in out
     assert (request.saida / "conformidade.json").is_file()

@@ -36,7 +36,8 @@ def now() -> str:
 def _empty() -> Json:
     keys = ("reviews", "comments", "events", "statuses", "requested")
     state: Json = {key: {} for key in keys}
-    return state | {"pulls": [], "activity": [], "releases": [], "ids": 0, "queue": 0}
+    lists = {"pulls": [], "activity": [], "releases": [], "deployments": []}
+    return state | lists | {"ids": 0, "queue": 0}
 
 
 @dataclass

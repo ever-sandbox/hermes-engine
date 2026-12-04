@@ -51,6 +51,18 @@
           ],
           "default": null
         },
+        "implantacao": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeployConfirmation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Confirmação da implantação pelo GitHub Deployments (ADR 0031) em todos os ambientes; cada ambiente sobrescreve. Vazio herda a org."
+        },
         "linhas_de_manutencao": {
           "anyOf": [
             {
@@ -88,6 +100,42 @@
         }
       },
       "title": "Delivery",
+      "type": "object"
+    },
+    "DeployConfirmation": {
+      "additionalProperties": false,
+      "description": "Confirmação da implantação pelo GitHub Deployments (ADR 0031). Vazio herda: org, depois\n``ciclo.implantacao`` do ``hermes.yml``, depois o ambiente; sem nenhum, desligada.",
+      "properties": {
+        "confirmar": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Antes do smoke, da próxima promoção e da Release, espera o CD postar um GitHub Deployment 'success' do commit (environment = nome do ambiente, ou <ambiente>/<target>). Padrão: false.",
+          "title": "Confirmar"
+        },
+        "prazo_minutos": {
+          "anyOf": [
+            {
+              "maximum": 30,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Minutos, contados do merge, para a confirmação chegar. Esgotado: DPL001, nada segue (sem rollback automático). Padrão: 15.",
+          "title": "Prazo Minutos"
+        }
+      },
+      "title": "DeployConfirmation",
       "type": "object"
     },
     "DevMode": {
@@ -169,6 +217,18 @@
           "description": "Promove sem aprovação humana.",
           "title": "Automatico",
           "type": "boolean"
+        },
+        "implantacao": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeployConfirmation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Confirmação da implantação neste ambiente (ADR 0031). Vazio herda o ciclo."
         },
         "nome": {
           "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api).",

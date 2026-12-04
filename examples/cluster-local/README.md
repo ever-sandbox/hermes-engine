@@ -152,6 +152,60 @@ curl -s http://localhost:18081/health
    volta para `Synced`/`Healthy` com o digest novo no pod.
 3. Para forçar sem esperar: na UI, botão **Refresh** da Application.
 
+## Avisar o Hermes que a promoção foi implantada
+
+Sem aviso, o Hermes não sabe quando o Argo CD aplicou a promoção: com `urls` no smoke, ele pode
+testar a versão anterior e seguir a cadeia (ADR 0031). Com o **Argo CD Notifications** (já vem na
+instalação do Argo CD), cada Application posta no repositório um **GitHub Deployment**:
+
+| Campo | Valor |
+|---|---|
+| `ref` | o commit da `main` que o Argo CD sincronizou |
+| `environment` | `<env>/<target>`, das etiquetas `hermes/env` e `hermes/target` da Application |
+| estado | `success` quando sincronizou e ficou `Healthy`; `failure` quando a sincronização falhou ou a saúde ficou `Degraded` |
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant GH as GitHub
+    participant H as Hermes (job entrega)
+    participant Argo as Argo CD
+    GH->>H: merge do PR de promoção (dev)
+    H->>GH: espera um Deployment "success" de dev (a cada 15 s, até o prazo)
+    Argo->>GH: lê a main, sincroniza, pod saudável
+    Argo->>GH: Deployment dev/<target>, ref = commit, "success"
+    H->>GH: smoke, depois a promoção de homolog
+```
+
+1. Crie uma **GitHub App do CD** (não use as Apps do Hermes), com a permissão de repositório
+   **Deployments: Read and write**, e instale nos repositórios da lista. Guarde o App ID, o
+   Installation ID e a chave privada (`.pem`) fora do repositório.
+2. Suba com as três variáveis (a chave só vai para um Secret dentro do cluster):
+
+```bash
+CD_APP_ID=<app-id> CD_APP_INSTALLATION_ID=<installation-id> CD_APP_KEY_FILE=~/cd-app.pem \
+  GHCR_TOKEN=$(gh auth token) ./up.sh
+```
+
+3. No `hermes.yml` de cada repositório, ligue a espera (o padrão é desligado):
+
+```yaml
+ciclo:
+  implantacao: {confirmar: true, prazo_minutos: 15}
+```
+
+O `up.sh` grava o `argocd-notifications-cm` com o serviço `github`, os modelos
+`hermes-implantado` e `hermes-falhou` e os gatilhos de mesmo nome, e assina cada Application
+gerada pelo ApplicationSet. Dois detalhes do modelo importam: `requiredContexts: []` (senão o
+GitHub recusa o Deployment enquanto o `Hermes CI` do commit não termina) e `autoMerge: false`
+(senão o GitHub tentaria fazer merge da branch padrão no commit).
+
+Para conferir: aba **Deployments** do repositório no GitHub, ou
+`gh api repos/<org>/<repo>/deployments --jq '.[] | [.environment, .sha[:7]] | @tsv'`.
+
+Sem a App configurada, nada muda: o Argo CD continua aplicando e o Hermes, com
+`confirmar: false`, segue como antes.
+
 ## Desligar
 
 ```bash
@@ -168,4 +222,5 @@ Apaga o cluster inteiro (Argo CD, ambientes e o Secret com o token).
 | Pod em `CreateContainerConfigError`: "runAsNonRoot and image has non-numeric user" | O manifest exige usuário comum (`runAsNonRoot`) e a imagem declara o usuário por nome (`USER app`), que o Kubernetes não consegue conferir. Conserto no repo do produto: `USER $APP_UID` (1654 nas imagens .NET da Microsoft) no Dockerfile, ou `runAsUser: 1654` no `securityContext` do Deployment. |
 | Pod cai com "inotify instances has been reached" / "too many open files" | Limite de inotify baixo na sua máquina; veja os pré-requisitos. |
 | `kind create cluster` falha com erro de cgroup | O podman sem root não tem delegação de `cpu`/`memory`/`pids` para o seu usuário. |
+| DPL001 no Hermes: implantação não confirmada | Sem `CD_APP_*` no `up.sh`, App do CD sem Deployments: write ou não instalada no repo, ou a Application não sincronizou (veja `./status.sh`). |
 | Application `Unknown` / erro de repositório | Repo privado ou URL errada: o Argo CD daqui só lê repositórios públicos. |

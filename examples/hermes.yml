@@ -22,6 +22,9 @@ ciclo:
   # linhas_de_manutencao: true
   entrega:
     pausar: []
+  # Opcional (ADR 0031): espera o CD postar o GitHub Deployment "success" antes do smoke, do
+  # próximo passo e da Release. Vazio herda a org; cada ambiente pode sobrescrever.
+  # implantacao: {confirmar: true, prazo_minutos: 15}
 
 seguranca:
   nivel: bronze

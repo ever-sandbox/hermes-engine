@@ -40,3 +40,9 @@ governanca:
 #   teams:
 #     canal: plataforma
 #     eventos: [aprovacao_pendente, promovido, falha, hotfix, rollback, release]
+# Confirmação da implantação pelo GitHub Deployments (ADR 0031): padrão da org, que o hermes.yml
+# sobrescreve (ciclo.implantacao e cada ambiente). Só ligue com o CD postando o Deployment, e só
+# adicione o bloco depois que todos os repos usarem um engine que o conheça (contrato estrito).
+# implantacao:
+#   confirmar: true
+#   prazo_minutos: 15

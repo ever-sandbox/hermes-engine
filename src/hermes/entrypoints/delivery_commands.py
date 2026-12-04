@@ -28,7 +28,12 @@ from hermes.domain.findings import ExitCode
 from hermes.domain.notifications import released
 from hermes.domain.quarantine import Quarantine
 from hermes.domain.targets import discover_targets
-from hermes.entrypoints.delivery_context import check_reader, delivered_reader, main_state
+from hermes.entrypoints.delivery_context import (
+    check_reader,
+    delivered_reader,
+    deploy_confirmer,
+    main_state,
+)
 from hermes.entrypoints.event_context import (
     brand,
     changed_files,
@@ -164,6 +169,7 @@ def _hooks(
     auto: _Auto,
     head: str,
     outbox: Outbox,
+    unconfirmed: list[str],
 ) -> tuple[PromoteHooks, list[SmokeEntry]]:
     prs, config, base = auto.prs, auto.config, auto.base
     repo, identity = GitRepo(args.repo), _brand(args)
@@ -206,6 +212,7 @@ def _hooks(
         release_hotfix=lambda env, number: _release(
             args.repo, prs, hotfix_release_items(Worktree(args.repo), env, number), announce(env)
         ),
+        confirm=deploy_confirmer(repo_slug(args), prs, auto.state, base, unconfirmed),
     )
     return hooks, collected
 
@@ -331,7 +338,8 @@ def _run_promote(args: argparse.Namespace) -> int:
     prs, config, base = auto.prs, auto.config, auto.base
     slug = repo_slug(args)
     outbox = outbox_for(args, slug, config)
-    hooks, smoke = _hooks(args, auto, facts.head_sha, outbox)
+    unconfirmed: list[str] = []
+    hooks, smoke = _hooks(args, auto, facts.head_sha, outbox, unconfirmed)
     dev = _dev_mode(args, slug, auto)
     changed = changed_files(args, facts)
     subject = repo.subject(facts.head_sha)
@@ -353,6 +361,7 @@ def _run_promote(args: argparse.Namespace) -> int:
     tree = auto.state.tree
     try:
         lines = [*auto.notes, *promote(prs, tree, data, hooks)]
+        blocked = len(unconfirmed)  # a retomada de commits antigos só avisa (ADR 0028)
         lines += catch_up(prs, tree, data, hooks, CatchUp(check_reader(slug, prs)))
     except SmokeUnavailableError as exc:
         # A falha do job vira o aviso "falha" no hermes status; aqui só o que já aconteceu.
@@ -365,7 +374,8 @@ def _run_promote(args: argparse.Namespace) -> int:
     lines += flush(args, outbox, slug)
     _save_report(args.report, report, smoke, lines)
     _write_lines(lines)
-    return ExitCode.PASS
+    # DPL001: a etapa não aconteceu; a falha deixa a retomada refazê-la no próximo push.
+    return ExitCode.CHECK_FAILED if blocked else ExitCode.PASS
 
 
 def _write_lines(lines: list[str]) -> None:

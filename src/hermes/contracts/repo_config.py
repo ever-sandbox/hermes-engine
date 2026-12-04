@@ -10,7 +10,7 @@ from typing import Annotated, Literal, Self
 from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
 from hermes.contracts.common import Approver, EngineRef, RelativePath, Slug, StrictModel
-from hermes.contracts.org_config import DevMode, TeamsNotifications
+from hermes.contracts.org_config import DeployConfirmation, DevMode, TeamsNotifications
 from hermes.domain.levels import GateMode, SecurityLevel
 
 __all__ = [
@@ -55,6 +55,10 @@ class Environment(StrictModel):
         description="Produção: quem aceita a candidata (UAT). Vazio usa 'aprovadores'.",
         max_length=50,
     )
+    implantacao: DeployConfirmation | None = Field(
+        default=None,
+        description="Confirmação da implantação neste ambiente (ADR 0031). Vazio herda o ciclo.",
+    )
 
     @model_validator(mode="after")
     def _production_rules(self) -> Self:
@@ -92,6 +96,13 @@ class Cycle(StrictModel):
     ambientes: tuple[Environment, ...] = Field(min_length=1)
     hotfix: HotfixPolicy | None = None
     entrega: Delivery = Delivery()
+    implantacao: DeployConfirmation | None = Field(
+        default=None,
+        description=(
+            "Confirmação da implantação pelo GitHub Deployments (ADR 0031) em todos os "
+            "ambientes; cada ambiente sobrescreve. Vazio herda a org."
+        ),
+    )
     linhas_de_manutencao: bool | None = Field(
         default=None,
         description=(

@@ -1,7 +1,10 @@
 """Entrega pela CLI num Actions simulado: ponta da main buscada, reexecução e quarentena no PR."""
 
 import json
+import time
+from collections.abc import Callable
 from datetime import date
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +16,7 @@ from hermes.adapters.worktree import Worktree
 from hermes.contracts.org_config import SecurityFloor, WaiverPolicy
 from hermes.contracts.report import HermesReport
 from hermes.domain.ci_event import DELIVERED, EventFacts
+from hermes.domain.deployments import Deployment
 from hermes.entrypoints import (
     delivery_commands,
     delivery_context,
@@ -24,6 +28,7 @@ from hermes.entrypoints import (
 from hermes.entrypoints.cli import main
 from hermes.services import ci_run
 from hermes.services.ci_run import CiContext, run_ci
+from hermes.services.deploy_confirmation import DeployWatch
 from hermes.services.execute import ExecOptions, ExecOutcome
 from hermes.services.report_trust import report_sha256
 from hermes.services.smoke import SmokeRequest, SmokeResult
@@ -337,3 +342,51 @@ def test_smoke_asks_github_whether_the_previous_delivery_finished(
     _publish(world)
     assert _promote(world, monkeypatch, sha) == 0
     assert seen == tested
+
+
+# ---------------------------------------------------------------- implantação (DPL001, ADR 0031)
+
+
+def _merged_with_confirmation(world: World, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Promoção de dev mergeada com a confirmação ligada; a espera não dorme de verdade."""
+    monkeypatch.setattr(delivery_commands, "run_smoke", lambda *_: [])
+    clock = [time.time()]
+    fast = partial(
+        DeployWatch,
+        sleep=lambda s: clock.__setitem__(0, clock[0] + s),
+        now=lambda: clock[0],
+    )
+    monkeypatch.setattr(delivery_context, "DeployWatch", fast)
+    text = (world.root / "hermes.yml").read_text()
+    rule = "ciclo:\n  implantacao: {confirmar: true, prazo_minutos: 1}\n"
+    (world.root / "hermes.yml").write_text(text.replace("ciclo:\n", rule, 1))
+    world.push("chore: confirma a implantação")
+    world.run(world.push("fix: loja", loja="v2"))
+    merged = world.merge(world.promotion("dev").number)
+    _publish(world)
+    return merged
+
+
+def test_unconfirmed_deployment_fails_the_run_and_opens_nothing(
+    world: World, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    merged = _merged_with_confirmation(world, monkeypatch)
+    assert _promote(world, monkeypatch, merged) == 1
+    assert "DPL001 dev (loja)" in capsys.readouterr().out
+    assert not world.open("hermes/promover-homolog-")
+
+
+def test_confirmed_deployment_goes_on(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    merged = _merged_with_confirmation(world, monkeypatch)
+
+    class Posted:
+        def __init__(self, *_: object) -> None:
+            pass
+
+        def recent(self, names: object, wanted: Callable[[str], bool]) -> list[Deployment]:
+            assert names == ("dev", "dev/loja")
+            return [d for d in [Deployment(1, merged, "dev", "success")] if wanted(d.sha)]
+
+    monkeypatch.setattr(delivery_context, "Deployments", Posted)
+    assert _promote(world, monkeypatch, merged) == 0
+    assert world.promotion("homolog").targets == {"loja"}

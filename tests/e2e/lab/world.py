@@ -298,6 +298,19 @@ class World:
             self.hub.review(number, approver)
         return self.push(self.skip_queue(number))
 
+    def deploy(self, environment: str, state: str, sha: str | None = None) -> int:
+        """O CD (Argo CD Notifications, por exemplo) conta que aplicou a ``main`` (ou ``sha``) no
+        ``environment``, com o próprio token: cria o Deployment e posta o estado."""
+        token = self._token("cd[bot]", {"deployments": "write"}, "ghs_", False)
+        ref = sha or self.hub.repo.must("refs/heads/main")
+        body = {"ref": ref, "environment": environment, "required_contexts": []}
+        code, found = self.api.handle("POST", f"/repos/{REPO}/deployments", token, body)
+        assert code == 200, found
+        route = f"/repos/{REPO}/deployments/{found['id']}/statuses"
+        code, status = self.api.handle("POST", route, token, {"state": state})
+        assert code == 200, status
+        return int(found["id"])
+
     # ------------------------------------------------------------------ consultas
 
     def open(self, prefix: str = "hermes/") -> list[Json]:

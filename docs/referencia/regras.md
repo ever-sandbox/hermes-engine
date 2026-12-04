@@ -65,6 +65,7 @@
 | SBM001 | block/warn | sim | Syft não gerou o SBOM |
 | SIG001 | block/warn | não | cosign não assinou a imagem publicada (sem `id-token: write` ou sem identidade de assinatura conhecida, por exemplo); ou imagem reaproveitada sem a assinatura da main com o hash de conteúdo, que nunca é assinada de novo (ADR 0029); bloqueante: a imagem não é promovida |
 | SIG002 | block/warn | não | PR de overlay (ou que põe uma imagem no render da produção, ADR 0029) com digest sem assinatura do workflow do engine, numa tag de versão, em push da branch padrão deste repo (ou da linha registrada para o digest, ADR 0027) |
+| DPL001 | block | não | com `implantacao.confirmar` (ADR 0031): a promoção (ou o rollback) não foi confirmada no ambiente. O CD postou `failure`/`error` no GitHub Deployment do commit (ou de um descendente na `main`), ou nenhum `success` chegou em `prazo_minutos` contados do merge, ou o job não lê os Deployments (`deployments: read`). Nada segue: sem smoke, próximo passo, tag nem Release; sem rollback automático. A execução falha e o push seguinte reavalia |
 | APR001 | warn | — | aprovação pendente com aprovador por time, e o CI sem token que leia membros de time: configure a App Hermes Leitura ou liste os usuários (ADR 0027) |
 
 ## Como um waiver dispensa um achado

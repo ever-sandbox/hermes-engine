@@ -15,6 +15,9 @@
 #   GHCR_TOKEN        token com leitura de pacotes; se vazio, não cria imagePullSecret
 #   GHCR_USER         usuário do registry (padrão: hermes; com token clássico qualquer nome serve)
 #   REGISTRY          registry das imagens (padrão: ghcr.io)
+#   CD_APP_ID, CD_APP_INSTALLATION_ID, CD_APP_KEY_FILE
+#                     GitHub App do CD (Deployments: write) para o Argo CD Notifications postar o
+#                     GitHub Deployment que o Hermes espera (ADR 0031). Vazios: sem notificação.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -104,7 +107,75 @@ for d in argocd-server argocd-repo-server argocd-applicationset-controller argoc
   k -n argocd rollout status "deployment/$d" --timeout=300s
 done
 
-# --- 3. ApplicationSet -----------------------------------------------------------------
+# --- 3. Argo CD Notifications -> GitHub Deployment (opcional, ADR 0031) -----------------
+# Cada Application avisa o repositório quando aplicou um commit: environment "<env>/<target>",
+# ref = o commit sincronizado. "success" quando sincronizou e ficou saudável; "failure" quando a
+# sincronização falhou ou a saúde degradou (CrashLoop, por exemplo).
+annotations=""
+if [ -n "${CD_APP_ID:-}" ] && [ -n "${CD_APP_INSTALLATION_ID:-}" ] && [ -n "${CD_APP_KEY_FILE:-}" ]; then
+  log "configurando o Argo CD Notifications (GitHub Deployments)"
+  # A chave só passa do arquivo para o Secret (nunca para argumento ou log).
+  k -n argocd create secret generic argocd-notifications-secret \
+    --from-file=hermes-cd-chave="$CD_APP_KEY_FILE" --dry-run=client -o yaml | k apply -f - >/dev/null
+  k apply -f - <<EOF
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-notifications-cm
+  namespace: argocd
+data:
+  service.github: |
+    appID: ${CD_APP_ID}
+    installationID: ${CD_APP_INSTALLATION_ID}
+    privateKey: \$hermes-cd-chave
+  template.hermes-implantado: |
+    message: "{{.app.metadata.name}} sincronizado e saudável"
+    github:
+      repoURLPath: "{{.app.spec.source.repoURL}}"
+      revisionPath: "{{.app.status.operationState.syncResult.revision}}"
+      deployment:
+        state: success
+        environment: '{{index .app.metadata.labels "hermes/env"}}/{{index .app.metadata.labels "hermes/target"}}'
+        logURL: "{{.context.argocdUrl}}/applications/argocd/{{.app.metadata.name}}?operation=true"
+        requiredContexts: []
+        autoMerge: false
+        transientEnvironment: false
+  template.hermes-falhou: |
+    message: "{{.app.metadata.name}}: {{.app.status.operationState.message}}"
+    github:
+      repoURLPath: "{{.app.spec.source.repoURL}}"
+      revisionPath: "{{.app.status.operationState.syncResult.revision}}"
+      deployment:
+        state: failure
+        environment: '{{index .app.metadata.labels "hermes/env"}}/{{index .app.metadata.labels "hermes/target"}}'
+        logURL: "{{.context.argocdUrl}}/applications/argocd/{{.app.metadata.name}}?operation=true"
+        requiredContexts: []
+        autoMerge: false
+        transientEnvironment: false
+  trigger.hermes-implantado: |
+    - description: sincronizou e ficou saudável
+      when: app.status.operationState != nil and app.status.operationState.phase in ['Succeeded'] and app.status.health.status == 'Healthy'
+      oncePer: app.status.operationState?.syncResult?.revision
+      send: [hermes-implantado]
+  trigger.hermes-falhou: |
+    - description: a sincronização falhou
+      when: app.status.operationState != nil and app.status.operationState.phase in ['Error', 'Failed']
+      oncePer: app.status.operationState?.syncResult?.revision
+      send: [hermes-falhou]
+    - description: sincronizou, mas a saúde degradou (CrashLoop, imagem que não baixa)
+      when: app.status.operationState != nil and app.status.operationState.phase in ['Succeeded'] and app.status.health.status == 'Degraded'
+      oncePer: app.status.operationState?.syncResult?.revision
+      send: [hermes-falhou]
+EOF
+  annotations="
+      annotations:
+        notifications.argoproj.io/subscribe.hermes-implantado.github: ''
+        notifications.argoproj.io/subscribe.hermes-falhou.github: ''"
+else
+  log "sem CD_APP_ID/CD_APP_INSTALLATION_ID/CD_APP_KEY_FILE: o Argo CD não posta GitHub Deployments"
+fi
+
+# --- 4. ApplicationSet -----------------------------------------------------------------
 # Um gerador git (diretórios) por repositório; cada overlay vira uma Application.
 generators=""
 for url in $REPOS; do
@@ -140,7 +211,7 @@ spec:
       labels:
         hermes/repo: '{{ .values.repo }}'
         hermes/target: '{{ index .path.segments 3 }}'
-        hermes/env: '{{ .path.basename }}'
+        hermes/env: '{{ .path.basename }}'${annotations}
     spec:
       project: default
       source:
@@ -158,7 +229,7 @@ spec:
           - CreateNamespace=true
 EOF
 
-# --- 4. imagePullSecret (só se houver token) ----------------------------------------
+# --- 5. imagePullSecret (só se houver token) ----------------------------------------
 log "esperando as Applications aparecerem"
 for _ in $(seq 1 60); do
   n="$(k -n argocd get applications -o name 2>/dev/null | wc -l)"
@@ -190,7 +261,7 @@ else
   log "GHCR_TOKEN vazio: sem imagePullSecret (ok se as imagens forem públicas)"
 fi
 
-# --- 5. espera e mostra ----------------------------------------------------------------
+# --- 6. espera e mostra ----------------------------------------------------------------
 log "esperando as Applications ficarem Synced/Healthy (até 5 min)"
 for _ in $(seq 1 60); do
   pend="$(k -n argocd get applications -o jsonpath='{range .items[*]}{.status.sync.status}/{.status.health.status}{"\n"}{end}' | grep -cv '^Synced/Healthy$' || true)"

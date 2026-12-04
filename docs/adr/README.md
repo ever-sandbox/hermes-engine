@@ -35,3 +35,4 @@ aceito não é editado: é substituído por outro.
 | [0028](0028-entrega-reconciliada.md) | Entrega calculada da main, sem perda nem regressão | aceito |
 | [0029](0029-cache-e-producao-conferidos.md) | Cache com prova e produção conferida pelo render | aceito |
 | [0030](0030-quem-pode-aprovar.md) | Quem pode aprovar: quatro olhos e ciclo protegido pela org | aceito |
+| [0031](0031-implantacao-confirmada.md) | Implantação confirmada pelo GitHub Deployments | aceito |

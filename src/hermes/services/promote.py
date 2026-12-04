@@ -21,6 +21,7 @@ from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import HermesReport
 from hermes.domain.branding import DEFAULT_BRAND, Brand
 from hermes.domain.ci_event import EventFacts
+from hermes.domain.deployments import resolve_check
 from hermes.domain.hotfix import HOTFIX_DIR, is_hotfix_commit, parse_record_path
 from hermes.domain.notifications import failure, rollback_done
 from hermes.domain.promotion import (
@@ -39,6 +40,7 @@ from hermes.services.candidate import (
     merged_candidate,
     open_candidate,
 )
+from hermes.services.deploy_confirmation import Confirm, Gate, deployment_gate
 from hermes.services.four_eyes import Eyes
 from hermes.services.hotfix_pr import HotfixInput, open_hotfix
 from hermes.services.main_state import MainState, undelivered
@@ -114,14 +116,33 @@ class PromoteHooks:
     """Liberação (tags, Release) da candidata ``N`` que entrou no ambiente de produção."""
     release_hotfix: Callable[[str, int], list[str]] | None = None
     """Liberação do hotfix ``N`` que entrou no ambiente de produção (ADR 0020)."""
+    confirm: Confirm | None = None
+    """Espera o CD confirmar a implantação (ADR 0031); ``None``: não há como saber."""
 
 
 def env_specs(config: HermesRepoConfig) -> list[EnvSpec]:
     """Ambientes do hermes.yml no formato do domínio."""
+    cycle = config.ciclo.implantacao.prefs() if config.ciclo.implantacao else None
     return [
-        EnvSpec(e.nome, e.promove_de, e.automatico, e.producao, e.aprovadores, e.smoke, e.aceite)
+        EnvSpec(
+            e.nome,
+            e.promove_de,
+            e.automatico,
+            e.producao,
+            e.aprovadores,
+            e.smoke,
+            e.aceite,
+            resolve_check(cycle, e.implantacao.prefs() if e.implantacao else None),
+        )
         for e in config.ciclo.ambientes
     ]
+
+
+def _gate(prs: PullRequests, data: PromoteInput, hooks: PromoteHooks | None, env: EnvSpec) -> Gate:
+    """O CD já aplicou o commit no ambiente? (DPL001, ADR 0031)"""
+    confirm = hooks.confirm if hooks is not None else None
+    head = (data.facts.head_sha, data.changed)
+    return deployment_gate(prs, data.outbox, confirm, env, head)
 
 
 def _touched(changed: Sequence[str]) -> list[str]:
@@ -185,6 +206,20 @@ def _after_promotion(
     hooks: PromoteHooks | None,
     current: EnvSpec,
 ) -> list[str]:
+    gate = _gate(prs, data, hooks, current)
+    if not gate.open:
+        return gate.lines  # sem smoke, sem próximo passo e sem Release
+    return gate.lines + _deployed(prs, tree, data, hooks, current)
+
+
+def _deployed(
+    prs: PullRequests,
+    tree: FileTree,
+    data: PromoteInput,
+    hooks: PromoteHooks | None,
+    current: EnvSpec,
+) -> list[str]:
+    """Smoke e o próximo passo, com o commit já no ambiente."""
     nxt = next_environment(env_specs(data.config), current.name)
     newer, overtaken = _overtaken(data, current.name)
     lines, failed, held = _verify(prs, tree, data, hooks, current, overtaken)
@@ -291,6 +326,10 @@ def _after_rollback(
     data.outbox.add(rollback_done(env.name, touched))
     check = PromotionCheck(tree, env, data.release, first_environment(envs).name)
     lines += refresh_promotions(prs, env.name, data.release.from_sha, check.invalid)
+    gate = _gate(prs, data, hooks, env)
+    lines += gate.lines
+    if not gate.open:
+        return lines
     _, overtaken = _overtaken(data, env.name)
     back = {
         t: d for t, d in digests_in(tree, env.name).items() if t in touched and t not in overtaken

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.repo_config import Channel, HermesRepoConfig
+from hermes.domain.deployments import DeployPrefs, resolve_check
 from hermes.domain.findings import Finding
 from hermes.domain.loosening import (
     CycleView,
@@ -41,6 +42,8 @@ class LooseningCheck:
     """Padrão da org para as linhas de manutenção."""
     org_dev_mode: bool = False
     eyes: Eyes | None = None
+    deploy: DeployPrefs | None = None
+    """Padrão da org para a confirmação da implantação (ADR 0031)."""
 
 
 def _hotfix(config: HermesRepoConfig) -> HotfixView | None:
@@ -55,17 +58,25 @@ def _hotfix(config: HermesRepoConfig) -> HotfixView | None:
     )
 
 
-def cycle_view(config: HermesRepoConfig, defaults: tuple[str, ...], lines: bool) -> CycleView:
+def cycle_view(
+    config: HermesRepoConfig,
+    defaults: tuple[str, ...],
+    lines: bool,
+    deploy: DeployPrefs | None = None,
+) -> CycleView:
     """Visão efetiva do ciclo, com os padrões da org aplicados."""
     envs = {}
+    cycle = config.ciclo.implantacao.prefs() if config.ciclo.implantacao else None
     for env in config.ciclo.ambientes:
         approvers = env.aprovadores or defaults
+        own = env.implantacao.prefs() if env.implantacao else None
         envs[env.nome] = EnvView(
             env.producao,
             env.smoke,
             frozenset(approvers),
             frozenset(env.aceite or approvers),
             env.promove_de,
+            resolve_check(deploy, cycle, own).confirm,
         )
     dev = config.modo_dev
     return CycleView(
@@ -83,7 +94,7 @@ def _view(text: str | None, check: LooseningCheck) -> CycleView | None:
         config = parse_contract(text or "", "hermes.yml", HermesRepoConfig)
     except ContractError:
         return None  # CFG001/CFG002 já reprova (head) ou não há ciclo a afrouxar (base)
-    return cycle_view(config, check.approvers, check.lines)
+    return cycle_view(config, check.approvers, check.lines, check.deploy)
 
 
 def loosening_findings(prs: PullRequests, check: LooseningCheck) -> list[Finding]:

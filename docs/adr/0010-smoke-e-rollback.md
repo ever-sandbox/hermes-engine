@@ -37,6 +37,10 @@ fica em quarentena: "até o próximo build" não o traz de volta. O rollback vai
 rejeitado, aceita `target` e `digest`, e o merge dele roda o smoke dos targets que voltaram. A promoção
 que entra só fecha o rollback dos mesmos targets.
 
+**Atualização ([ADR 0031](0031-implantacao-confirmada.md)).** Com `urls`, o smoke chamava o ambiente
+antes de o CD aplicar a promoção e media a versão anterior. Com `implantacao.confirmar`, o smoke só
+roda depois de um GitHub Deployment `success` do commit; sem ele, o smoke por URL não é confiável.
+
 **Atualização: cada um responde pelo que mudou.**
 - **Escopo do smoke.** Depois de uma promoção, são testados (e, se falharem, voltam) os targets que
   ela mudou e os de promoções anteriores que esta execução levaria adiante sem que a entrega deles

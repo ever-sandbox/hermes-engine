@@ -48,7 +48,7 @@ jobs:
           - parte: pessoas
             filtro: test_cycle or test_people or test_production or test_trust or test_private_org
           - parte: entrega
-            filtro: test_smoke_rollback or test_order or test_hotfix or test_cache
+            filtro: test_smoke_rollback or test_order or test_hotfix or test_cache or test_deploy
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6

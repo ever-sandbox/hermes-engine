@@ -16,6 +16,7 @@ permissions:
   packages: write
   pull-requests: write   # comentário do relatório no PR
   id-token: write   # assinatura keyless das imagens (gate signature)
+  deployments: read   # confirmação da implantação pelo CD (ADR 0031)
 
 jobs:
   hermes:

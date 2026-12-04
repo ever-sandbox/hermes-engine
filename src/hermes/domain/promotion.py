@@ -10,6 +10,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from hermes.domain.deployments import NO_DEPLOY_CHECK, DeployCheck
+
 __all__ = [
     "ORIGIN_FILE",
     "OVERLAY_ROOT",
@@ -42,6 +44,8 @@ class EnvSpec:
     approvers: tuple[str, ...]
     smoke: bool = False
     acceptors: tuple[str, ...] = ()
+    deploy: DeployCheck = NO_DEPLOY_CHECK
+    """Esperar o CD confirmar a implantação antes de seguir (ADR 0031)."""
 
     @property
     def acceptance_approvers(self) -> tuple[str, ...]:

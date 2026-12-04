@@ -88,6 +88,17 @@ def test_lying_in_the_pr_does_not_hide_the_known_commits(repo: Repo) -> None:
         assert code in repo.commits(D2, base), forged
 
 
+def test_origin_of_the_pr_also_counts_when_the_base_knows_less(repo: Repo) -> None:
+    """Origem antiga na base não encolhe a lista: vale a união com a do PR."""
+    repo.env("prod", D1, repo.first)
+    old = repo.change("apps/loja/api/X.cs")
+    repo.env("dev", D2, old)
+    newer = repo.change("apps/loja/api/Y.cs")
+    base = GitRepo(repo.root).resolve("HEAD")
+    repo.env("prod", D2, newer)
+    assert repo.commits(D2, base) == {old, newer}
+
+
 def test_origin_of_the_pr_is_only_a_full_commit(repo: Repo) -> None:
     history = repo.history()
     assert history._resolve(repo.first) == repo.first

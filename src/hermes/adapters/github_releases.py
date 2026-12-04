@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from hermes.adapters.github import GitHubClient
+from hermes.domain.release import version_taken
 
 __all__ = ["Releases", "TagOutcome"]
 
@@ -17,12 +18,18 @@ class Releases:
     gh: GitHubClient
     repo: str
 
+    def tagged(self, tag: str) -> str | None:
+        """Commit para onde a tag aponta (``None`` = a tag não existe)."""
+        current = self.gh.get(f"/repos/{self.repo}/git/ref/tags/{tag}")
+        if not isinstance(current, dict):
+            return None
+        return str((current.get("object") or {}).get("sha") or "")
+
     def tag_commit(self, tag: str, sha: str) -> TagOutcome:
         """Tag leve no commit. Já existente no mesmo commit é ``exists``; em outro, ``conflict``."""
-        current = self.gh.get(f"/repos/{self.repo}/git/ref/tags/{tag}")
-        if isinstance(current, dict):
-            same = (current.get("object") or {}).get("sha") == sha
-            return "exists" if same else "conflict"
+        current = self.tagged(tag)
+        if current is not None:
+            return "conflict" if version_taken(current, sha) else "exists"
         self.gh.call(
             "POST", f"/repos/{self.repo}/git/refs", {"ref": f"refs/tags/{tag}", "sha": sha}
         )

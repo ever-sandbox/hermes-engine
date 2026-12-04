@@ -1,10 +1,13 @@
-"""Regras de liberação avaliadas no PR (ADR 0012). Todas bloqueiam e não são dispensáveis.
+"""Regras de liberação avaliadas no PR (ADR 0012). Bloqueiam e não são dispensáveis, menos o
+REL003, que só avisa.
 
 - REL001: arquivo de ``infra/releases/`` que já existe na base não muda nem some.
 - ACE001: PR que adiciona uma candidata espera o aceite (UAT) de quem pode aceitar.
 - REL002: digest novo num overlay de produção precisa estar numa candidata aceita; o aceite é
   reconferido na API (PR mergeado, com o manifesto e com aprovação válida). O PR urgente de
   hotfix conferido pelo HOT008 também libera os digests do seu registro (ADR 0020).
+- REL003 (aviso): a candidata ou o PR de produção leva um target cuja versão já foi liberada em
+  outro commit (tag ``<alvo>/vX.Y.Z``). Ele vai para produção sem tag nem Release (ADR 0013).
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -18,6 +21,7 @@ from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.four_eyes import EyesMode
 from hermes.domain.promotion import parse_overlay_path
 from hermes.domain.release import (
+    NEW_VERSION_HINT,
     RELEASES_DIR,
     Acceptance,
     Candidate,
@@ -29,7 +33,9 @@ from hermes.domain.release import (
 )
 from hermes.services.approvals import approval_state, approvers_of, dev_hint
 from hermes.services.four_eyes import CodeHistory, Eyes
+from hermes.services.overlays import digests_in
 from hermes.services.production_render import RenderedRef
+from hermes.services.release import ReleaseItem, TagLookup, taken_notice, taken_versions
 
 __all__ = ["ReleaseCheck", "release_findings"]
 
@@ -54,6 +60,8 @@ class ReleaseCheck:
     """Código entregue, para os quatro olhos do aceite (ADR 0030)."""
     rendered: Sequence[RenderedRef] = ()
     """Imagens que o PR põe no render da produção, venham de onde vierem (ADR 0029)."""
+    tags: TagLookup | None = None
+    """Commit de cada tag de versão, para o aviso REL003 (``None``: sem aviso)."""
     _verified: dict[int, bool] = field(default_factory=dict, compare=False)
 
 
@@ -201,11 +209,69 @@ def _production_digests(prs: PullRequests, check: ReleaseCheck) -> list[Finding]
     return findings
 
 
+@dataclass(frozen=True)
+class _Head:
+    """Os arquivos do head do PR como ``FileTree``."""
+
+    check: ReleaseCheck
+
+    def read(self, rel: str) -> str | None:
+        return self.check.read_head(rel)
+
+    def list_files(self) -> tuple[str, ...]:
+        return tuple(sorted(self.check.head_files))
+
+
+def _taken_items(check: ReleaseCheck, lookup: TagLookup) -> dict[str, tuple[ReleaseItem, str]]:
+    """Tag -> (alvo, arquivo) das versões já liberadas que o PR leva (candidata nova ou overlay
+    de produção)."""
+    head = _Head(check)
+    prod = {e.nome for e in check.config.ciclo.ambientes if e.producao}
+    found: dict[str, tuple[ReleaseItem, str]] = {}
+    for path in sorted(check.changed):
+        if path not in check.head_files:
+            continue
+        overlay = parse_overlay_path(path)
+        if parse_candidate_path(path) is not None and path not in check.base_files:
+            try:
+                cand = Candidate.from_doc(load_yaml(check.read_head(path) or "", path) or {})
+            except (AttributeError, ContractError, KeyError, TypeError, ValueError):
+                continue  # manifesto ilegível não é deste aviso
+            items = taken_versions(lookup, head, cand.source, cand.digests)
+        elif overlay is not None and overlay[1] in prod:
+            ref = digests_in(head, overlay[1]).get(overlay[0])
+            items = taken_versions(lookup, head, overlay[1], {overlay[0]: ref}) if ref else []
+        else:
+            continue
+        found |= {i.tag: (i, path) for i in items if i.tag not in found}
+    return found
+
+
+def _taken_versions(check: ReleaseCheck) -> list[Finding]:
+    """REL003 (aviso): a entrega vai para produção sem tag nem Release."""
+    if check.tags is None:
+        return []
+    return [
+        Finding(
+            "REL003",
+            Severity.WARN,
+            FindingClass.POLICY,
+            taken_notice(item),
+            "Não bloqueia: aprovar leva a imagem para produção sem versão nova. Para gerar "
+            f"versão nova, {NEW_VERSION_HINT}.",
+            path,
+            False,
+        )
+        for item, path in _taken_items(check, check.tags).values()
+    ]
+
+
 def release_findings(prs: PullRequests, check: ReleaseCheck) -> list[Finding]:
-    """REL001, ACE001 e REL002 do PR."""
+    """REL001, ACE001, REL002 e REL003 do PR."""
     return [
         *_immutable(check),
         *_awaiting_acceptance(prs, check),
         *_production_digests(prs, check),
         *_rendered_digests(prs, check),
+        *_taken_versions(check),
     ]

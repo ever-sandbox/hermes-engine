@@ -5,6 +5,9 @@
 2. Aceite: APPROVED no PR da candidata por quem pode aceitar (ACE001 no CI até lá).
 3. Merge da candidata: abre o PR de produção com os digests do manifesto e o registro do
    aceite. A produção ainda exige a aprovação de produção (PRD001).
+
+Target cuja versão já foi liberada em outro commit ganha um aviso no PR (REL003): ele vai para
+produção sem tag nem Release.
 """
 
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -36,6 +39,7 @@ from hermes.services.pr_texts import (
     ManualRequest,
     candidate_body,
 )
+from hermes.services.release import ReleaseItem, TagLookup, taken_notice, taken_versions
 from hermes.services.replacing import Plan, Replacement, open_replacing
 
 __all__ = [
@@ -78,6 +82,12 @@ class ReleaseContext:
     quarantine: Quarantine = NO_QUARANTINE
     held: Mapping[str, str] = field(default_factory=dict)
     """Targets que esta execução não leva adiante, com o motivo (reprovados na origem)."""
+    tags: TagLookup | None = None
+    """Commit de cada tag de versão, para o aviso REL003 (``None``: sem aviso)."""
+
+    def taken(self, tree: FileTree, env: str, digests: Digests) -> list[ReleaseItem]:
+        """Alvos de ``env`` cuja versão já foi liberada em outro commit (REL003)."""
+        return [] if self.tags is None else taken_versions(self.tags, tree, env, digests)
 
     @property
     def from_sha(self) -> str:
@@ -144,7 +154,8 @@ def open_candidate(
         versions = {t: o.version for t, o in origins.items() if o.version}
         candidate = Candidate(number, source.name, target.name, sha, changes, versions)
         made.append(candidate)
-        pr = _candidate_pr(ctx, target, candidate, left)
+        taken = [taken_notice(i) for i in ctx.taken(tree, source.name, changes)]
+        pr = _candidate_pr(ctx, target, candidate, left, taken)
         return Plan(pr, frozenset(changes), left)
 
     ask = Replacement(
@@ -173,7 +184,11 @@ def _with_open_production(
 
 
 def _candidate_pr(
-    ctx: ReleaseContext, target: EnvSpec, candidate: Candidate, left_out: Mapping[str, str]
+    ctx: ReleaseContext,
+    target: EnvSpec,
+    candidate: Candidate,
+    left_out: Mapping[str, str],
+    taken: Sequence[str],
 ) -> HermesPr:
     number, sha = candidate.number, candidate.commit
     who = mentions(target.acceptance_approvers)
@@ -184,7 +199,7 @@ def _candidate_pr(
         base=ctx.base_branch,
         files={candidate_path(number): _HEADER + dump_yaml(candidate.to_doc())},
         title=f"hermes: candidata {number} para {target.name} ({sha[:7]})",
-        body=candidate_body(ctx.brand, candidate, acceptance, ctx.requested, left_out),
+        body=candidate_body(ctx.brand, candidate, acceptance, ctx.requested, left_out, taken),
         approvers=target.acceptance_approvers,
         brand=ctx.brand,
         notice=approval_pending(

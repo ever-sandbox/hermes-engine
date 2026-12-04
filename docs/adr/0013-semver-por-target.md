@@ -36,6 +36,10 @@ já tinha a regra (Conventional Commits por unidade do monorepo), validada com o
   - Tag já existente em outro commit pula o alvo sem gravar nada, com um aviso (`⚠`) no log
     explicando que a versão já existe com outro digest e que um PR `fix:` ou `feat:` gera a
     versão nova. Reexecutar é seguro.
+  - O mesmo conflito é avisado antes, na candidata e no PR de produção (REL003, aviso): o corpo
+    do PR diz que o target vai para produção sem tag nem Release, e o `Hermes CI` do PR registra
+    o achado. A regra é a mesma da liberação (tag existente apontando para outro commit), lida
+    na API do GitHub; se a leitura falhar, o PR abre sem o aviso.
   - O CHANGELOG são as notas dos Releases, não um arquivo no target. Commitar um arquivo
     mudaria o hash e reconstruiria a imagem.
 

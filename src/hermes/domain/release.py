@@ -19,6 +19,7 @@ from typing import Any
 
 __all__ = [
     "CRANE_IMAGE",
+    "NEW_VERSION_HINT",
     "RELEASES_DIR",
     "Acceptance",
     "Candidate",
@@ -33,6 +34,7 @@ __all__ = [
     "rc_tag",
     "rc_tag_args",
     "rc_tags",
+    "version_taken",
 ]
 
 RELEASES_DIR = "infra/releases"
@@ -41,6 +43,12 @@ _CANDIDATE = re.compile(rf"^{re.escape(RELEASES_DIR)}/candidata-([1-9][0-9]*)\.y
 _ACCEPTANCE = re.compile(rf"^{re.escape(RELEASES_DIR)}/aceite-candidata-([1-9][0-9]*)\.yaml$")
 
 Digests = Mapping[str, tuple[str, str]]  # alvo -> (imagem, digest)
+
+NEW_VERSION_HINT = (
+    "use no próximo PR um título fix: (patch) ou feat: (minor); chore:, docs: e ci: não sobem "
+    "a versão"
+)
+"""Como gerar uma versão nova quando a atual já foi liberada (ADR 0013)."""
 
 
 def candidate_path(number: int) -> str:
@@ -89,6 +97,15 @@ def rc_tags(number: int, version: str | None) -> list[str]:
 def rc_tag_args(image: str, digest: str, tag: str) -> list[str]:
     """``crane tag``: grava a etiqueta no digest sem baixar nem refazer a imagem."""
     return ["tag", f"{image}@{digest}", tag]
+
+
+def version_taken(tagged: str | None, commit: str) -> bool:
+    """A tag da versão já aponta para outro commit: a entrega vai sem tag nem Release.
+
+    ``tagged`` é o commit da tag ``<alvo>/vX.Y.Z`` (``None`` = ainda não existe). A mesma
+    versão no mesmo commit é a mesma liberação (reexecução), não conflito.
+    """
+    return tagged is not None and tagged != commit
 
 
 def manifest_hash(text: str) -> str:

@@ -16,6 +16,7 @@ from hermes.adapters.containers import ContainerInfraError
 from hermes.adapters.git import GitError, GitRepo
 from hermes.adapters.github import GitHubClient, GitHubError, client_from_env
 from hermes.adapters.github_prs import PullRequests
+from hermes.adapters.github_releases import Releases
 from hermes.adapters.worktree import Worktree, write_output
 from hermes.adapters.yaml_loader import ContractError, load_contract
 from hermes.contracts.repo_config import HermesRepoConfig
@@ -70,6 +71,7 @@ from hermes.services.hotfix_rules import HotfixCheck, hotfix_findings, overdue_w
 from hermes.services.infra import aborted_report, infra_finding
 from hermes.services.org_setup import apply_steps, plan_setup
 from hermes.services.production_render import RenderOutcome
+from hermes.services.release import tag_lookup
 from hermes.services.release_policy import ReleaseCheck, release_findings
 from hermes.services.report_markdown import COMMENT_MARKER, report_markdown
 from hermes.services.team_approvers import team_warning
@@ -151,6 +153,7 @@ def _approval_findings(
         hotfix_digests=hotfix.allowed,
         history=history,
         rendered=render.refs,
+        tags=tag_lookup(Releases(prs.gh, prs.repo)),
     )
     # O PR urgente de hotfix troca a aprovação de produção (PRD001) pela de hotfix (HOT006).
     production = (

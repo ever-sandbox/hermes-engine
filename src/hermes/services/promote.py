@@ -50,6 +50,7 @@ from hermes.services.overlays import digests_in, origins_in
 from hermes.services.production import promote_candidate
 from hermes.services.promotion_pr import Move, open_promotion, report_origins
 from hermes.services.refresh import PromotionCheck, refresh_promotions, trim_rollbacks
+from hermes.services.release import TagLookup
 from hermes.services.released import resume_released
 from hermes.services.smoke import SmokeResult
 from hermes.services.smoke_scope import held_targets, smoke_scope
@@ -84,6 +85,8 @@ class PromoteInput:
     eyes: Eyes = field(default_factory=Eyes)
     state: MainState | None = None
     quarantine: Quarantine = NO_QUARANTINE
+    tags: TagLookup | None = None
+    """Commit de cada tag de versão, para o aviso REL003 (``None``: sem aviso)."""
 
     @property
     def release(self) -> ReleaseContext:
@@ -99,6 +102,7 @@ class PromoteInput:
             eyes=self.eyes,
             state=self.state,
             quarantine=self.quarantine,
+            tags=self.tags,
         )
 
 

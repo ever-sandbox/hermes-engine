@@ -7,7 +7,8 @@ REL003, que só avisa.
   reconferido na API (PR mergeado, com o manifesto e com aprovação válida). O PR urgente de
   hotfix conferido pelo HOT008 também libera os digests do seu registro (ADR 0020).
 - REL003 (aviso): a candidata ou o PR de produção leva um target cuja versão já foi liberada em
-  outro commit (tag ``<alvo>/vX.Y.Z``). Ele vai para produção sem tag nem Release (ADR 0013).
+  outro commit (tag ``<alvo>/vX.Y.Z``). Ele vai para produção como reconstrução
+  ``vX.Y.Z+build.<N>``, com tag e Release próprios (ADR 0013).
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -248,7 +249,7 @@ def _taken_items(check: ReleaseCheck, lookup: TagLookup) -> dict[str, tuple[Rele
 
 
 def _taken_versions(check: ReleaseCheck) -> list[Finding]:
-    """REL003 (aviso): a entrega vai para produção sem tag nem Release."""
+    """REL003 (aviso): a versão já foi liberada; a entrega vira reconstrução ``+build.<N>``."""
     if check.tags is None:
         return []
     return [
@@ -257,7 +258,7 @@ def _taken_versions(check: ReleaseCheck) -> list[Finding]:
             Severity.WARN,
             FindingClass.POLICY,
             taken_notice(item),
-            "Não bloqueia: aprovar leva a imagem para produção sem versão nova. Para gerar "
+            "Não bloqueia: aprovar leva a imagem para produção com a mesma versão. Para gerar "
             f"versão nova, {NEW_VERSION_HINT}.",
             path,
             False,

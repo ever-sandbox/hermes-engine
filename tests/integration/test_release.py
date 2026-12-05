@@ -1,6 +1,7 @@
 """Versão SemVer e liberação contra um repositório git real (temporário)."""
 
 from pathlib import Path
+from typing import Any
 
 from tests.integration.test_cli import commit, git, repo, write
 
@@ -32,6 +33,9 @@ class FakeReleases:
         self.tags = dict(existing or {})
         self.releases: dict[str, tuple[str, str]] = {}
 
+    def tagged(self, tag: str) -> str | None:
+        return self.tags.get(tag)
+
     def tag_commit(self, tag: str, sha: str) -> str:
         if tag in self.tags:
             return "exists" if self.tags[tag] == sha else "conflict"
@@ -43,13 +47,13 @@ class FakeReleases:
         return f"https://example/releases/{tag}"
 
 
-def test_release_tags_commit_image_and_publishes_notes(repo: Path) -> None:
-    from hermes.adapters.git import GitRepo  # noqa: PLC0415
+def _candidate_items(repo: Path) -> tuple[list[Any], str]:
+    """Candidata 1 em prod com apps-api 0.1.0 no commit do build: (itens, commit)."""
     from hermes.adapters.worktree import Worktree  # noqa: PLC0415
     from hermes.adapters.yaml_loader import dump_yaml  # noqa: PLC0415
     from hermes.domain.promotion import Origin, origin_path  # noqa: PLC0415
     from hermes.domain.release import Candidate, candidate_path  # noqa: PLC0415
-    from hermes.services.release import publish_release, release_items  # noqa: PLC0415
+    from hermes.services.release import release_items  # noqa: PLC0415
 
     write(repo, "apps/api/A.cs")
     build = commit(repo, "feat(api): filtro por data")
@@ -61,6 +65,14 @@ def test_release_tags_commit_image_and_publishes_notes(repo: Path) -> None:
     commit(repo, "chore(hermes): promover prod com a candidata 1")
     items, notes = release_items(Worktree(repo), "prod", 1)
     assert notes == []
+    return items, build
+
+
+def test_release_tags_commit_image_and_publishes_notes(repo: Path) -> None:
+    from hermes.adapters.git import GitRepo  # noqa: PLC0415
+    from hermes.services.release import publish_release  # noqa: PLC0415
+
+    items, build = _candidate_items(repo)
     tagged: list[str] = []
     announced: list[object] = []
     releases = FakeReleases()
@@ -81,13 +93,44 @@ def test_release_tags_commit_image_and_publishes_notes(repo: Path) -> None:
     assert name == "apps-api v0.1.0"
     assert "### Novidades\n\n- filtro por data" in body
     assert lines[0] == "tag apps-api/v0.1.0 criada"
-    conflict = FakeReleases({"apps-api/v0.1.0": "f" * 40})
+
+
+def test_rebuild_of_the_same_version_gets_its_own_tag_and_release(repo: Path) -> None:
+    """Imagem reconstruída sem subir a versão: tag, etiqueta e Release de reconstrução."""
+    from hermes.adapters.git import GitRepo  # noqa: PLC0415
+    from hermes.services.release import publish_release  # noqa: PLC0415
+
+    items, build = _candidate_items(repo)
+    announced: list[object] = []
+    rebuilt = FakeReleases({"apps-api/v0.1.0": "f" * 40, "apps-api/v0.1.0+build.2": "e" * 40})
+    image_tags: list[str] = []
     out = publish_release(
-        conflict, GitRepo(repo), lambda _: [], items, ["apps-api"], announced.append
+        rebuilt,  # type: ignore[arg-type]
+        GitRepo(repo),
+        lambda tags: image_tags.extend(t.tag for t in tags) or [],
+        items,
+        ["apps-api"],
+        announced.append,
+    )
+    assert out[0] == "tag apps-api/v0.1.0+build.3 criada (reconstrução de apps-api/v0.1.0)"
+    assert rebuilt.tags["apps-api/v0.1.0+build.3"] == build
+    assert rebuilt.tags["apps-api/v0.1.0"] == "f" * 40  # a liberação original não muda
+    assert image_tags == ["v0.1.0_build.3"]
+    name, _ = rebuilt.releases["apps-api/v0.1.0+build.3"]
+    assert name == "apps-api v0.1.0+build.3"
+    assert announced[-1] == [("apps-api", name, "https://example/releases/apps-api/v0.1.0+build.3")]
+    # Reexecução: a reconstrução já é deste commit, nada novo.
+    again = publish_release(rebuilt, GitRepo(repo), lambda _: [], items, ["apps-api"], None)  # type: ignore[arg-type]
+    assert again[0].startswith("tag apps-api/v0.1.0+build.3 já existia")
+    # Sem reconstrução livre: vai sem tag nem Release, com o aviso.
+    full = {"apps-api/v0.1.0": "f" * 40}
+    full |= {f"apps-api/v0.1.0+build.{n}": "f" * 40 for n in range(2, 52)}
+    calls = len(announced)
+    out = publish_release(
+        FakeReleases(full), GitRepo(repo), lambda _: [], items, ["apps-api"], announced.append
     )  # type: ignore[arg-type]
-    assert len(announced) == 1  # nada criado: nenhum aviso novo
-    assert out[0].startswith("⚠ apps-api: a versão 0.1.0 já existe (tag apps-api/v0.1.0")
-    assert "com outro digest" in out[0]
+    assert len(announced) == calls  # nada criado: nenhum aviso novo
+    assert out[0].startswith("⚠ apps-api: a versão 0.1.0 já existe (tag apps-api/v0.1.0 ")
     assert "título fix: (patch) ou feat: (minor)" in out[0]
 
 

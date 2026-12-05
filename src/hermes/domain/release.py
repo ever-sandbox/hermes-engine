@@ -13,13 +13,14 @@
 import hashlib
 import posixpath
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 __all__ = [
     "CRANE_IMAGE",
     "NEW_VERSION_HINT",
+    "REBUILD_LIMIT",
     "RELEASES_DIR",
     "Acceptance",
     "Candidate",
@@ -34,6 +35,8 @@ __all__ = [
     "rc_tag",
     "rc_tag_args",
     "rc_tags",
+    "rebuild_slot",
+    "rebuild_tag",
     "version_taken",
 ]
 
@@ -106,6 +109,28 @@ def version_taken(tagged: str | None, commit: str) -> bool:
     versão no mesmo commit é a mesma liberação (reexecução), não conflito.
     """
     return tagged is not None and tagged != commit
+
+
+REBUILD_LIMIT = 50
+"""Reconstruções da mesma versão antes de desistir (e pedir uma versão nova)."""
+
+
+def rebuild_tag(tag: str, number: int) -> str:
+    """Tag da reconstrução ``<tag>+build.<N>`` (SemVer: metadado de build, mesma versão)."""
+    return f"{tag}+build.{number}"
+
+
+def rebuild_slot(tag: str, commit: str, tagged: Callable[[str], str | None]) -> int | None:
+    """Número da reconstrução deste commit: a primeira ``+build.<N>`` livre ou já dele.
+
+    Imagem reconstruída sem mudança de versão (só ``chore:``, ``ci:``...) ganha a própria tag
+    e o próprio Release em vez de ficar sem nenhum. A liberação original conta como a 1; a
+    primeira reconstrução é a 2. ``None`` = passou do limite (use uma versão nova).
+    """
+    for number in range(2, REBUILD_LIMIT + 2):
+        if not version_taken(tagged(rebuild_tag(tag, number)), commit):
+            return number
+    return None
 
 
 def manifest_hash(text: str) -> str:

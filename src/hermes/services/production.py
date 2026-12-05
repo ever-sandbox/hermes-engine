@@ -2,7 +2,8 @@
 
 Leva só digests de candidatas aceitas. Se substitui um PR de produção ainda aberto, leva também os
 targets dele, pela candidata aceita de cada um (ADR 0028). Target cuja versão já foi liberada em
-outro commit ganha um aviso no PR (REL003): ele vai para produção sem tag nem Release.
+outro commit ganha um aviso no PR (REL003): ele vai para produção como reconstrução
+``+build.<N>``.
 """
 
 from collections.abc import Mapping, Sequence

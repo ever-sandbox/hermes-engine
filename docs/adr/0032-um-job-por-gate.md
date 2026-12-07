@@ -56,3 +56,10 @@ precisa ser bom para humanos, e cada gate precisa de uma saída completa e só d
   para callers antigos.
 - O laboratório do E2E passou a imitar `contains()`, `needs.*.result` e o download por padrão
   (`pattern` com `merge-multiple`).
+
+**Atualização (v0.38.2): entrega com gate pulado.** Sem função de estado no `if:`, o Actions aplica
+`success()` a todos os ancestrais do job, e não só aos `needs` diretos. No nível `wood`, os jobs de
+SAST, SCA e afins são pulados; o `assinar` e a `entrega`, que dependem do Relatório, eram pulados
+junto, e o push da `main` ficava vermelho sem entregar (v0.38.1). Os dois passam a usar
+`!cancelled()` e conferem cada `needs` à mão. Um teste de workflow proíbe job sem função de estado
+com ancestral que pode ser pulado, e o laboratório do E2E imita a regra dos ancestrais.

@@ -94,6 +94,11 @@ def test_delivery_jobs_run_only_on_push(job: str) -> None:
     assert "github.event_name == 'push'" in found["if"]
     assert "needs.politica.outputs.entregar == 'true'" in found["if"]
     assert "always()" not in found["if"]
+    # Sem função de estado, o success() implícito olha todos os ancestrais: um gate pulado pelo
+    # nível pularia a entrega. Cada need é conferido à mão.
+    assert found["if"].startswith("!cancelled() && ")
+    for need in found["needs"]:
+        assert f"needs.{need}.result == 'success'" in found["if"], need
 
 
 def test_verdict_waits_for_every_job_that_can_fail_it() -> None:
@@ -256,3 +261,30 @@ def test_rollback_inputs_are_optional_and_reach_the_command_by_env() -> None:
     assert '--target "$HERMES_TARGET" --digest "$HERMES_DIGEST"' in step["run"]
     assert step["env"]["HERMES_TARGET"] == "${{ inputs.target }}"
     assert step["env"]["HERMES_DIGEST"] == "${{ inputs.digest }}"
+
+
+_STATUS = ("always()", "cancelled()", "success()", "failure()")
+
+
+@pytest.mark.parametrize("name", REUSABLE)
+def test_no_job_is_skipped_by_a_skipped_ancestor(name: str) -> None:
+    """Sem função de estado, o Actions aplica success() a TODOS os ancestrais: um ancestral
+    pulado (gate desligado pelo nível) pula o job, mesmo com os needs diretos verdes. Foi o que
+    parou a entrega da v0.38.1 no nível wood."""
+    jobs = _load(name)["jobs"]
+
+    def ancestors(job: str) -> set[str]:
+        found: set[str] = set()
+        pending = list(jobs[job].get("needs", []))
+        while pending:
+            parent = pending.pop()
+            if parent not in found:
+                found.add(parent)
+                pending += jobs[parent].get("needs", [])
+        return found
+
+    for job, body in jobs.items():
+        if any(s in str(body.get("if", "")) for s in _STATUS):
+            continue
+        skippable = sorted(a for a in ancestors(job) if "if" in jobs[a])
+        assert not skippable, f"{job} seria pulado se {skippable} fosse pulado"

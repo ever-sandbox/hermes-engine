@@ -318,7 +318,9 @@ jobs:
   assinar:
     name: assinatura das imagens
     needs: [politica, relatorio]
-    if: needs.politica.outputs.entregar == 'true' && github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/heads/release/'))
+    # !cancelled(): sem função de estado, o success() implícito olha TODOS os ancestrais, e um gate
+    # pulado pelo nível (SAST no wood, por exemplo) pularia a entrega (ADR 0032).
+    if: "!cancelled() && needs.politica.result == 'success' && needs.relatorio.result == 'success' && needs.politica.outputs.entregar == 'true' && github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/heads/release/'))"
     runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
@@ -382,7 +384,8 @@ jobs:
   entrega:
     name: entrega
     needs: [politica, relatorio, assinar]
-    if: needs.politica.outputs.entregar == 'true' && github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/heads/release/'))
+    # !cancelled(): ver o job assinar.
+    if: "!cancelled() && needs.politica.result == 'success' && needs.relatorio.result == 'success' && needs.assinar.result == 'success' && needs.politica.outputs.entregar == 'true' && github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/heads/release/'))"
     runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     # Sem a variable (criada pelo setup org com tudo pronto) não há environment: o GitHub criaria

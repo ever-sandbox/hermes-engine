@@ -118,6 +118,7 @@ class Runner:
     kill: Kill | None = None
     _killed: bool = False
     _issued: list[str] = field(default_factory=list)
+    _graph: dict[str, list[str]] = field(default_factory=dict)
 
     def execute(self, only: set[str] | None = None) -> Run:
         """Roda os jobs; com ``only``, os demais ficam como estavam."""
@@ -133,6 +134,7 @@ class Runner:
         outer.context["secrets"] = self.platform.secrets
         inputs = {k: outer.fill(v) for k, v in call.get("with", {}).items()}
         secrets = {k: outer.fill(v) for k, v in call.get("secrets", {}).items()}
+        self._graph = {n: list(j.get("needs", [])) for n, j in workflow["jobs"].items()}
         for name, job in workflow["jobs"].items():
             if only is not None and name not in only:
                 continue
@@ -177,8 +179,9 @@ class Runner:
         scope.context["needs"] = {
             n: {"result": j.result, "outputs": j.outputs} for n, j in done.items()
         }
-        # success() do job: todos os needs passaram (pulado não é sucesso).
-        scope.failed = any(j.result != "success" for j in done.values())
+        # success() do job olha TODOS os ancestrais, como no Actions: um gate pulado lá atrás
+        # pula quem depende dele sem função de estado (pulado não é sucesso).
+        scope.failed = any(self.run.jobs[n].result != "success" for n in self._ancestors(name))
         if not scope.condition(job.get("if")):
             return Job("skipped")
         scope.failed = False
@@ -198,6 +201,16 @@ class Runner:
                 self.platform.revoke(self._issued.pop())
         outputs = {k: scope.fill(v) for k, v in job.get("outputs", {}).items()}
         return Job("failure" if scope.failed else "success", outputs, "\n".join(log))
+
+    def _ancestors(self, name: str) -> set[str]:
+        found: set[str] = set()
+        pending = list(self._graph.get(name, []))
+        while pending:
+            parent = pending.pop()
+            if parent not in found:
+                found.add(parent)
+                pending += self._graph.get(parent, [])
+        return {n for n in found if n in self.run.jobs}
 
     def _steps(
         self, job: Json, scope: Scope, folder: Path, permissions: dict[str, str], log: list[str]

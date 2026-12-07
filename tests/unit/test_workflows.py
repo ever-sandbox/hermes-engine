@@ -9,6 +9,18 @@ from ruamel.yaml import YAML
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 REUSABLE = ("ci", "promote", "rollback", "org-setup")
+GATE_JOBS = (
+    "segredos",
+    "sast",
+    "vulnerabilidades",
+    "licencas",
+    "sbom",
+    "testes",
+    "assinatura",
+    "build",
+)
+PR_CODE_JOBS = ("politica", *GATE_JOBS)
+"""Jobs que fazem checkout e rodam código do PR (ADR 0032)."""
 
 
 def _load(name: str) -> dict[str, Any]:
@@ -36,31 +48,66 @@ def test_only_the_signing_job_has_the_oidc_token() -> None:
     assert "id-token" not in repr(others)
 
 
-def test_the_job_that_runs_pr_code_cannot_write_to_the_repository() -> None:
-    plan = _load("ci")["jobs"]["plan"]
-    assert plan["permissions"] == {
-        "contents": "read",
-        "packages": "write",
-        "pull-requests": "read",
-    }
-    assert "teams-" not in repr(plan)
+@pytest.mark.parametrize("name", PR_CODE_JOBS)
+def test_the_jobs_that_run_pr_code_cannot_write_to_the_repository(name: str) -> None:
+    job = _load("ci")["jobs"][name]
+    assert job["permissions"]["contents"] == "read"
+    assert job["permissions"].get("pull-requests", "read") == "read"
+    assert set(job["permissions"]) <= {"contents", "packages", "pull-requests"}
+    assert "teams-" not in repr(job)
+    assert "environment" not in job
+
+
+def test_only_the_build_job_may_publish_images() -> None:
+    jobs = _load("ci")["jobs"]
+    writers = {n for n in PR_CODE_JOBS if jobs[n]["permissions"].get("packages") == "write"}
+    assert writers == {"build"}
+
+
+def test_publishing_waits_for_every_gate_on_push() -> None:
+    build = _load("ci")["jobs"]["build"]
+    assert set(build["needs"]) == {"politica", *GATE_JOBS} - {"build"}
+    assert "github.event_name != 'push'" in build["if"]
+    assert "!contains(needs.*.result, 'failure')" in build["if"]
+    assert "!contains(needs.*.result, 'cancelled')" in build["if"]
+
+
+@pytest.mark.parametrize("name", GATE_JOBS)
+def test_each_gate_job_runs_only_its_gate_when_the_policy_lists_it(name: str) -> None:
+    job = _load("ci")["jobs"][name]
+    gate = job["env"]["HERMES_GATE"]
+    assert f"contains(needs.politica.outputs.gates, ',{gate},')" in job["if"]
+    assert job["steps"] == _load("ci")["jobs"]["politica"]["steps"]
+
+
+def test_the_report_waits_for_every_job_and_runs_no_pr_code() -> None:
+    report = _load("ci")["jobs"]["relatorio"]
+    assert set(report["needs"]) == set(PR_CODE_JOBS)
+    assert report["if"] == "always()"
+    assert "actions/checkout" not in repr(report["steps"])
+    assert report["permissions"] == {"contents": "read"}
 
 
 @pytest.mark.parametrize("job", ["assinar", "entrega"])
 def test_delivery_jobs_run_only_on_push(job: str) -> None:
     found = _load("ci")["jobs"][job]
     assert "github.event_name == 'push'" in found["if"]
-    assert "needs.plan.outputs.entregar == 'true'" in found["if"]
+    assert "needs.politica.outputs.entregar == 'true'" in found["if"]
     assert "always()" not in found["if"]
 
 
 def test_verdict_waits_for_every_job_that_can_fail_it() -> None:
-    assert _load("ci")["jobs"]["hermes-ci"]["needs"] == ["plan", "assinar", "entrega"]
+    assert _load("ci")["jobs"]["hermes-ci"]["needs"] == [
+        "politica",
+        "relatorio",
+        "assinar",
+        "entrega",
+    ]
 
 
 def test_report_hash_comes_from_job_outputs() -> None:
     jobs = _load("ci")["jobs"]
-    assert "needs.plan.outputs.relatorio-sha256" in _steps(jobs["assinar"])
+    assert "needs.relatorio.outputs.relatorio-sha256" in _steps(jobs["assinar"])
     assert "needs.assinar.outputs.relatorio-sha256" in _steps(jobs["entrega"])
 
 
@@ -95,8 +142,9 @@ def _step(job: dict[str, Any], text: str) -> dict[str, Any]:
     return next(s for s in job["steps"] if text in s.get("run", ""))
 
 
-def test_reading_token_and_key_never_reach_the_step_with_pr_code() -> None:
-    plan = _load("ci")["jobs"]["plan"]
+@pytest.mark.parametrize("name", PR_CODE_JOBS)
+def test_reading_token_and_key_never_reach_the_step_with_pr_code(name: str) -> None:
+    plan = _load("ci")["jobs"][name]
     reached = [
         i
         for i, s in enumerate(plan["steps"])
@@ -138,7 +186,8 @@ def test_every_other_job_reads_a_private_org_with_the_least_permission(
 
 
 @pytest.mark.parametrize(
-    ("workflow", "job", "command"), [*OTHER_READERS, ("ci", "plan", " hermes ci ")]
+    ("workflow", "job", "command"),
+    [*OTHER_READERS, ("ci", "politica", " hermes ci "), ("ci", "relatorio", "hermes relatorio")],
 )
 def test_engine_knows_that_the_org_has_the_reading_app(
     workflow: str, job: str, command: str

@@ -31,21 +31,23 @@ permissions:
   contents: read
 
 jobs:
-  # Único job que roda código do PR: sem environment, sem id-token e sem token de automação.
-  plan:
-    name: plano e gates
+  # Um job por gate (ADR 0032). Política avalia as regras em segundos e diz quais gates rodam;
+  # cada gate roda no seu job, com resumo, log inteiro e anotações próprios; o Relatório junta.
+  # Os jobs que rodam código do PR não têm environment, id-token nem token de automação.
+  politica:
+    name: Política
     runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 45
-    permissions:
+    timeout-minutes: 15
+    permissions: &leitura-pr
       contents: read
-      packages: write
       pull-requests: read
     outputs:
-      relatorio-sha256: ${{ steps.ci.outputs.relatorio-sha256 }}
+      gates: ${{ steps.ci.outputs.gates }}
       entregar: ${{ steps.ci.outputs.entregar }}
     env:
+      HERMES_GATE: politica
       HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
-    steps:
+    steps: &passos-gate
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: latest   # explícita: sem ela, vale a que o repositório pedir no uv.toml
@@ -78,7 +80,7 @@ jobs:
         with:
           fetch-depth: 0
       - id: ci
-        run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes ci --execute --registry "$HERMES_REGISTRY" --engine-ref "$HERMES_ENGINE_REF"
+        run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes ci --execute --gate "$HERMES_GATE" --report "hermes-report-$HERMES_GATE.json" --registry "$HERMES_REGISTRY" --engine-ref "$HERMES_ENGINE_REF"
         env:
           HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
@@ -87,6 +89,173 @@ jobs:
           HERMES_LEITURA_CONFIGURADA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' || secrets.HERMES_LEITURA_CHAVE != '' }}
           HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
           HERMES_REGISTRY: ${{ vars.HERMES_REGISTRY }}
+          GITHUB_TOKEN: ${{ github.token }}
+      # Parte do relatório deste job; o job Relatório junta todas.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: hermes-parte-${{ env.HERMES_GATE }}
+          path: hermes-report-${{ env.HERMES_GATE }}.json
+          overwrite: true
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: hermes-sbom
+          path: hermes-sbom.cdx.json
+          overwrite: true
+          if-no-files-found: ignore
+
+  segredos:
+    name: Segredos
+    needs: [politica]
+    if: always() && contains(needs.politica.outputs.gates, ',secrets,')
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions: *leitura-pr
+    env:
+      HERMES_GATE: secrets
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
+    steps: *passos-gate
+
+  sast:
+    name: Análise estática (SAST)
+    needs: [politica]
+    if: always() && contains(needs.politica.outputs.gates, ',sast,')
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions: *leitura-pr
+    env:
+      HERMES_GATE: sast
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
+    steps: *passos-gate
+
+  vulnerabilidades:
+    name: Vulnerabilidades
+    needs: [politica]
+    if: always() && contains(needs.politica.outputs.gates, ',vulnerability,')
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions: *leitura-pr
+    env:
+      HERMES_GATE: vulnerability
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
+    steps: *passos-gate
+
+  licencas:
+    name: Licenças (SCA)
+    needs: [politica]
+    if: always() && contains(needs.politica.outputs.gates, ',sca,')
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions: *leitura-pr
+    env:
+      HERMES_GATE: sca
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
+    steps: *passos-gate
+
+  sbom:
+    name: SBOM
+    needs: [politica]
+    if: always() && contains(needs.politica.outputs.gates, ',sbom,')
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions: *leitura-pr
+    env:
+      HERMES_GATE: sbom
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
+    steps: *passos-gate
+
+  testes:
+    name: Build e testes
+    needs: [politica]
+    if: always() && contains(needs.politica.outputs.gates, ',test,')
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    permissions: *leitura-pr
+    env:
+      HERMES_GATE: test
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
+    steps: *passos-gate
+
+  # Verifica as assinaturas das imagens que o PR promove (assinar é do job assinar, adiante).
+  assinatura:
+    name: Assinatura
+    needs: [politica]
+    if: always() && contains(needs.politica.outputs.gates, ',signature,')
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+      pull-requests: read
+    env:
+      HERMES_GATE: signature
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
+    steps: *passos-gate
+
+  # No PR, constrói sem publicar e roda mesmo com outro gate vermelho (o dev vê tudo de uma vez).
+  # No push, publica só se nenhum gate falhou: a imagem publicada é a que a entrega promove.
+  build:
+    name: Build da imagem
+    needs: [politica, segredos, sast, vulnerabilidades, licencas, sbom, testes, assinatura]
+    if: always() && contains(needs.politica.outputs.gates, ',build,') && (github.event_name != 'push' || (!contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')))
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      pull-requests: read
+    env:
+      HERMES_GATE: build
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
+    steps: *passos-gate
+
+  # Junta as partes num hermes-report.json (contrato de sempre). Não roda código do PR.
+  # Reprova se algum gate reprovou ou se um gate esperado não entregou a parte dele.
+  relatorio:
+    name: Relatório
+    needs: [politica, segredos, sast, vulnerabilidades, licencas, sbom, testes, assinatura, build]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      relatorio-sha256: ${{ steps.juntar.outputs.relatorio-sha256 }}
+    env:
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
+    steps:
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest   # explícita: sem ela, vale a que o repositório pedir no uv.toml
+          ignore-empty-workdir: true
+      # Só para .github privado: lê o hermes-org.yml (identidade do relatório).
+      - id: leitura
+        if: env.HERMES_TEM_LEITURA == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.HERMES_LEITURA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_LEITURA_CHAVE }}
+          owner: ${{ github.repository_owner }}
+          repositories: .github
+          permission-contents: read
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true   # sem nenhuma parte, o juntar diz o que faltou
+        with:
+          pattern: hermes-parte-*
+          merge-multiple: true
+      - id: juntar
+        run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes relatorio juntar --report hermes-report.json
+        env:
+          HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
+          HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
+          HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
+          HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
+          HERMES_LEITURA_CONFIGURADA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' || secrets.HERMES_LEITURA_CHAVE != '' }}
+          HERMES_TOKEN_LEITURA: ${{ steps.leitura.outputs.token }}
+          HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
+          HERMES_GATES: ${{ needs.politica.outputs.gates }}
           GITHUB_TOKEN: ${{ github.token }}
       # hermes-report é o que o portal lê; hermes-report-plano é o que o job seguinte confere.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -103,19 +272,12 @@ jobs:
           path: hermes-report.json
           overwrite: true
           if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: hermes-sbom
-          path: hermes-sbom.cdx.json
-          overwrite: true
-          if-no-files-found: ignore
 
   # Relatório como comentário do PR (atualizado a cada execução). Job separado: o token que
   # escreve no PR nunca fica no job que roda o código dele. Nunca reprova o check.
   comentario:
     name: comentário no PR
-    needs: [plan]
+    needs: [relatorio]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
     runs-on: ubuntu-latest
     permissions:
@@ -154,9 +316,9 @@ jobs:
 
   # Único job com id-token: assina os digests que o plano publicou (nada é construído aqui).
   assinar:
-    name: assinatura
-    needs: [plan]
-    if: needs.plan.outputs.entregar == 'true' && github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/heads/release/'))
+    name: assinatura das imagens
+    needs: [politica, relatorio]
+    if: needs.politica.outputs.entregar == 'true' && github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/heads/release/'))
     runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
@@ -197,7 +359,7 @@ jobs:
           HERMES_LEITURA_CONFIGURADA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' || secrets.HERMES_LEITURA_CHAVE != '' }}
           HERMES_TOKEN_LEITURA: ${{ steps.leitura.outputs.token }}
           HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
-          HERMES_RELATORIO_SHA256: ${{ needs.plan.outputs.relatorio-sha256 }}
+          HERMES_RELATORIO_SHA256: ${{ needs.relatorio.outputs.relatorio-sha256 }}
           GITHUB_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -219,8 +381,8 @@ jobs:
   # a entrega do meio. Execuções sobrepostas se resolvem por ancestralidade e idempotência.
   entrega:
     name: entrega
-    needs: [plan, assinar]
-    if: needs.plan.outputs.entregar == 'true' && github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/heads/release/'))
+    needs: [politica, relatorio, assinar]
+    if: needs.politica.outputs.entregar == 'true' && github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/heads/release/'))
     runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     # Sem a variable (criada pelo setup org com tudo pronto) não há environment: o GitHub criaria
@@ -295,7 +457,7 @@ jobs:
   hermes-ci:
     name: Hermes CI
     if: always()
-    needs: [plan, assinar, entrega]
+    needs: [politica, relatorio, assinar, entrega]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -318,9 +480,9 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: .github
           permission-contents: read
-      # Na main vermelha, o relatório diz quais targets falharam (canal de cada um, ADR 0025).
-      - if: github.event_name == 'push' && (needs.plan.result != 'success' || needs.assinar.result == 'failure')
-        continue-on-error: true
+      # O relatório diz qual gate falhou (descrição do status) e, na main vermelha, quais targets
+      # (canal de cada um, ADR 0025).
+      - continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: hermes-report

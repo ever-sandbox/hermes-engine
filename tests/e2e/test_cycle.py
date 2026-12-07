@@ -43,7 +43,17 @@ def test_acceptance_and_approval_are_required(cycle: Cycle) -> None:
     assert _rules(cycle, "candidata sem aceite") == {"ACE001"}
     assert _rules(cycle, "produção sem aprovação") == {"PRD001"}
     for step in ("candidata sem aceite", "produção sem aprovação"):
-        assert cycle.runs[step].results["hermes-ci"] == "failure"
+        run = cycle.runs[step]
+        head = str(run.payload["pull_request"]["head"]["sha"])
+        # Só aguardando alguém: pending, não failure, e o merge segue bloqueado (ADR 0032).
+        states = [
+            st["state"]
+            for st in cycle.world.hub.state["statuses"].get(head, [])
+            if st["context"] == CHECK
+        ]
+        assert "pending" in states, run.log("hermes-ci")
+        assert "failure" not in states, run.log("hermes-ci")
+        assert run.results["relatorio"] == "failure"
 
 
 def test_tags_and_releases_point_to_the_built_commit_and_digest(cycle: Cycle) -> None:

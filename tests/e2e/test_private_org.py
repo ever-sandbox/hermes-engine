@@ -23,7 +23,7 @@ def test_private_org_is_read_by_the_reader_app_and_the_token_dies(world: World) 
     number = world.change("feat/v2", "feat(loja-api): v2", code(API, "v2"))
     run = world.ci(number, "opened")
     assert run.ok, run.log()
-    assert "hermes-org.yml: lido" in run.log("plan")
+    assert "hermes-org.yml: lido" in run.log("politica", "relatorio")
     run = world.push(world.enter(number))
     assert run.ok, run.log()
     assert world.number("hermes/promover-dev-")
@@ -34,8 +34,8 @@ def test_private_org_without_the_reader_app_fails_closed(world: World) -> None:
     _private(world)
     number = world.change("feat/v2", "feat(loja-api): v2", code(API, "v2"))
     run = world.ci(number, "opened")
-    assert run.results["plan"] == "failure"
-    assert "Hermes Leitura" in run.log("plan")
+    assert run.results["politica"] == "failure"
+    assert "Hermes Leitura" in run.log("politica", "relatorio")
     assert world.hub.check(world.hub.head_sha(world.hub.pull(number))) == "failure"
 
 
@@ -54,4 +54,4 @@ def test_team_approver_is_known_through_the_reader_app(world: World) -> None:
     assert world.rules(world.ci(number)) == {"GOV010"}
     world.hub.review(number, "caio")
     run = world.ci(number)
-    assert run.ok, run.log("plan")
+    assert run.ok, run.log("politica", "relatorio")

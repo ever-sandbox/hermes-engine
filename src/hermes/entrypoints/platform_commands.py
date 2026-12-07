@@ -26,10 +26,13 @@ from hermes.domain.ci_event import DELIVERED, EventFacts, delivers, needs_verdic
 from hermes.domain.commits import title_finding
 from hermes.domain.findings import ExitCode, Finding
 from hermes.domain.freeze import PrIdentity
+from hermes.domain.gate_jobs import JOB_GATES, POLICY_JOB
 from hermes.domain.hotfix import is_hermes_hotfix
+from hermes.domain.levels import Gate
 from hermes.domain.org_setup import REQUIRED_CHECK
 from hermes.domain.signature import SignerIdentity
 from hermes.domain.tokens import fallback_warning
+from hermes.entrypoints.actions_log import planned_gates, print_evidence
 from hermes.entrypoints.event_context import (
     brand,
     changed_files,
@@ -73,7 +76,8 @@ from hermes.services.org_setup import apply_steps, plan_setup
 from hermes.services.production_render import RenderOutcome
 from hermes.services.release import tag_lookup
 from hermes.services.release_policy import ReleaseCheck, release_findings
-from hermes.services.report_markdown import COMMENT_MARKER, report_markdown
+from hermes.services.report_markdown import COMMENT_MARKER, gate_markdown, report_markdown
+from hermes.services.status_text import status_text
 from hermes.services.team_approvers import team_warning
 from hermes.services.validation import config_error, load_org
 
@@ -239,6 +243,36 @@ def _write_aborted(args: argparse.Namespace, finding: Finding) -> None:
             write_output(Path(summary), report_markdown(report), append=True)
 
 
+def _rules(
+    args: argparse.Namespace, facts: EventFacts, line: LineEvent | None, org: OrgText, slug: str
+) -> tuple[RenderOutcome, tuple[Finding, ...]]:
+    """Render da produção e as regras do evento (governança, aprovações, título...).
+
+    Num job de gate (ADR 0032), as regras são do job ``politica``: só a assinatura precisa do
+    render, e só o ``build`` precisa das regras (a linha publica só sem bloqueio).
+    """
+    gate = getattr(args, "gate", None)
+    if gate not in {None, POLICY_JOB, Gate.BUILD.value}:
+        wants = gate == Gate.SIGNATURE.value and line is None
+        return (environment_changes(args, facts, org) if wants else RenderOutcome()), ()
+    trusted = line.main_text if line else trusted_repo_text(args, facts)
+    history = dev_history(args, line.main if line else facts.base_sha)
+    dev, dev_findings = dev_mode(*org, trusted, history)
+    title = title_finding(facts.pr_title, facts.pr_branch)
+    render = RenderOutcome() if line else environment_changes(args, facts, org)
+    approvals = (
+        _line_findings(line, pull_requests(slug))
+        if line
+        else _approval_findings(args, facts, slug, dev, org, render)
+    )
+    if line is None:
+        approvals += pr_quarantine_findings(args, facts, org, dev)
+    frozen = [*_freeze_findings(args, facts, render), *_overdue_findings(args, facts)]
+    governed = governance_findings(*org, slug)
+    titled = (title,) if title else ()
+    return render, (*dev_findings, *governed, *approvals, *frozen, *render.findings, *titled)
+
+
 def _evaluate(args: argparse.Namespace) -> int:
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     org, org_source = org_text(args, slug)
@@ -246,21 +280,7 @@ def _evaluate(args: argparse.Namespace) -> int:
     facts = live_facts(args, event_facts(args))
     line = line_event(args, facts, (org, org_source))
     trusted = line.main_text if line else trusted_repo_text(args, facts)
-    history = dev_history(args, line.main if line else facts.base_sha)
-    dev, dev_findings = dev_mode(org, org_source, trusted, history)
-    title = title_finding(facts.pr_title, facts.pr_branch)
-    render = RenderOutcome() if line else environment_changes(args, facts, (org, org_source))
-    approvals = (
-        _line_findings(line, pull_requests(slug))
-        if line
-        else _approval_findings(args, facts, slug, dev, (org, org_source), render)
-    )
-    if line is None:
-        approvals += pr_quarantine_findings(args, facts, (org, org_source), dev)
-    frozen = [*_freeze_findings(args, facts, render), *_overdue_findings(args, facts)]
-    governed = governance_findings(org, org_source, slug)
-    titled = (title,) if title else ()
-    extra = (*dev_findings, *governed, *approvals, *frozen, *render.findings, *titled)
+    render, extra = _rules(args, facts, line, (org, org_source), slug)
     line_ok = line is not None and line.may_publish(extra)
     exec_options = _exec_options(args, facts, engine_repo(org, org_source), line_ok)
     ctx = CiContext(
@@ -275,12 +295,22 @@ def _evaluate(args: argparse.Namespace) -> int:
         line.run() if line else None,
         line_checks_enabled(trusted, (org, org_source)),
         render.verify,
+        args.gate,
+        print_evidence,
     )
     report = run_ci(GitRepo(args.repo), Worktree(args.repo), ctx, date.today())
     write_output(args.report, report.model_dump_json(by_alias=True, indent=2) + "\n")
     delivering = delivers(facts, line is not None)
-    write_job_outputs(args.report, entregar=str(delivering).lower())
-    markdown = report_markdown(report, brand(org, org_source, slug))
+    outputs = {"entregar": str(delivering).lower()}
+    if args.gate == POLICY_JOB:
+        outputs["gates"] = planned_gates(report, delivering)
+    write_job_outputs(args.report, **outputs)
+    identity = brand(org, org_source, slug)
+    markdown = (
+        gate_markdown(report, args.gate, identity)
+        if args.gate
+        else report_markdown(report, identity)
+    )
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     write_output(Path(summary), markdown, append=True) if summary else sys.stdout.write(markdown)
     return int(report.exit_code)
@@ -315,10 +345,11 @@ def _status(args: argparse.Namespace) -> int:
     delivering = delivers(facts, lines)
     failures = needs_verdict(needs, delivering)
     done = DELIVERED if delivering else "todos os jobs passaram"
-    state = "failure" if failures else "success"
+    told = status_text(_read_report(args.report), failures)
+    state = told.state if told else "failure" if failures else "success"
     body = {
         "state": state,
-        "description": ("; ".join(failures) or done)[:140],
+        "description": told.description if told else ("; ".join(failures) or done)[:140],
         "target_url": run_url(),
     }
     contexts = _contexts(facts, lines)
@@ -330,7 +361,15 @@ def _status(args: argparse.Namespace) -> int:
     sys.stdout.write(f"{REQUIRED_CHECK}: {state} em {facts.head_sha[:7]}{published}\n")
     if failures and facts.trusted:
         notify_failure(args, slug, facts.head_sha, "; ".join(failures))
-    return ExitCode.CHECK_FAILED if failures else ExitCode.PASS
+    return ExitCode.CHECK_FAILED if state == "failure" else ExitCode.PASS
+
+
+def _read_report(path: Path) -> HermesReport | None:
+    """Relatório juntado, se o job o baixou; ilegível vale como ausente (fica o dos jobs)."""
+    try:
+        return HermesReport.model_validate_json(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def _org_or_none(args: argparse.Namespace, slug: str) -> OrgText:
@@ -352,9 +391,9 @@ def _comment(args: argparse.Namespace) -> int:
     slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
     org, org_source = _org_or_none(args, slug)
     report = HermesReport.model_validate_json(args.report.read_text(encoding="utf-8"))
-    body = report_markdown(report, brand(org, org_source, slug))
     try:
         gh = client_from_env({"GITHUB_TOKEN": token})
+        body = report_markdown(report, brand(org, org_source, slug))
         prs = PullRequests(gh, slug)
         pr = gh.get(f"/repos/{slug}/pulls/{facts.pr_number}") or {}
         if (pr.get("head") or {}).get("sha", facts.head_sha) != facts.head_sha:
@@ -408,6 +447,11 @@ def register(sub: Any) -> None:
     ci.add_argument("--org", help="caminho do hermes-org.yml")
     ci.add_argument("--execute", action="store_true", help="roda testes e scans em contêiner")
     ci.add_argument("--registry", help="prefixo de imagens; publica só em push no branch padrão")
+    ci.add_argument(
+        "--gate",
+        choices=[POLICY_JOB, *(g.value for g in JOB_GATES)],
+        help="um job por gate (ADR 0032): avalia só as regras (politica) ou roda só este gate",
+    )
     comment = sub.add_parser("comment", help="publica o relatório como comentário do PR")
     comment.set_defaults(handler=_comment)
     comment.add_argument("--repo", type=Path, default=Path())

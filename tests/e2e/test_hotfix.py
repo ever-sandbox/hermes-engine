@@ -21,7 +21,7 @@ def test_hotfix_reaches_production_and_the_post_mortem_is_charged(world: World) 
     assert "HOT002" in world.rules(world.ci(_declare(world, "alheio", "ana"), "opened"))
     number = _declare(world, "login")
     run = world.ci(number, "opened")
-    assert run.ok, run.log("plan")
+    assert run.ok, run.log("politica", "relatorio")
     run = world.push(world.enter(number))
     assert run.ok, run.log()
 
@@ -30,7 +30,7 @@ def test_hotfix_reaches_production_and_the_post_mortem_is_charged(world: World) 
     assert world.rules(world.ci(urgent, "opened")) == {"HOT006"}
     world.hub.review(urgent, "bia")
     run = world.ci(urgent)
-    assert run.ok, run.log("plan")
+    assert run.ok, run.log("politica", "relatorio")
     wanted = world.in_pr(urgent, "prod")[API]
     run = world.push(world.enter(urgent))
     assert run.ok, run.log()
@@ -55,10 +55,10 @@ def test_hotfix_reaches_production_and_the_post_mortem_is_charged(world: World) 
     assert filled != late, late
     number = world.change("docs/pm", "docs: pós-mortem", {RECORD: filled}, "dora")
     run = world.ci(number, "opened")
-    assert run.ok, run.log("plan")
+    assert run.ok, run.log("politica", "relatorio")
     world.skip_queue(number)
     run = world.ci(other)
-    assert run.ok, run.log("plan")
+    assert run.ok, run.log("politica", "relatorio")
 
 
 def _line_ready(world: World) -> str:
@@ -98,7 +98,7 @@ def test_maintenance_line_end_to_end(world: World) -> None:
     assert "LIN004" in world.rules(world.ci(number, "opened"))
     world.hub.pull(number)["body"] = body
     run = world.ci(number, "edited")
-    assert run.ok, run.log("plan")
+    assert run.ok, run.log("politica", "relatorio")
     run = _land_on_line(world, number)
     assert run.ok, run.log()
     [artifact] = world.report(run)["artifacts"]
@@ -109,7 +109,7 @@ def test_maintenance_line_end_to_end(world: World) -> None:
     assert world.in_pr(urgent, "prod") == {API: artifact["digest"]}
     world.hub.review(urgent, "bia")
     run = world.ci(urgent, "opened")
-    assert run.ok, run.log("plan")
+    assert run.ok, run.log("politica", "relatorio")
     run = world.push(world.enter(urgent))
     assert run.ok, run.log()
     assert world.deployed("prod")[API] == artifact["digest"]

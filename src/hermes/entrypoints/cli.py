@@ -34,6 +34,7 @@ from hermes.entrypoints import (
     quarantine_commands,
     reading_commands,
     render,
+    report_commands,
     signing_commands,
 )
 from hermes.entrypoints.tokens import engine_identity_problem
@@ -156,6 +157,7 @@ def _parser() -> argparse.ArgumentParser:
     apps_commands.register(sub)
     quarantine_commands.register(sub)
     reading_commands.register(sub)
+    report_commands.register(sub)
     return parser
 
 

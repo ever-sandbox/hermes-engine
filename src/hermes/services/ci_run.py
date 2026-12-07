@@ -5,7 +5,7 @@ roda também ``test`` (por alvo, em ondas), ``secrets`` e ``sast`` em contêiner
 nível que o engine ainda não executa aparecem como ``skipped:not-applicable`` com motivo.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 
@@ -32,18 +32,26 @@ from hermes.domain.config_check import (
     targets_without_base,
 )
 from hermes.domain.findings import Finding, FindingClass, Severity, exit_code_for
+from hermes.domain.gate_jobs import JOB_GATES, POLICY_JOB
 from hermes.domain.kustomize import overlay_names_findings
-from hermes.domain.levels import Enforcement, Gate
+from hermes.domain.levels import Enforcement, Gate, ResolvedSecurity
 from hermes.domain.recipes import SBOM_FILE
 from hermes.domain.source_scope import versioned_outputs
 from hermes.domain.status import CacheStatus, CheckStatus
 from hermes.domain.targets import Target, discover_targets
 from hermes.domain.waiving import waive
 from hermes.services.config_validation import overlay_image_findings
-from hermes.services.execute import EXECUTED_GATES, ExecOptions, execute_plan
+from hermes.services.execute import (
+    EXECUTED_GATES,
+    Evidence,
+    ExecOptions,
+    ExecOutcome,
+    execute_plan,
+    validate_config,
+)
 from hermes.services.image_cache import recorded_digests
 from hermes.services.line_signers import line_digests
-from hermes.services.planning import PlanPolicy, make_plan
+from hermes.services.planning import PlanOutcome, PlanPolicy, make_plan
 from hermes.services.signature import promoted_refs
 from hermes.services.validation import validate_worktree
 from hermes.services.versioning import PrPreview, target_versions
@@ -79,6 +87,10 @@ class CiContext:
     """Linhas ligadas: a versão da main ignora as tags delas."""
     rendered_refs: tuple[tuple[str, str], ...] = ()
     """(alvo, imagem@digest) que o PR põe no render da produção (ADR 0029)."""
+    gate: str | None = None
+    """Um job por gate (ADR 0032): ``politica`` ou o nome de um gate; ``None`` = tudo junto."""
+    on_evidence: Callable[[Sequence[Evidence], Enforcement], None] | None = None
+    """Recebe a saída inteira do gate, para o log do job."""
 
 
 def _to_model(f: Finding) -> FindingModel:
@@ -202,6 +214,30 @@ def _with_overlays(
     return replace(opts, verify=verify, overlays=overlays, scan_paths=scan, line_digests=lines)
 
 
+def _enriched(
+    tree: Worktree,
+    ctx: CiContext,
+    plan: Plan,
+    opts: ExecOptions,
+    versions: Sequence[VersionInfo],
+    enforcement: dict[Gate, Enforcement],
+) -> ExecOptions:
+    """Versões, hashes e provas do cache para a execução."""
+    # A linha não lê nem grava o cache por conteúdo: imagem dela nunca vira imagem da main.
+    cached = plan.targets if ctx.line is None else ()
+    hashes = {t.id: t.content_hash for t in cached if t.content_hash}
+    opts = replace(
+        opts,
+        versions={v.target: v.version for v in versions},
+        hashes=hashes,
+        signature=enforcement.get(Gate.SIGNATURE, Enforcement.OFF),
+        recorded=recorded_digests(tree, hashes),
+    )
+    if ctx.line is not None:
+        opts = replace(opts, publish_only=frozenset(v.target for v in versions))
+    return opts
+
+
 def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> HermesReport:
     """Valida, planeja, executa (se pedido) e monta o relatório."""
     started, facts = datetime.now(UTC), ctx.facts
@@ -227,25 +263,22 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
     opts = _with_overlays(repo, tree, ctx, changed, overlays)
     plan = outcome.plan
     if opts is not None:
-        # A linha não lê nem grava o cache por conteúdo: imagem dela nunca vira imagem da main.
-        cached = plan.targets if ctx.line is None else ()
-        hashes = {t.id: t.content_hash for t in cached if t.content_hash}
-        opts = replace(
-            opts,
-            versions={v.target: v.version for v in versions},
-            hashes=hashes,
-            signature=enforcement.get(Gate.SIGNATURE, Enforcement.OFF),
-            recorded=recorded_digests(tree, hashes),
-        )
-        if ctx.line is not None:
-            opts = replace(opts, publish_only=frozenset(v.target for v in versions))
+        opts = _enriched(tree, ctx, plan, opts, versions, enforcement)
+    if ctx.gate is not None and ctx.gate != POLICY_JOB:
+        return _gate_report(ctx, tree, outcome, versions, opts, started)
+    if ctx.gate == POLICY_JOB:
+        if opts is not None:
+            findings += validate_config(tree.root, overlays, opts.scan_paths)
+        opts = None
+    if opts is not None:
         result = execute_plan(tree.root, _waves(tree, plan), enforcement, opts)
         artifacts = result.artifacts
         waived_findings, waived = waive(result.findings, outcome.waivers, _paths(plan))
         findings += waived_findings
         executed = _mark_waived(result.gates, waived)
         plan = _with_cache(plan, artifacts, result.reused)
-    pending = _pending(enforcement, EXECUTED_GATES if ctx.exec_options else frozenset())
+    done = EXECUTED_GATES if ctx.exec_options or ctx.gate == POLICY_JOB else frozenset()
+    pending = _pending(enforcement, done)
     if pending:
         findings.append(_pending_finding(pending))
     unique = tuple(dict.fromkeys(findings))
@@ -258,6 +291,35 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
         enforcement=Enforcement.BLOCK,
         status=CheckStatus.FAILED if blocking else CheckStatus.PASSED,
     )
+    parts = _Parts(
+        plan,
+        (compliance, *executed, *pending),
+        unique,
+        outcome.security,
+        versions,
+        artifacts,
+        _sbom(executed),
+    )
+    return _report(ctx, started, parts)
+
+
+@dataclass(frozen=True)
+class _Parts:
+    """O que vai no relatório de um job (ou de todos juntos)."""
+
+    plan: Plan
+    gates: Sequence[GateResult]
+    findings: Sequence[Finding]
+    security: ResolvedSecurity
+    versions: Sequence[VersionInfo]
+    artifacts: Sequence[Artifact] = ()
+    sbom: SbomInfo | None = None
+
+
+def _report(ctx: CiContext, started: datetime, parts: _Parts) -> HermesReport:
+    plan, unique, security = parts.plan, parts.findings, parts.security
+    gates, artifacts, versions, sbom = parts.gates, parts.artifacts, parts.versions, parts.sbom
+    facts = ctx.facts
     code = exit_code_for(unique)
     return HermesReport(
         schema_version="hermes-report/v1",
@@ -274,13 +336,48 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
         verdict=CheckStatus.PASSED if code == 0 else CheckStatus.FAILED,
         exit_code=code,
         plan=plan,
-        gates=(compliance, *executed, *pending),
+        gates=tuple(gates),
         findings=tuple(_to_model(f) for f in unique),
-        artifacts=artifacts,
-        security=SecurityInfo(level=outcome.security.level, mode=outcome.security.mode),
-        sbom=_sbom(executed),
-        versions=versions,
+        artifacts=tuple(artifacts),
+        security=SecurityInfo(level=security.level, mode=security.mode),
+        sbom=sbom,
+        versions=tuple(versions),
     )
+
+
+def _gate_report(
+    ctx: CiContext,
+    tree: Worktree,
+    outcome: PlanOutcome,
+    versions: Sequence[VersionInfo],
+    opts: ExecOptions | None,
+    started: datetime,
+) -> HermesReport:
+    """Parte do relatório de um job de gate: só os achados dele, com os waivers aplicados.
+    Regras, governança e aprovações são do job ``politica``."""
+    gate = Gate(str(ctx.gate))
+    if gate not in JOB_GATES:
+        msg = f"gate sem job próprio: {gate}"
+        raise ValueError(msg)
+    if opts is None:
+        msg = "--gate de execução pede --execute"
+        raise ValueError(msg)
+    plan = outcome.plan
+    enforcement = dict(outcome.security.effective_gates())
+    result: ExecOutcome = execute_plan(
+        tree.root, _waves(tree, plan), enforcement, replace(opts, only=gate)
+    )
+    if ctx.on_evidence is not None:
+        ctx.on_evidence(result.evidence, enforcement.get(gate, Enforcement.OFF))
+    findings, waived = waive(result.findings, outcome.waivers, _paths(plan))
+    executed = _mark_waived(result.gates, waived)
+    if gate is Gate.BUILD:
+        plan = _with_cache(plan, result.artifacts, result.reused)
+    unique = tuple(dict.fromkeys(findings))
+    parts = _Parts(
+        plan, executed, unique, outcome.security, versions, result.artifacts, _sbom(executed)
+    )
+    return _report(ctx, started, parts)
 
 
 def _sbom(executed: tuple[GateResult, ...]) -> SbomInfo | None:

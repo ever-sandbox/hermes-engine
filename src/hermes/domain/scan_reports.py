@@ -6,6 +6,7 @@ com ``nosemgrep``, mesmo com o comentário desligado. Relatório ilegível não 
 """
 
 import json
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -14,9 +15,19 @@ from typing import Any
 from hermes.domain.levels import Gate
 from hermes.domain.recipes import SECRETS_MOUNT, SOURCE_MOUNT
 
-__all__ = ["REPORT_READERS", "ScanResult", "read_report"]
+__all__ = ["REPORT_READERS", "ScanHit", "ScanResult", "read_report"]
 
 _MAX_LINES = 30
+_HIT = re.compile(r"^(?P<path>[^\s:]+):(?P<line>\d+): (?P<text>.+)$")
+
+
+@dataclass(frozen=True)
+class ScanHit:
+    """Achado com arquivo e linha: vira anotação no PR (aba *Files changed*)."""
+
+    path: str
+    line: int
+    text: str
 
 
 @dataclass(frozen=True)
@@ -31,6 +42,11 @@ class ScanResult:
         rest = len(self.lines) - _MAX_LINES
         shown = [*self.lines[:_MAX_LINES], *([f"... e mais {rest}"] if rest > 0 else [])]
         return "\n".join(shown)
+
+    def hits(self) -> tuple[ScanHit, ...]:
+        """Todos os achados que apontam arquivo e linha, sem corte."""
+        found = (_HIT.match(line) for line in self.lines)
+        return tuple(ScanHit(m["path"], int(m["line"]), m["text"]) for m in found if m)
 
 
 def _relative(path: str) -> str:

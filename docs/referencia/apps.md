@@ -35,8 +35,8 @@ ela, os jobs não leem o `hermes-org.yml` e param (código 4, com a explicação
 
 | Job | O que lê | Quem recebe o token |
 |---|---|---|
-| plano e gates | `hermes-org.yml` e membros dos times citados nele e no `hermes.yml` | só o passo `hermes leitura`, antes do checkout do PR; ele revoga o token no fim. O `hermes ci` recebe o resultado num arquivo do job, nunca o token nem a chave |
-| comentário, assinatura, entrega, status, `hermes-promover`, `hermes-rollback` | `hermes-org.yml` | o passo do comando (só Contents: read no `.github`); esses jobs não rodam código do PR |
+| Política e os jobs de gate | `hermes-org.yml` e membros dos times citados nele e no `hermes.yml` | só o passo `hermes leitura`, antes do checkout do PR; ele revoga o token no fim. O `hermes ci` recebe o resultado num arquivo do job, nunca o token nem a chave |
+| Relatório, comentário, assinatura, entrega, status, `hermes-promover`, `hermes-rollback` | `hermes-org.yml` | o passo do comando (só Contents: read no `.github`); esses jobs não rodam código do PR |
 
 | Permissão | Para quê (endpoint) |
 |---|---|

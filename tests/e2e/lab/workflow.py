@@ -250,6 +250,12 @@ class Runner:
         return True
 
     def _download(self, given: dict[str, str], work: Path) -> bool:
+        if "pattern" in given:  # merge-multiple: todos os artefatos do padrão na mesma pasta
+            found = sorted(self.run.folder.glob(f"artifacts/{given['pattern']}"))
+            for folder in found:
+                for path in folder.iterdir():
+                    shutil.copy(path, work / path.name)
+            return bool(found)
         source = self.run.artifact(given["name"])
         if not source.is_dir():
             return False

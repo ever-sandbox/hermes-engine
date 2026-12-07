@@ -12,7 +12,7 @@ from typing import Any
 _EMBEDDED = re.compile(r"\$\{\{(.+?)\}\}", re.S)
 _TOKEN = re.compile(
     r"\s*(?:(?P<text>'(?:[^']|'')*')|(?P<number>\d+)|(?P<op>==|!=|&&|\|\||[!(),])"
-    r"|(?P<name>[A-Za-z_][\w-]*(?:\.[\w-]+)*))"
+    r"|(?P<name>[A-Za-z_][\w-]*(?:\.(?:[\w-]+|\*))*))"
 )
 
 
@@ -37,6 +37,13 @@ def _format(template: str, *values: Any) -> str:
     for index, value in enumerate(values):
         template = template.replace(f"{{{index}}}", text_of(value))
     return template
+
+
+def _contains(haystack: Any, needle: Any) -> bool:
+    """``contains()``: item de lista (sem caixa) ou trecho de texto."""
+    if isinstance(haystack, list):
+        return any(_equal(item, needle) for item in haystack)
+    return text_of(needle).lower() in text_of(haystack).lower()
 
 
 def _equal(left: Any, right: Any) -> bool:
@@ -127,7 +134,12 @@ class _Parser:
             raise ExpressionError(msg)
         value: Any = self.context[head]
         for key in rest:
-            value = value.get(key) if isinstance(value, Mapping) else None
+            if key == "*":  # filtro de objeto: needs.*.result
+                value = list(value.values()) if isinstance(value, Mapping) else []
+            elif isinstance(value, list):
+                value = [v.get(key) if isinstance(v, Mapping) else None for v in value]
+            else:
+                value = value.get(key) if isinstance(value, Mapping) else None
         return value
 
 
@@ -157,6 +169,7 @@ class Scope:
             "format": _format,
             "startsWith": lambda a, b: text_of(a).lower().startswith(text_of(b).lower()),
             "toJSON": json.dumps,
+            "contains": _contains,
             **self.functions,
         }
         parser = _Parser(tokens, self.context, functions)

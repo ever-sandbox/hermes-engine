@@ -16,10 +16,10 @@ def test_the_author_of_the_code_does_not_approve_production(world: World) -> Non
     world.hub.review(number, "bia")
     run = world.ci(number, "opened")
     assert world.rules(run) == {"PRD001"}
-    assert "bia" in run.log("plan") + str(world.report(run)["findings"])
+    assert "bia" in run.log("politica", "relatorio") + str(world.report(run)["findings"])
     world.hub.review(number, "caio")
     run = world.ci(number)
-    assert run.ok, run.log("plan")
+    assert run.ok, run.log("politica", "relatorio")
 
 
 def test_the_author_of_the_code_does_not_accept_the_candidate(world: World) -> None:
@@ -81,4 +81,4 @@ def test_loosening_the_cycle_needs_the_org(world: World, old: str, new: str) -> 
     assert world.rules(world.ci(number)) == {"GOV010"}
     world.hub.review(number, "bia")
     run = world.ci(number)
-    assert run.ok, run.log("plan")
+    assert run.ok, run.log("politica", "relatorio")

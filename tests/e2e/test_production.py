@@ -24,7 +24,7 @@ def test_kustomize_base_that_changes_production_needs_approval(world: World) -> 
     assert world.rules(world.ci(number, "opened")) == {"PRD001"}
     world.hub.review(number, "bia")
     run = world.ci(number)
-    assert run.ok, run.log("plan")
+    assert run.ok, run.log("politica", "relatorio")
 
 
 def test_sidecar_by_tag_is_refused_even_approved(world: World) -> None:

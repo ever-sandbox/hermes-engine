@@ -10,10 +10,22 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum
 
-__all__ = ["RULE_ID_PATTERN", "ExitCode", "Finding", "FindingClass", "Severity", "exit_code_for"]
+__all__ = [
+    "AWAITING_RULES",
+    "RULE_ID_PATTERN",
+    "ExitCode",
+    "Finding",
+    "FindingClass",
+    "Severity",
+    "exit_code_for",
+]
 
 RULE_ID_PATTERN = r"^[A-Z]+[0-9]{3}$"
 _RULE_ID = re.compile(RULE_ID_PATTERN)
+
+AWAITING_RULES = frozenset({"PRD001", "ACE001", "HOT006", "GOV010"})
+"""Bloqueios que não são erro: o PR espera alguém (aprovação, aceite UAT). Nada a corrigir no
+código; o CI reavalia sozinho quando a pessoa aprova."""
 
 
 class ExitCode(IntEnum):

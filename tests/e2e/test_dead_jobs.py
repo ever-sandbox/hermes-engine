@@ -24,8 +24,8 @@ def _tag(target: str, want: Callable[[str], bool]) -> Callable[[World], Callable
 
 
 def _published(world: World) -> Kill:
-    """O plano já publicou a primeira imagem, mas não a segunda."""
-    return Kill("plan", _tag(API, lambda t: t.startswith("hash-"))(world))
+    """O build já publicou a primeira imagem, mas não a segunda."""
+    return Kill("build", _tag(API, lambda t: t.startswith("hash-"))(world))
 
 
 def _signed(world: World) -> Kill:
@@ -35,8 +35,11 @@ def _signed(world: World) -> Kill:
 
 
 BUILD: dict[str, Death] = {
-    "plano-no-inicio": lambda w: Kill("plan", lambda: True),
-    "plano-entre-imagens": _published,
+    "politica-no-inicio": lambda w: Kill("politica", lambda: True),
+    "testes-no-inicio": lambda w: Kill("testes", lambda: True),
+    "build-no-inicio": lambda w: Kill("build", lambda: True),
+    "build-entre-imagens": _published,
+    "relatorio-no-inicio": lambda w: Kill("relatorio", lambda: True),
     "assinar-no-inicio": lambda w: Kill("assinar", lambda: True),
     "assinar-entre-imagens": _signed,
     "entrega-no-inicio": lambda w: Kill("entrega", lambda: True),

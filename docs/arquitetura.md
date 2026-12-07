@@ -89,7 +89,9 @@ dispatch. No push da main a imagem é publicada como antes (ADR 0021).
 
 1. **Um único required check: `Hermes CI`.** O veredito vem do plano esperado. Check ausente,
    pulado sem motivo ou com zero testes reprova. O agregador roda sempre, porque um job
-   pulado conta como aprovado no GitHub.
+   pulado conta como aprovado no GitHub. Cada gate roda no seu job (ADR 0032): **Política**
+   decide quais rodam, e **Relatório** junta as partes e reprova se um gate esperado não
+   entregou a dele.
 2. **Governança lida da branch base.** Em PRs, `hermes.yml`, waivers e política vêm da base.
    Um PR não consegue afrouxar o próprio gate.
 3. **Waivers** têm dono, justificativa e validade (até `max_dias` da org) e precisam entrar
@@ -102,7 +104,7 @@ dispatch. No push da main a imagem é publicada como antes (ADR 0021).
 ## Ciclo de entrega
 
 ```
-PR ─► Hermes CI (plano, gates, testes, build) ─► merge queue ─► main
+PR ─► Política ─► um job por gate (segredos, SAST, testes, build...) ─► Relatório ─► Hermes CI ─► merge queue ─► main
 main ─► build único ─► imagem por digest ─► PR promover dev
 dev ─► smoke ─► PR homolog ─► smoke ─► candidata vX.Y.Z-rc.N ─► PR prod (aprovação)
 prod ─► liberar (tag vX.Y.Z, release) │ falha ─► PR de rollback (digest anterior)

@@ -251,6 +251,18 @@
         "gate": {
           "$ref": "#/$defs/Gate"
         },
+        "seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seconds"
+        },
         "status": {
           "$ref": "#/$defs/CheckStatus"
         },

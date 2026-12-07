@@ -6,6 +6,7 @@ aqui, o push confiável publica as imagens; os demais eventos só constroem (gat
 """
 
 import asyncio
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -23,7 +24,7 @@ from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.logs import summarize_log
 from hermes.domain.recipes import GATE_RECIPES, image_name, recipe_for_target
-from hermes.domain.scan_reports import read_report
+from hermes.domain.scan_reports import ScanHit, read_report
 from hermes.domain.signature import SignerIdentity
 from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Target
@@ -35,7 +36,14 @@ from hermes.services.image_cache import CacheProof, find_reusable, ignored_findi
 from hermes.services.infra import infra_finding, infra_judged
 from hermes.services.signature import SignatureJob, run_signature
 
-__all__ = ["EXECUTED_GATES", "ExecOptions", "ExecOutcome", "execute_plan"]
+__all__ = [
+    "EXECUTED_GATES",
+    "Evidence",
+    "ExecOptions",
+    "ExecOutcome",
+    "execute_plan",
+    "validate_config",
+]
 
 Judged = tuple[GateResult, Finding | None]
 EXECUTED_GATES = frozenset({Gate.TEST, Gate.BUILD, Gate.SIGNATURE, *GATE_RECIPES})
@@ -79,6 +87,8 @@ class ExecOptions:
     """Pastas de build versionadas, que o scan de segredos também lê."""
     line_digests: Mapping[str, str] = field(default_factory=dict)
     """Digest -> linha que o construiu, pelos registros de hotfix."""
+    only: Gate | None = None
+    """Um job por gate (ADR 0032): roda só este gate; ``None`` = todos, em sequência."""
 
     def cache_proof(self) -> CacheProof:
         """O que prova que uma imagem do cache é da main."""
@@ -99,6 +109,16 @@ class ExecOptions:
 
 
 @dataclass(frozen=True)
+class Evidence:
+    """Saída inteira de uma receita, para o log do job (sem o corte do comentário do PR)."""
+
+    title: str
+    log: str
+    hits: tuple[ScanHit, ...] = ()
+    failed: bool = False
+
+
+@dataclass(frozen=True)
 class ExecOutcome:
     """Resultados dos gates executados, achados e imagens publicadas."""
 
@@ -107,6 +127,7 @@ class ExecOutcome:
     artifacts: tuple[Artifact, ...]
     reused: frozenset[str] = frozenset()
     """Alvos cuja imagem veio do cache (mesmo hash de conteúdo já publicado)."""
+    evidence: tuple[Evidence, ...] = ()
 
 
 def _judge(
@@ -122,7 +143,13 @@ def _judge(
     if scan is not None and scan.lines:
         result = replace(result, ok=False)
     status = CheckStatus.PASSED if result.ok else CheckStatus.FAILED
-    gate_result = GateResult(gate=gate, target=target, enforcement=enforcement, status=status)
+    gate_result = GateResult(
+        gate=gate,
+        target=target,
+        enforcement=enforcement,
+        status=status,
+        seconds=round(result.seconds, 1),
+    )
     if result.ok:
         return gate_result, None
     severity = enforcement.severity
@@ -138,11 +165,22 @@ def _judge(
     return gate_result, replace(finding, waivable=scan is None or not scan.critical)
 
 
+def _evidence(gate: Gate, result: RunResult, target: str | None) -> Evidence:
+    scan = read_report(gate, result.report) if result.report is not None else None
+    title = f"{gate.value} · alvo {target}" if target else gate.value
+    hits = scan.hits() if scan is not None else ()
+    return Evidence(title, result.log, hits, not result.ok or bool(hits))
+
+
 async def _repo_gates(
-    runner: ContainerRunner, enforcement: Mapping[Gate, Enforcement]
+    runner: ContainerRunner,
+    enforcement: Mapping[Gate, Enforcement],
+    seen: list[Evidence] | None = None,
 ) -> list[tuple[GateResult, Finding | None]]:
     gates = [g for g in GATE_RECIPES if enforcement.get(g, Enforcement.OFF) is not Enforcement.OFF]
     results = await asyncio.gather(*(runner.run(GATE_RECIPES[g]) for g in gates))
+    if seen is not None:
+        seen += [_evidence(g, r, None) for g, r in zip(gates, results, strict=True)]
     return [_judge(g, enforcement[g], r, None) for g, r in zip(gates, results, strict=True)]
 
 
@@ -150,10 +188,13 @@ async def _waves(
     runner: ContainerRunner,
     waves: Sequence[Sequence[Target]],
     enforcement: Enforcement,
+    seen: list[Evidence] | None = None,
 ) -> list[tuple[GateResult, Finding | None]]:
     judged: list[tuple[GateResult, Finding | None]] = []
     for wave in waves:
         results = await asyncio.gather(*(runner.run(recipe_for_target(t)) for t in wave))
+        if seen is not None:
+            seen += [_evidence(Gate.TEST, r, t.id) for t, r in zip(wave, results, strict=True)]
         judged += [
             _judge(Gate.TEST, enforcement, r, t.id) for t, r in zip(wave, results, strict=True)
         ]
@@ -270,12 +311,62 @@ async def _images_or_build(
     return [], frozenset(), await build_waves(runner, root, waves, build)
 
 
+def _idle(gate: Gate, root: Path, waves: Sequence[Sequence[Target]], opts: ExecOptions) -> bool:
+    """Gate sem nada a fazer neste evento: o job termina sem subir o Dagger."""
+    if gate is Gate.SIGNATURE:
+        return not opts.verify
+    if gate is Gate.TEST:
+        return not any(waves)
+    if gate is Gate.BUILD:
+        return not any((root / t.dockerfile).is_file() for wave in waves for t in wave)
+    return False
+
+
+async def _one_gate(
+    runner: ContainerRunner,
+    root: Path,
+    waves: Sequence[Sequence[Target]],
+    enforcement: Mapping[Gate, Enforcement],
+    opts: ExecOptions,
+) -> ExecOutcome:
+    """Só o gate ``opts.only``. Quem decide se ele roda é o workflow (ADR 0032): o ``build`` que
+    publica só começa depois de os outros gates passarem."""
+    gate, seen = opts.only, list[Evidence]()
+    level = enforcement.get(gate, Enforcement.OFF) if gate is not None else Enforcement.OFF
+    judged: list[Judged] = []
+    artifacts: list[Artifact] = []
+    reused = frozenset[str]()
+    started = time.monotonic()
+    if gate is not None and gate in GATE_RECIPES:
+        judged = await _repo_gates(runner, {gate: level}, seen)
+    elif gate is Gate.TEST:
+        judged = await _waves(runner, waves, level, seen) if level is not Enforcement.OFF else []
+    elif gate is Gate.BUILD:
+        artifacts, reused, judged = await _images_or_build(runner, root, waves, enforcement, opts)
+    elif gate is Gate.SIGNATURE:
+        judged = (await run_signature(runner, opts.signature_job(level)))[1]
+    elapsed = round(time.monotonic() - started, 1)
+    gates = tuple(
+        g if g.seconds is not None else g.model_copy(update={"seconds": elapsed}) for g, _ in judged
+    )
+    findings = tuple(f for _, f in judged if f is not None)
+    return ExecOutcome(gates, findings, tuple(artifacts), reused, tuple(seen))
+
+
 async def _run(
     root: Path,
     waves: Sequence[Sequence[Target]],
     enforcement: Mapping[Gate, Enforcement],
     opts: ExecOptions,
 ) -> ExecOutcome:
+    if opts.only is not None:
+        if _idle(opts.only, root, waves, opts):
+            level = enforcement.get(opts.only, Enforcement.OFF)
+            skipped = CheckStatus.SKIPPED_NOT_APPLICABLE
+            idle = GateResult(gate=opts.only, enforcement=level, status=skipped)
+            return ExecOutcome((idle,) if opts.only is Gate.SIGNATURE else (), (), ())
+        async with session(root, opts.scan_paths) as runner:
+            return await _one_gate(runner, root, waves, enforcement, opts)
     async with session(root, opts.scan_paths) as runner:
         judged = await _repo_gates(runner, enforcement)
         config = await validate_overlays(runner, opts.overlays)
@@ -295,6 +386,21 @@ async def _run(
         judged += (await run_signature(runner, job))[1]
     findings = (*config, *(f for _, f in judged if f is not None))
     return ExecOutcome(tuple(g for g, _ in judged), findings, tuple(artifacts), reused)
+
+
+async def _config(root: Path, overlays: Sequence[str], scan: Sequence[str]) -> list[Finding]:
+    async with session(root, scan) as runner:
+        return await validate_overlays(runner, overlays)
+
+
+def validate_config(root: Path, overlays: Sequence[str], scan: Sequence[str]) -> list[Finding]:
+    """CFG010 dos overlays, no job ``politica`` (ADR 0032). Sem overlay, nem abre o Dagger."""
+    if not overlays:
+        return []
+    try:
+        return asyncio.run(_config(root, overlays, scan))
+    except ContainerInfraError as exc:
+        return [infra_finding("validação dos overlays", str(exc))]
 
 
 def execute_plan(

@@ -69,7 +69,7 @@ def test_quarantine_is_released_only_by_an_approved_pr(world: World) -> None:
     assert world.rules(world.ci(number, "opened")) == {"QUA003"}
     world.hub.review(number, "bia")
     run = world.ci(number)
-    assert run.ok, run.log("plan")
+    assert run.ok, run.log("politica", "relatorio")
     world.skip_queue(number)
     assert "nenhum digest em quarentena" in world.cli("quarentena")
 
@@ -89,7 +89,7 @@ def test_manual_rollback_of_production_waits_for_approval(world: World) -> None:
     assert "PRD001" in world.rules(world.ci(number, "opened"))
     world.hub.review(number, "bia")
     run = world.ci(number)
-    assert run.ok, run.log("plan")
+    assert run.ok, run.log("politica", "relatorio")
     assert world.push(world.skip_queue(number)).ok
     assert world.deployed("prod")[API] == before
 

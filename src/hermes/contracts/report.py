@@ -107,6 +107,9 @@ class GateResult(StrictModel):
     enforcement: Enforcement
     status: CheckStatus
     findings: tuple[FindingModel, ...] = ()
+    """Achados deste gate (o relatório juntado preenche; ``findings`` da raiz traz todos)."""
+    seconds: float | None = None
+    """Duração do gate, em segundos (ADR 0032)."""
 
 
 class Artifact(StrictModel):

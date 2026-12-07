@@ -38,9 +38,9 @@ def test_unreadable_org_fails_closed(world: World) -> None:
     world.hub.org_readable = False
     number = world.change("feat/v3", "feat(loja-api): v3", code(API, "v3"))
     for run in (world.ci(number, "opened"), world.push(sha)):
-        assert run.results["plan"] == "failure"
+        assert run.results["politica"] == "failure"
         assert run.results.get("entrega", "skipped") == "skipped"
-        assert "O Hermes não avalia sem a configuração da org" in run.log("plan")
+        assert "O Hermes não avalia sem a configuração da org" in run.log("politica", "relatorio")
         assert "INF001" in world.rules(run)
     head = world.hub.head_sha(world.hub.pull(number))
     assert (world.hub.check(head), world.hub.check(sha)) == ("failure", "failure")
@@ -51,7 +51,9 @@ def test_unreadable_org_fails_closed(world: World) -> None:
 def test_tampered_report_is_refused(world: World, job: str) -> None:
     sha = world.commit("feat(loja-api): v2", code(API, "v2"), run=False)
     run = world.pushed(sha)
-    before = {"assinar": {"plan"}, "entrega": {"plan", "assinar"}}[job]
+    gates = {"politica", "segredos", "sast", "vulnerabilidades", "licencas", "sbom", "testes"}
+    checked = {*gates, "assinatura", "build", "relatorio"}
+    before = {"assinar": checked, "entrega": {*checked, "assinar"}}[job]
     world.execute(run, only=before)
     name = {"assinar": "hermes-report-plano", "entrega": "hermes-report-assinado"}[job]
     path = run.artifact(name) / "hermes-report.json"
@@ -72,5 +74,5 @@ def test_engine_ref_different_from_the_workflow_is_refused(world: World) -> None
     assert changed != text
     number = world.change("chore/ref", "chore: ref", {path: changed})
     run = world.ci(number, "opened")
-    assert run.results["plan"] == "failure"
-    assert "difere da versão do workflow" in run.log("plan")
+    assert run.results["politica"] == "failure"
+    assert "difere da versão do workflow" in run.log("politica", "relatorio")

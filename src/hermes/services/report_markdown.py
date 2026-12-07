@@ -7,26 +7,16 @@ recolhidos, o plano, as versões e as informações.
 from hermes.contracts.report import FindingModel, GateResult, HermesReport, TargetPlan
 from hermes.domain.branding import DEFAULT_BRAND, Alert, Brand, alert, cell, details, document
 from hermes.domain.branding import table as md_table
-from hermes.domain.findings import Severity
+from hermes.domain.findings import AWAITING_RULES, FindingClass, Severity
+from hermes.domain.gate_jobs import GATE_LABEL
 from hermes.domain.status import CacheStatus, is_success
 
-__all__ = ["COMMENT_MARKER", "report_markdown"]
+__all__ = ["COMMENT_MARKER", "gate_markdown", "report_markdown"]
 
 COMMENT_MARKER = "<!-- hermes:relatorio -->"
 """Identifica o comentário do Hermes no PR (atualizado a cada execução, nunca duplicado)."""
 
-_GATE = {
-    "compliance": "Conformidade",
-    "test": "Build e testes",
-    "build": "Build da imagem (sem publicar)",
-    "secrets": "Segredos",
-    "sast": "Análise estática (SAST)",
-    "vulnerability": "Vulnerabilidades",
-    "sca": "Licenças (SCA)",
-    "sbom": "SBOM",
-    "signature": "Assinatura",
-    "dast": "DAST",
-}
+_GATE = {g.value: label for g, label in GATE_LABEL.items()}
 _STATUS = {
     "passed": "✅ aprovado",
     "failed": "❌ reprovado",
@@ -38,15 +28,34 @@ _ENFORCEMENT = {"block": "bloqueia", "warn": "avisa", "observe": "observa", "off
 _CACHE = {CacheStatus.REUSED: "♻️ reaproveitada", CacheStatus.EXECUTED: "🔨 construída"}
 
 
+def _seconds(value: float | None) -> str:
+    if value is None:
+        return "—"
+    minutes, rest = divmod(round(value), 60)
+    return f"{minutes} min {rest} s" if minutes else f"{rest} s"
+
+
 def _gate_row(gate: GateResult) -> list[str]:
     name = _GATE.get(gate.gate, gate.gate)
+    if gate.target:
+        name += f" · `{gate.target}`"
     status = _STATUS.get(gate.status, f"⏭️ {gate.status}")
-    return [name, _ENFORCEMENT.get(gate.enforcement, gate.enforcement), status]
+    enforcement = _ENFORCEMENT.get(gate.enforcement, gate.enforcement)
+    return [name, enforcement, status, _seconds(gate.seconds)]
+
+
+def _kind(f: FindingModel) -> str:
+    """Separa o que é do dev do que não é: infraestrutura e espera por alguém."""
+    if f.finding_class == FindingClass.INFRASTRUCTURE:
+        return "🔧 **infraestrutura, não é o seu código:** "
+    if f.rule_id in AWAITING_RULES:
+        return "⏸️ **aguardando alguém:** "
+    return ""
 
 
 def _finding_row(f: FindingModel) -> list[str]:
     where = f"<br><sub>{cell(f.location)}</sub>" if f.location else ""
-    return [f"`{f.rule_id}`", cell(f.message) + where, cell(f.fix)]
+    return [f"`{f.rule_id}`", _kind(f) + cell(f.message) + where, cell(f.fix)]
 
 
 def _findings(report: HermesReport, severity: Severity) -> list[FindingModel]:
@@ -54,6 +63,13 @@ def _findings(report: HermesReport, severity: Severity) -> list[FindingModel]:
 
 
 def _verdict(report: HermesReport, blocks: int, warns: int) -> str:
+    waiting = [f for f in report.findings if f.severity == Severity.BLOCK]
+    if waiting and all(f.rule_id in AWAITING_RULES for f in waiting):
+        return alert(
+            Alert.NOTE,
+            "**Nada a corrigir: o PR aguarda aprovação.** Quem pode aprovar está abaixo; "
+            "o check reavalia sozinho quando a pessoa aprovar.",
+        )
     if is_success(report.verdict):
         extra = f" Há {warns} aviso(s) para olhar com calma." if warns else ""
         return alert(Alert.TIP, f"**Tudo certo.** O PR pode seguir para revisão e merge.{extra}")
@@ -109,6 +125,35 @@ def _info(report: HermesReport) -> str:
     return details(f"🔎 Informações ({len(infos)})", table)
 
 
+def _gates(report: HermesReport) -> str:
+    head = ["Gate", "Exigência", "Resultado", "Tempo"]
+    rows = md_table(head, [_gate_row(g) for g in report.gates])
+    tip = "Cada gate tem o seu job, com o log inteiro: veja a lista de checks do PR."
+    return f"#### Gates\n\n{rows}\n\n<sub>{tip}</sub>"
+
+
+def gate_markdown(report: HermesReport, job: str, brand: Brand = DEFAULT_BRAND) -> str:
+    """Resumo do job de um gate (ADR 0032): só o resultado dele, sem plano nem versões."""
+    blocks = _findings(report, Severity.BLOCK)
+    warns = _findings(report, Severity.WARN)
+    head = ["Regra", "O que aconteceu", "Como corrigir"]
+    ok = is_success(report.verdict)
+    label = _GATE.get(job, "Política")
+    sections = [
+        _verdict(report, len(blocks), len(warns)),
+        f"#### ⛔ Bloqueios\n\n{md_table(head, [_finding_row(f) for f in blocks])}"
+        if blocks
+        else "",
+        f"#### ⚠️ Avisos\n\n{md_table(head, [_finding_row(f) for f in warns])}" if warns else "",
+        _gates(report) if report.gates else "",
+        "O log completo deste gate está nos passos acima, um grupo por alvo ou scanner. "
+        "O relatório de todos os gates fica no job **Relatório**.",
+        _info(report),
+    ]
+    title = f"{'✅' if ok else '❌'} {label}"
+    return document(brand, title, sections, kicker=f"commit <code>{report.run.sha[:7]}</code>")
+
+
 def report_markdown(report: HermesReport, brand: Brand = DEFAULT_BRAND) -> str:
     """Relatório completo, com a identidade do Hermes e da organização."""
     blocks = _findings(report, Severity.BLOCK)
@@ -121,8 +166,7 @@ def report_markdown(report: HermesReport, brand: Brand = DEFAULT_BRAND) -> str:
         if blocks
         else "",
         f"#### ⚠️ Avisos\n\n{md_table(head, [_finding_row(f) for f in warns])}" if warns else "",
-        "#### Gates\n\n"
-        + md_table(["Gate", "Exigência", "Resultado"], [_gate_row(g) for g in report.gates]),
+        _gates(report),
         _plan(report),
         _versions(report),
         _info(report),

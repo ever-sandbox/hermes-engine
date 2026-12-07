@@ -31,7 +31,7 @@ Antes de criar a tag `hermes/vX.Y.Z`:
 1. Abra o PR da versão (`chore: versão X.Y.Z`) com a etiqueta `e2e`, ou dispare o workflow `e2e`
    na `main` (Actions → e2e → Run workflow).
 2. Espere o job **E2E** ficar verde nesse commit.
-3. Só então crie a tag. Vermelho: corrija ou abra o defeito com um teste `xfail` que o explica.
+3. Só então crie a tag, **leve** (`git tag hermes/vX.Y.Z <commit>`, sem `-a`). Tag anotada não serve: o `job.workflow_sha` vira o SHA do objeto da tag, o `uvx` não acha o commit e todo job falha (aconteceu na v0.38.0, que ficou inutilizável; use a v0.38.1). Vermelho: corrija ou abra o defeito com um teste `xfail` que o explica.
 
 ## O que é real e o que é imitado
 

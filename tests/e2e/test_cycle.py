@@ -46,7 +46,13 @@ def test_acceptance_and_approval_are_required(cycle: Cycle) -> None:
         run = cycle.runs[step]
         head = str(run.payload["pull_request"]["head"]["sha"])
         # Só aguardando alguém: pending, não failure, e o merge segue bloqueado (ADR 0032).
-        assert cycle.world.hub.check(head, CHECK) == "pending", run.log("hermes-ci")
+        states = [
+            st["state"]
+            for st in cycle.world.hub.state["statuses"].get(head, [])
+            if st["context"] == CHECK
+        ]
+        assert "pending" in states, run.log("hermes-ci")
+        assert "failure" not in states, run.log("hermes-ci")
         assert run.results["relatorio"] == "failure"
 
 

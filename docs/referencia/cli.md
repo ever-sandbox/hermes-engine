@@ -24,6 +24,7 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes apps criar ORG --config hermes-org.yml [--prefixo P] [--nome APP=NOME] [--app APP] [--repos-entrega A,B] [--chaves DIR]` | Cria os GitHub Apps do Hermes pelo navegador. Veja abaixo | não |
 | `hermes apps conferir ORG --config hermes-org.yml [--app APP] [--repos-entrega A,B] [--chaves DIR]` | Compara permissões e repositórios dos Apps com o esperado (1 = difere) | não |
 | `hermes apps registrar ORG --config hermes-org.yml --app APP [--id N --pem F] [--chaves DIR]` | Registra um App que já existe, ou o nome novo de um já registrado | não |
+| `hermes bump [--org ORG] [--config hermes-org.yml] [--versao hermes/vX.Y.Z] [--dry-run] [--reverter hermes/vX.Y.Z]` | Saída em anéis do engine (ADR 0036): abre o PR `hermes/bump-X.Y.Z` nos repositórios da org cujo anel chegou e que ainda usam versão anterior. `--dry-run` só mostra o plano; `--reverter` volta, em lote, quem mergeou aquele bump. Veja abaixo. Requer `GH_TOKEN` | não |
 | `hermes setup org ORG --config hermes-org.yml [--apply] [--sem-pat-mesmo-assim]` | Aplica arquivo da org, variables, rulesets e Environments (inclui os das Apps). Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
 | `hermes politicas auditar --org ORG --catalogo catalogo.yml --regras policy/ --saida DIR [--historico DIR] [--apenas-coletar] [--opa container\|local]` | Coleta o estado da org (só leitura) e avalia as políticas no OPA (ADR 0023). Sai com 0 mesmo com regras não conformes. Requer `GH_TOKEN` | não |
 | `hermes notificar teste [--org F] [--repositorio O/R] [--canal C \| --target ID [--hermes-yml F]]` | Manda um card de exemplo a um canal do Teams para validar a configuração (ADR 0024/0025): `padrao` (`HERMES_TEAMS_WEBHOOK`), o canal `--canal` (`HERMES_TEAMS_CANAIS`) ou o canal que o target `--target` usa pelo `hermes.yml`. Canal sem webhook sai com 2; falha no envio sai com 4 | não |
@@ -354,3 +355,122 @@ passam pelo Hermes: ele confere se a chave de cada App existe no environment e m
 
 Com as linhas de manutenção ligadas (`governanca.linhas_de_manutencao` ou o `hermes.yml` do repo),
 o plano inclui o ruleset `hermes-linhas` em `release/**`. Desligar não o remove.
+
+## `hermes bump` (saída em anéis)
+
+Cada repositório fixa a versão exata do engine (`engine.ref` no `hermes.yml` e o
+`@hermes/vX.Y.Z` do caller). Não existe tag móvel: uma versão nova chega aos times **por PR**, um
+anel de cada vez (ADR 0036).
+
+```bash
+export GH_TOKEN=$(gh auth token)
+hermes bump --org <org> --dry-run                           # plano: repo, anel, de → para, quando
+hermes bump --org <org>                                     # abre os PRs dos anéis que chegaram
+hermes bump --org <org> --versao hermes/v1.4.0 --dry-run    # outra versão (padrão: a maior estável)
+hermes bump --org <org> --reverter hermes/v1.4.0            # volta atrás em quem mergeou
+```
+
+```text
+Hermes hermes/v1.4.0 (tag de 01/12/2026):
+  pagamentos-api               anel 0  hermes/v1.3.2 → hermes/v1.4.0  devido desde 01/12/2026
+  loja-web                     anel 1  hermes/v1.3.2 → hermes/v1.4.0  aguardando: o anel 1 recebe em 04/12/2026
+  relatorios                   anel 2  hermes/v1.4.0  em dia
+dry-run: nenhum PR aberto
+```
+
+### Os anéis no `hermes-org.yml`
+
+```yaml
+hermes:
+  aneis:                      # anel -> repositórios (só o nome)
+    0: [sandbox-a, sandbox-b] # no dia da tag
+    1: [loja-web, catalogo]   # times voluntários
+  anel_padrao: 2              # quem não foi listado
+  espera_dias_uteis: {1: 3, 2: 5}   # dias úteis depois do anel ANTERIOR (padrão)
+  automerge: false            # true: o PR entra sozinho com o Hermes CI verde
+  segurar: false              # true: nenhum PR de bump
+```
+
+- Com o padrão, o anel 1 recebe na tag + 3 dias úteis e o anel 2 na tag + 8.
+- **Dia útil é de segunda a sexta. Não há calendário de feriados**: um feriado conta como dia
+  útil. Para mais folga, aumente a espera ou segure a saída.
+- O dia da versão é a publicação da Release do engine; sem Release, a data da tag.
+- A saída em anéis só leva versão estável (`hermes/vX.Y.Z`); `-rc.N` nunca sai sozinha.
+- Só adicione o bloco depois que todos os repositórios usarem um engine que o conheça (o
+  contrato é estrito).
+
+### O que o PR faz
+
+- Branch `hermes/bump-X.Y.Z` (o prefixo `hermes/` isenta das regras trunk-based) e título
+  `chore(hermes): engine hermes/vA → hermes/vB` (`chore` não muda a versão do repositório).
+- Troca só as linhas da versão: `engine.ref` no `hermes.yml`, e o `uses: <engine>/...@` e o
+  `engine-ref:` dos workflows que chamam o engine. Comentários e o resto do arquivo ficam.
+- O corpo diz o que mudou no engine (link da Release, se houver, e da comparação entre as tags) e
+  como voltar atrás (reverter o PR).
+- Usa versão "mais antiga em uso": se o `hermes.yml` e um caller divergem, o PR alinha os dois.
+- **Idempotente**: o PR aberto é atualizado; o mergeado fica; o fechado sem merge (o time
+  recusou) **não** é reaberto. Um PR de bump de outra versão ainda aberto é fechado: o novo o
+  substitui.
+- `automerge: true` liga o auto-merge (squash) no PR; sem a opção, o merge é do time.
+
+### Segurar a saída
+
+Um incidente no anel segura os seguintes (ADR 0036). O `hermes bump` não abre nada, mostra o
+plano e diz por quê, enquanto houver:
+
+- `hermes.segurar: true` no `hermes-org.yml`; ou
+- uma **issue aberta com a etiqueta `hermes-segurar-anel`** no `.github` da org ou no repositório
+  do engine.
+
+Feche a issue quando sair a correção (PATCH), que recomeça do anel 0.
+
+### Voltar atrás
+
+`hermes bump --reverter hermes/vX.Y.Z` abre, em cada repositório que **mergeou** o PR
+`hermes/bump-X.Y.Z` e ainda está nessa versão, o PR `hermes/reverter-bump-X.Y.Z` com a versão
+anterior (lida do PR de bump). Não espera anel nem trava. Depois dele, o `hermes bump` não oferece
+de novo essa versão naquele repositório. Repositório que já foi adiante é pulado com o motivo.
+
+### Token
+
+O token precisa escrever conteúdo e PRs **e alterar workflows** (`.github/workflows`) nos
+repositórios. A App Hermes Governança tem essas permissões nos repositórios em que foi instalada;
+o PAT de reserva vale salvo `governanca.permitir_pat: false` (mesma política do
+`hermes setup org`). PR aberto com token de App dispara o `Hermes CI`; com o `GITHUB_TOKEN` não.
+Com `--dry-run`, basta leitura.
+
+### Rodar todo dia a partir do `.github`
+
+O engine não traz um workflow agendado. A org cria um no repositório `.github`, no mesmo molde do
+`hermes-governanca`:
+
+```yaml
+# .github/workflows/hermes-bump.yml (no repositório .github da org)
+name: hermes-bump
+on:
+  schedule:
+    - cron: "23 12 * * 1-5"   # dias úteis, 09:23 em Brasília
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    environment: hermes-governanca   # onde mora a chave da App Hermes Governança
+    steps:
+      - id: app
+        uses: actions/create-github-app-token@<sha> # vX.Y.Z
+        with:
+          client-id: ${{ vars.HERMES_GOVERNANCA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_GOVERNANCA_CHAVE }}
+          owner: ${{ github.repository_owner }}
+      - uses: astral-sh/setup-uv@<sha> # vX.Y.Z
+      - run: uvx --from "git+https://github.com/<org>/hermes-engine@hermes/vX.Y.Z" hermes bump --org "$HERMES_ORG"
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          HERMES_ORG: ${{ github.repository_owner }}
+```
+
+Rodar duas vezes no mesmo dia não duplica nada. Para pausar, use a etiqueta
+`hermes-segurar-anel`, não desligue o workflow: assim fica registrado por quê.

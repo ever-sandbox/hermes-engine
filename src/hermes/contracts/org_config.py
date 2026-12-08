@@ -11,6 +11,7 @@ from pydantic import ConfigDict, Field
 
 from hermes.contracts.common import Approver, EngineRef, RepoSlug, Slug, StrictModel
 from hermes.contracts.database_config import DatabaseConfig
+from hermes.contracts.rollout import HermesRollout
 from hermes.domain.deployments import MAX_MINUTES, DeployPrefs
 from hermes.domain.dev_mode import TOTAL_DAYS
 from hermes.domain.four_eyes import EyesMode
@@ -24,6 +25,7 @@ __all__ = [
     "EngineSource",
     "Governance",
     "HermesOrgConfig",
+    "HermesRollout",
     "Identity",
     "Notifications",
     "SecurityFloor",
@@ -288,5 +290,13 @@ class HermesOrgConfig(StrictModel):
         description=(
             "Padrão da org para as migrações de banco (ADR 0037); o hermes.yml sobrescreve. "
             "Só adicione depois que todos os repos usarem um engine que conheça o campo."
+        ),
+    )
+    hermes: HermesRollout = Field(
+        default=HermesRollout(),
+        description=(
+            "Saída em anéis do próprio engine (ADR 0036): o hermes bump abre o PR de bump em cada "
+            "repositório quando o anel dele chega. Só adicione depois que todos os repos usarem "
+            "um engine que conheça o campo (contrato estrito)."
         ),
     )

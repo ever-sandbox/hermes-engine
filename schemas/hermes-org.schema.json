@@ -281,6 +281,63 @@
       "title": "Governance",
       "type": "object"
     },
+    "HermesRollout": {
+      "additionalProperties": false,
+      "description": "Em que ordem os repositórios recebem uma versão nova do engine (``hermes bump``).",
+      "properties": {
+        "aneis": {
+          "additionalProperties": {
+            "items": {
+              "maxLength": 100,
+              "pattern": "^[A-Za-z0-9._-]+$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": "Anel -> repositórios (só o nome). Anel 0 recebe no dia da tag. Quem não está em nenhum anel fica no anel_padrao.",
+          "propertyNames": {
+            "pattern": "^[0-9]$"
+          },
+          "title": "Aneis",
+          "type": "object"
+        },
+        "anel_padrao": {
+          "default": 2,
+          "description": "Anel de quem não foi listado.",
+          "maximum": 9,
+          "minimum": 0,
+          "title": "Anel Padrao",
+          "type": "integer"
+        },
+        "automerge": {
+          "default": false,
+          "description": "Liga o auto-merge nos PRs de bump: entram sozinhos com o Hermes CI verde.",
+          "title": "Automerge",
+          "type": "boolean"
+        },
+        "espera_dias_uteis": {
+          "additionalProperties": {
+            "maximum": 60,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "Anel -> dias úteis (seg-sex, sem feriados) de espera depois do anel anterior. Anel sem entrada não espera. Padrão: {1: 3, 2: 5}.",
+          "propertyNames": {
+            "pattern": "^[0-9]$"
+          },
+          "title": "Espera Dias Uteis",
+          "type": "object"
+        },
+        "segurar": {
+          "default": false,
+          "description": "true segura a saída (nenhum PR de bump). Uma issue aberta com a etiqueta hermes-segurar-anel no .github ou no engine faz o mesmo.",
+          "title": "Segurar",
+          "type": "boolean"
+        }
+      },
+      "title": "HermesRollout",
+      "type": "object"
+    },
     "Identity": {
       "additionalProperties": false,
       "description": "Como o Hermes se apresenta nos PRs e comentários desta org.",
@@ -604,6 +661,20 @@
         "quatro_olhos": "estrito",
         "repositorios": []
       }
+    },
+    "hermes": {
+      "$ref": "#/$defs/HermesRollout",
+      "default": {
+        "aneis": {},
+        "anel_padrao": 2,
+        "automerge": false,
+        "espera_dias_uteis": {
+          "1": 3,
+          "2": 5
+        },
+        "segurar": false
+      },
+      "description": "Saída em anéis do próprio engine (ADR 0036): o hermes bump abre o PR de bump em cada repositório quando o anel dele chega. Só adicione depois que todos os repos usarem um engine que conheça o campo (contrato estrito)."
     },
     "identidade": {
       "$ref": "#/$defs/Identity",

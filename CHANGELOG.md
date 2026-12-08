@@ -59,6 +59,13 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 - **Imagem `hermes-liquibase`**, publicada a cada versão do engine, e o componente Kustomize
   `components/liquibase` para o Argo CD rodar as migrações antes da aplicação (Job `PreSync`).
   Ver [docs/referencia/banco.md](docs/referencia/banco.md).
+- **Quebra-vidro** ([ADR 0036](docs/adr/0036-ciclo-de-vida-e-operacao.md)): com
+  `governanca.quebra_vidro`, um time da org pode entrar na `main` sem PR numa emergência (único
+  bypass do ruleset); cada commit assim ganha uma issue de pós-morte e um aviso no Teams
+  (`hermes quebra-vidro`). Ver [docs/referencia/quebra-vidro.md](docs/referencia/quebra-vidro.md).
+- **`hermes org simular`**: antes de mudar o `hermes-org.yml`, mostra em cada repositório da org
+  quem ficaria vermelho, quem muda de comportamento e o que afrouxa ou aperta; o PR do `.github`
+  ganha esse comentário.
 - **Release do engine com este changelog**: cada tag `hermes/vX.Y.Z` ganha uma Release, e o PR de
   bump aponta para ela.
 

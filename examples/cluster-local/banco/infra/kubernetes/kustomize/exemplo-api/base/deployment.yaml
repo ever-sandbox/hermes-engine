@@ -1,0 +1,25 @@
+# A "aplicação" do exemplo: um nginx qualquer. O que importa é ver qual versão está no ar.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: exemplo-api
+  labels: {app: exemplo-api}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: exemplo-api}
+  template:
+    metadata:
+      labels: {app: exemplo-api}
+    spec:
+      containers:
+        - name: app
+          image: docker.io/nginxinc/nginx-unprivileged
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /, port: 8080}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            allowPrivilegeEscalation: false

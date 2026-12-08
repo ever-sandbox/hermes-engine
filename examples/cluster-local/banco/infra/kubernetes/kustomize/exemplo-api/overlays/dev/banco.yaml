@@ -1,0 +1,13 @@
+# Parâmetros do componente liquibase para este target e ambiente. "local-config": o Kustomize
+# usa para montar os Jobs e não manda este ConfigMap para o cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hermes-banco
+  annotations:
+    config.kubernetes.io/local-config: "true"
+data:
+  target: exemplo-api                         # Jobs exemplo-api-banco(-pos), Secret exemplo-api-banco
+  imagem: localhost:5001/exemplo-api-banco    # sem tag nem digest: o digest fica em images:
+  contextos: dev                              # --context-filter deste ambiente
+  modo: aplicar                               # aplicar | plano

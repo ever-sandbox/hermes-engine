@@ -1,0 +1,69 @@
+# Imagem hermes-liquibase (ADR 0037): Liquibase + driver JDBC + o wrapper hermes-banco, base das
+# imagens de migração de cada target. Versionada com o engine:
+#   tag hermes/vX.Y.Z  -> ghcr.io/<org>/hermes-liquibase:X.Y.Z e :sha-<sha7>, assinada (cosign)
+#   workflow_dispatch  -> só :sha-<sha7> (para testar antes da tag)
+#   PR em images/      -> só constrói, não publica
+# Referência: docs/referencia/banco.md.
+name: hermes-liquibase
+
+on:
+  push:
+    tags: ["hermes/v*"]
+  pull_request:
+    paths:
+      - images/hermes-liquibase/**
+      - .github/workflows/hermes-liquibase.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hermes-liquibase-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  imagem:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write   # publicar no GHCR da org
+      id-token: write   # assinatura keyless (cosign + OIDC do Actions)
+    env:
+      PUBLICAR: ${{ github.event_name != 'pull_request' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: env.PUBLICAR == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Versão sem o prefixo (hermes/v0.42.0 -> 0.42.0) e sha-<sha7>; nunca "latest".
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/hermes-liquibase
+          flavor: latest=false
+          tags: |
+            type=match,pattern=hermes/v(.*),group=1
+            type=sha,prefix=sha-,format=short
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: images/hermes-liquibase
+          platforms: linux/amd64
+          push: ${{ env.PUBLICAR == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: mode=max
+          sbom: true
+      - if: env.PUBLICAR == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      # Assina o digest (o mesmo para todas as tags): as imagens de migração herdam dele.
+      - if: env.PUBLICAR == 'true'
+        run: cosign sign --yes "$IMAGEM@$DIGEST"
+        env:
+          IMAGEM: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+          DIGEST: ${{ steps.build.outputs.digest }}

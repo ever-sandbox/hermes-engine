@@ -1,0 +1,18 @@
+# Overlay dev do exemplo-api com migrações de banco (ADR 0037).
+# Num repositório de produto, o componente fica versionado no próprio repo, em
+# infra/kubernetes/components/liquibase/, e o caminho é ../../../../components/liquibase.
+# Aqui o exemplo usa o componente do engine direto, para não haver duas cópias.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - banco.yaml
+components:
+  - ../../../../../../../../../components/liquibase
+# A promoção do Hermes regrava os dois digests no mesmo PR. O banco.sh troca os dois pelo que
+# construiu ou escolheu (kustomize.images da Application do Argo CD).
+images:
+  - name: docker.io/nginxinc/nginx-unprivileged
+    digest: sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6
+  - name: localhost:5001/exemplo-api-banco
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000

@@ -1,5 +1,10 @@
 # Cluster kind de um nó só: basta para os ambientes de exemplo.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
+# Registries por pasta (/etc/containerd/certs.d): o banco.sh usa para o registry local.
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      config_path = "/etc/containerd/certs.d"
 nodes:
   - role: control-plane

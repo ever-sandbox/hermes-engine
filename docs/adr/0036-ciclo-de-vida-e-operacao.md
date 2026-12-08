@@ -38,7 +38,7 @@ O Hermes segue o que cobra:
 
 - **Trunk-based no engine**: PRs curtos, `Hermes CI` e o E2E hermético como portão da tag
   (**em vigor**, label `e2e`).
-- **Tags imutáveis**: ruleset em `hermes/*` contra mover e apagar. Tags leves, nunca anotadas
+- **Tags imutáveis**: ruleset `hermes-tags` em `hermes/v*` contra apagar, mover e reescrever (**em vigor**). Tags leves, nunca anotadas
   (a v0.38.0 ficou inutilizável por isso).
 - **Org sandbox como homologação**: toda versão passa pelos sandboxes (single, monorepo,
   tutorial) e pelo ciclo até prod antes de sair para a org.
@@ -107,7 +107,7 @@ O `hermes-org.yml` não passa pelos anéis e vale em todos os repositórios no m
 
 **Próximos passos** (cada um no seu PR):
 
-1. Ruleset nas tags `hermes/*`.
+1. ~~Ruleset nas tags `hermes/*`.~~ Já existia (`hermes-tags`).
 2. `hermes.anel` no `hermes-org.yml` e robô de bump que respeita os anéis.
 3. CI com simulação no `.github`.
 4. Quebra-vidro: time, bypass no ruleset e issue de pós-morte.

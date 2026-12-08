@@ -10,7 +10,7 @@ from hermes.adapters.containers import CosignAccess
 from hermes.adapters.worktree import write_output
 from hermes.adapters.yaml_loader import parse_contract
 from hermes.contracts.org_config import HermesOrgConfig
-from hermes.contracts.report import HermesReport
+from hermes.contracts.report import HermesReport, ImageKind
 from hermes.domain.ci_event import EventFacts, delivers
 from hermes.domain.findings import ExitCode
 from hermes.domain.signature import SignerIdentity
@@ -84,7 +84,8 @@ def _sign(args: argparse.Namespace) -> int:
     write_job_outputs(args.report)
     for artifact in signed.artifacts:
         state = "assinada" if artifact.signed else "sem assinatura"
-        sys.stdout.write(f"{artifact.target}: {state}\n")
+        banco = " (banco)" if artifact.kind is ImageKind.MIGRATION else ""
+        sys.stdout.write(f"{artifact.target}{banco}: {state}\n")
     failed = [f for f in signed.findings if f.rule_id == "SIG001"]
     sys.stdout.write("".join(f"{f.severity} {f.rule_id} {f.message}\n" for f in failed))
     return int(signed.exit_code)

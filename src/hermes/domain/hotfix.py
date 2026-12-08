@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from hermes.domain.freeze import PrIdentity
+from hermes.domain.overlay_images import ImageRef, migration_doc, migration_from_doc
 
 __all__ = [
     "HOTFIX_BRANCH_PREFIX",
@@ -108,6 +109,13 @@ class HotfixTarget:
     image: str
     digest: str
     version: str | None = None
+    migration: tuple[str, str] | None = None
+    """(imagem, digest) da imagem de migração do mesmo build (ADR 0037)."""
+
+    @property
+    def ref(self) -> ImageRef:
+        """As imagens do target no formato dos overlays."""
+        return ImageRef(self.image, self.digest, self.migration)
 
 
 @dataclass(frozen=True)
@@ -137,9 +145,9 @@ class HotfixRecord:
         return cls(number=number, created_at=merged_at, posmortem_due=due, **fields)
 
     @property
-    def digests(self) -> dict[str, tuple[str, str]]:
-        """Alvo -> (imagem, digest)."""
-        return {t: (v.image, v.digest) for t, v in self.targets.items()}
+    def digests(self) -> dict[str, ImageRef]:
+        """Alvo -> imagem da aplicação (e a de migração)."""
+        return {t: v.ref for t, v in self.targets.items()}
 
     def overdue(self, now: datetime) -> bool:
         """Pós-mortem vencido: sem URL e passou do prazo."""
@@ -147,11 +155,12 @@ class HotfixRecord:
 
     def to_doc(self) -> dict[str, Any]:
         """Documento YAML do registro."""
-        targets: dict[str, dict[str, str]] = {}
+        targets: dict[str, dict[str, Any]] = {}
         for name, target in sorted(self.targets.items()):
             targets[name] = {"imagem": target.image, "digest": target.digest}
             if target.version:
                 targets[name]["versao"] = target.version
+            targets[name] |= migration_doc(target.migration)
         return {
             "hotfix": self.number,
             "incidente": self.incident,
@@ -186,6 +195,7 @@ class HotfixRecord:
                     str(v["imagem"]),
                     str(v["digest"]),
                     str(v["versao"]) if v.get("versao") else None,
+                    migration_from_doc(v.get("banco")),
                 )
                 for t, v in targets.items()
             },

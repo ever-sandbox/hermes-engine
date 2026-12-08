@@ -10,6 +10,7 @@ from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import FileTree
 from hermes.domain.branding import DEFAULT_BRAND
 from hermes.domain.four_eyes import add_requesters
+from hermes.domain.overlay_images import ImageRef
 from hermes.domain.promotion import EnvSpec, Origin, parse_overlay_path, promotion_branch
 from hermes.domain.rollback import ROLLBACK_PREFIX, rollback_branch
 from hermes.services.candidate import ReleaseContext
@@ -31,7 +32,7 @@ class PromotionCheck:
     def invalid(self, target: str, digest: str, origin: Origin | None) -> str | None:
         """Motivo para o target sair do PR, ou ``None``."""
         origins = {target: origin} if origin is not None else {}
-        rejected = self.ctx.rejected(self.env, {target: ("", digest)}, origins)
+        rejected = self.ctx.rejected(self.env, {target: ImageRef("", digest)}, origins)
         if rejected:
             return rejected[target]
         if self.env.name == self.first:
@@ -39,7 +40,7 @@ class PromotionCheck:
         if self.env.production or self.env.promotes_from is None:
             return None
         there = digests_in(self.tree, self.env.promotes_from).get(target)
-        if there is not None and there[1] == digest:
+        if there is not None and there.digest == digest:
             return None
         return f"{self.env.promotes_from} não está mais com este digest"
 
@@ -92,7 +93,7 @@ def _invalid_targets(files: Mapping[str, str | None], env: str, invalid: Invalid
     tree = _PrTree(files)
     found = digests_in(tree, env)
     origins = origins_in(tree, env, found)
-    reasons = {t: invalid(t, digest, origins.get(t)) for t, (_, digest) in found.items()}
+    reasons = {t: invalid(t, ref.digest, origins.get(t)) for t, ref in found.items()}
     return {t: why for t, why in reasons.items() if why}
 
 

@@ -3,7 +3,8 @@
 Regras, nesta ordem, para cada arquivo alterado:
 
 1. entrada global (``hermes.yml``, ``.github/``, ``global.json`` …) → todos os alvos;
-2. dentro de um alvo → esse alvo (o mais profundo);
+2. dentro de um alvo → esse alvo (o mais profundo); migração em
+   ``infra/database/liquibase/<alvo>/`` → esse alvo (ADR 0037: a imagem de migração é dele);
 3. raiz de bounded context (pasta em ``apps/`` que agrupa targets) → todos os subtargets;
 4. caminho inerte (``docs/``, ``*.md``, ``infra/``, ``observability/`` …) → nenhum alvo;
 5. qualquer outro caminho (não mapeado) → todos os alvos. Na dúvida, roda mais.
@@ -17,6 +18,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 
+from hermes.domain.database import folder_owner
 from hermes.domain.targets import Target, owner_of
 
 __all__ = [
@@ -90,8 +92,13 @@ def _direct(
 ) -> dict[str, list[str]]:
     reasons: dict[str, list[str]] = {}
     everyone = [t.id for t in targets]
+    ids = {t.id for t in targets}
     for path in sorted(changed):
         owner = owner_of(path, targets)
+        migrated = folder_owner(path)
+        if migrated in ids:
+            reasons.setdefault(str(migrated), []).append(f"migração de banco alterada: {path}")
+            continue
         if _matches(path, ALWAYS_INERT):
             continue
         if _matches(path, global_inputs):

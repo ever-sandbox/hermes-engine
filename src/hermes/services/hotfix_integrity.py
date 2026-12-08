@@ -16,7 +16,8 @@ from hermes.domain.findings import Finding
 from hermes.domain.hotfix import HOTFIX_BRANCH_PREFIX, HotfixRecord, parse_record_path
 from hermes.domain.hotfix_rules import integrity_finding
 from hermes.domain.maintenance import is_line_ref
-from hermes.domain.promotion import origin_path, overlay_path, with_image_digest
+from hermes.domain.overlay_images import ImageRef
+from hermes.domain.promotion import origin_path, overlay_path, with_images
 
 __all__ = ["UrgentPr", "verify_urgent_pr"]
 
@@ -82,13 +83,13 @@ def _doc(read: Reader, path: str) -> dict[str, Any] | None:
     return doc if isinstance(doc, dict) else None
 
 
-def _is_promotion(pr: UrgentPr, path: str, image: str, digest: str, target: str) -> bool:
-    """O overlay é o da base só com a imagem do registro (o que o Hermes grava)?"""
+def _is_promotion(pr: UrgentPr, path: str, ref: ImageRef, target: str) -> bool:
+    """O overlay é o da base só com as imagens do registro (o que o Hermes grava)?"""
     head, base = _doc(pr.read_head, path), _doc(pr.read_base, path)
     if head is None or base is None:
         return False
-    filled = {**with_image_digest(head, image, digest, target), "images": head.get("images")}
-    return filled == with_image_digest(base, image, digest, target)
+    filled = {**with_images(head, ref, target), "images": head.get("images")}
+    return filled == with_images(base, ref, target)
 
 
 def _file_problems(record: HotfixRecord, pr: UrgentPr) -> list[str]:
@@ -99,8 +100,8 @@ def _file_problems(record: HotfixRecord, pr: UrgentPr) -> list[str]:
         for path in pr.changed
         if parse_record_path(path) is None and path not in allowed
     ]
-    for target, (image, digest) in sorted(record.digests.items()):
-        if not _is_promotion(pr, overlay_path(target, env), image, digest, target):
+    for target, ref in sorted(record.digests.items()):
+        if not _is_promotion(pr, overlay_path(target, env), ref, target):
             problems.append(f"overlay de {target} em {env} difere do registro")
     return problems
 

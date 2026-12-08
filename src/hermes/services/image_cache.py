@@ -85,7 +85,9 @@ def _origins(tree: FileTree, env: str) -> dict[str, Origin]:
         origins = origins_in(tree, env, digests)
     except (ContractError, AttributeError, KeyError, TypeError, ValueError):
         return {}  # arquivo ilegível não prova nada
-    return {t: o for t, o in origins.items() if o.target == t and digests[t] == (o.image, o.digest)}
+    return {
+        t: o for t, o in origins.items() if o.target == t and digests[t][:2] == (o.image, o.digest)
+    }
 
 
 def ignored_finding(target: str, digest: str) -> Finding:

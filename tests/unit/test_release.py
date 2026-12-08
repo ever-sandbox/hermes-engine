@@ -3,6 +3,7 @@ from typing import Any
 
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
+from hermes.domain.overlay_images import ImageRef
 from hermes.domain.promotion import overlay_path
 from hermes.domain.release import (
     Acceptance,
@@ -49,8 +50,10 @@ def test_domain_numbers_paths_and_manifest() -> None:
     files = [candidate_path(1), candidate_path(7), acceptance_path(7), "x.yaml"]
     assert next_candidate_number(files) == 8
     assert parse_acceptance_path(acceptance_path(7)) == 7
-    assert differing_digests({"a": (IMG, D1), "b": (IMG, D2)}, {"a": (IMG, D1)}) == {"b": (IMG, D2)}
-    cand = Candidate(3, "homolog", "prod", "c" * 40, {"a": (IMG, D2)})
+    assert differing_digests(
+        {"a": ImageRef(IMG, D1), "b": ImageRef(IMG, D2)}, {"a": ImageRef(IMG, D1)}
+    ) == {"b": ImageRef(IMG, D2)}
+    cand = Candidate(3, "homolog", "prod", "c" * 40, {"a": ImageRef(IMG, D2)})
     assert Candidate.from_doc(cand.to_doc()) == cand
     assert len(manifest_hash("x")) == 64
 
@@ -80,7 +83,9 @@ def test_nothing_to_release_when_prod_already_has_digests(tmp_path: Path) -> Non
 
 
 def _candidate_repo(tmp_path: Path) -> str:
-    text = dump_yaml(Candidate(1, "homolog", "prod", "c" * 40, {"apps-api": (IMG, D2)}).to_doc())
+    text = dump_yaml(
+        Candidate(1, "homolog", "prod", "c" * 40, {"apps-api": ImageRef(IMG, D2)}).to_doc()
+    )
     _write(tmp_path, candidate_path(1), text)
     return text
 
@@ -136,7 +141,7 @@ def test_new_candidate_waits_for_acceptance() -> None:
 
 def _prod_change(acc_hash: str | None = None) -> ReleaseCheck:
     manifest = dump_yaml(
-        Candidate(1, "homolog", "prod", "c" * 40, {"apps-api": (IMG, D2)}).to_doc()
+        Candidate(1, "homolog", "prod", "c" * 40, {"apps-api": ImageRef(IMG, D2)}).to_doc()
     )
     acc = Acceptance(1, acc_hash or manifest_hash(manifest), 41, ("ana",))
     prod = overlay_path("apps-api", "prod")
@@ -154,3 +159,25 @@ def test_prod_digest_must_come_from_accepted_candidate() -> None:
     prod = overlay_path("apps-api", "prod")
     manual = _check({}, {prod: _overlay(D1)}, [prod])
     assert _rules(ReleasePRs(approved), manual) == ["REL002"]
+
+
+BANCO = f"{IMG}-banco"
+D3 = "sha256:" + "3" * 64
+
+
+def _prod_with_migration(accepted: str, overlay: str) -> ReleaseCheck:
+    ref = ImageRef(IMG, D2, (BANCO, accepted))
+    manifest = dump_yaml(Candidate(1, "homolog", "prod", "c" * 40, {"apps-api": ref}).to_doc())
+    acc = Acceptance(1, manifest_hash(manifest), 41, ("ana",))
+    prod = overlay_path("apps-api", "prod")
+    base = {candidate_path(1): manifest}
+    images = _overlay(D2) + f"- name: {BANCO}\n  digest: {overlay}\n"
+    head = {**base, prod: images, acceptance_path(1): dump_yaml(acc.to_doc())}
+    return _check(base, head, [prod, acceptance_path(1)])
+
+
+def test_prod_migration_digest_comes_from_the_same_accepted_candidate() -> None:
+    """ADR 0037: a imagem de migração da candidata aceita entra; outra, não (REL002)."""
+    approved = ReleasePRs([("ana", "APPROVED")])
+    assert _rules(approved, _prod_with_migration(D3, D3)) == []
+    assert _rules(approved, _prod_with_migration(D3, D1)) == ["REL002"]

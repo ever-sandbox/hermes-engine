@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 from hermes.adapters.containers import ContainerRunner, CosignAccess, RunResult
 from hermes.adapters.yaml_loader import load_yaml
-from hermes.contracts.report import Artifact, GateResult
+from hermes.contracts.report import Artifact, GateResult, ImageKind
 from hermes.domain.findings import Finding, FindingClass
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.logs import summarize_log
@@ -111,12 +111,19 @@ def _binding(artifact: Artifact) -> ImageBinding | None:
     return ImageBinding(artifact.target, content) if content else None
 
 
+def _what(artifact: Artifact) -> str:
+    if artifact.kind is ImageKind.MIGRATION:
+        return "assinatura da imagem de migração"
+    return "assinatura da imagem"
+
+
 async def _sign(
     runner: ContainerRunner, job: SignatureJob, identity: SignerIdentity
 ) -> tuple[list[Artifact], list[Judged]]:
     async def sign(artifact: Artifact) -> RunResult:
         ref, binding = f"{artifact.image}@{artifact.digest}", _binding(artifact)
-        if artifact.target not in job.reused:
+        # A imagem de migração é sempre construída nesta execução (ADR 0037): assina sempre.
+        if artifact.kind is ImageKind.MIGRATION or artifact.target not in job.reused:
             return await runner.cosign(sign_args(ref, identity, binding), ref, job.access)
         if binding is None:
             return RunResult(False, -1, "imagem reaproveitada sem hash de conteúdo", 0)
@@ -125,7 +132,7 @@ async def _sign(
 
     results = await asyncio.gather(*(sign(a) for a in job.artifacts))
     judged = [
-        _judge(job, a.target, r, "SIG001", "assinatura da imagem")
+        _judge(job, a.target, r, "SIG001", _what(a))
         for a, r in zip(job.artifacts, results, strict=True)
     ]
     kept = [

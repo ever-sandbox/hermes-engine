@@ -21,6 +21,7 @@ from hermes.adapters.yaml_loader import ContractError, load_yaml
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.four_eyes import EyesMode
+from hermes.domain.overlay_images import released_digests
 from hermes.domain.promotion import parse_overlay_path
 from hermes.domain.release import (
     NEW_VERSION_HINT,
@@ -165,7 +166,7 @@ def _accepted_digests(prs: PullRequests, check: ReleaseCheck, env: str) -> set[t
         if acc.manifest_sha256 != manifest_hash(manifest) or cand.target != env:
             continue
         if _acceptance_valid(prs, check, acc):
-            allowed |= {(t, d) for t, (_, d) in cand.digests.items()}
+            allowed |= {(t, d) for t, ref in cand.digests.items() for d in released_digests(ref)}
     return allowed
 
 

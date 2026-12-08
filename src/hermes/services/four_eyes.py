@@ -75,7 +75,7 @@ def delivered_digests(
 
 
 def _digests(tree: FileTree, env: str) -> dict[str, str]:
-    return {t: digest for t, (_, digest) in digests_in(tree, env).items()}
+    return {t: ref.digest for t, ref in digests_in(tree, env).items()}
 
 
 def _origin(tree: FileTree, path: str) -> Origin | None:
@@ -108,7 +108,7 @@ class CodeHistory:
     def candidate_eyes(self, prs: PullRequests, candidate: Candidate) -> Eyes:
         """Regra para aceitar uma candidata."""
         env = candidate.target
-        items = [Delivered(t, env, digest) for t, (_, digest) in candidate.digests.items()]
+        items = [Delivered(t, env, ref.digest) for t, ref in candidate.digests.items()]
         return self.eyes(prs, items)
 
     def code(self, prs: PullRequests, items: Sequence[Delivered]) -> Code:

@@ -18,8 +18,7 @@ from hermes.adapters.github import GitHubClient, GitHubError, client_from_env
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.github_releases import Releases
 from hermes.adapters.worktree import Worktree, write_output
-from hermes.adapters.yaml_loader import ContractError, load_contract
-from hermes.contracts.repo_config import HermesRepoConfig
+from hermes.adapters.yaml_loader import ContractError
 from hermes.contracts.report import HermesReport
 from hermes.domain.branch_protection import LINE_CHECK
 from hermes.domain.ci_event import DELIVERED, EventFacts, delivers, needs_verdict
@@ -30,10 +29,9 @@ from hermes.domain.gate_jobs import JOB_GATES, POLICY_JOB
 from hermes.domain.hotfix import is_hermes_hotfix
 from hermes.domain.levels import Gate
 from hermes.domain.org_setup import REQUIRED_CHECK
-from hermes.domain.signature import SignerIdentity
 from hermes.domain.tokens import fallback_warning
 from hermes.entrypoints.actions_log import planned_gates, print_evidence
-from hermes.entrypoints.database_context import database_pr_findings
+from hermes.entrypoints.database_context import database_config_findings, database_pr_findings
 from hermes.entrypoints.event_context import (
     brand,
     changed_files,
@@ -46,6 +44,7 @@ from hermes.entrypoints.event_context import (
     run_url,
     trusted_repo_text,
 )
+from hermes.entrypoints.exec_context import exec_options
 from hermes.entrypoints.live_pr import live_facts
 from hermes.entrypoints.loosening_context import cycle_loosening, org_approvers
 from hermes.entrypoints.maintenance_context import (
@@ -70,7 +69,6 @@ from hermes.entrypoints.trunk_context import trunk_pr_findings
 from hermes.services.app_setup import REFUSED
 from hermes.services.approvals import ProductionChange, production_findings
 from hermes.services.ci_run import CiContext, run_ci
-from hermes.services.execute import ExecOptions
 from hermes.services.freeze import FreezeCheck, frozen_environment_findings
 from hermes.services.hotfix_rules import HotfixCheck, hotfix_findings, overdue_warning
 from hermes.services.infra import aborted_report, infra_finding
@@ -87,24 +85,6 @@ __all__ = ["register"]
 
 OrgText = tuple[str | None, str]
 """Conteúdo do hermes-org.yml (ou ``None``) e de onde veio."""
-
-
-def _exec_options(
-    args: argparse.Namespace, facts: EventFacts, engine_repo: str | None, line_ok: bool = False
-) -> ExecOptions | None:
-    if not args.execute:
-        return None
-    product = load_contract(args.repo / "hermes.yml", HermesRepoConfig).produto
-    slug = os.environ.get("GITHUB_REPOSITORY", "local/repo")
-    return ExecOptions(
-        product=product,
-        head_sha=facts.head_sha,
-        registry=args.registry,
-        publish=(facts.trusted or line_ok) and bool(args.registry),
-        username=os.environ.get("GITHUB_ACTOR", "hermes"),
-        token=os.environ.get("GITHUB_TOKEN"),
-        signer=SignerIdentity(engine_repo, slug, facts.default_branch) if engine_repo else None,
-    )
 
 
 def _approval_findings(
@@ -274,6 +254,7 @@ def _rules(
         [
             *trunk_pr_findings(args, facts, org, trusted, partial(_check_state, slug)),
             *database_pr_findings(args, facts, org, trusted),
+            *database_config_findings(args.repo, org, trusted),
         ]
         if gate in {None, POLICY_JOB}
         else []
@@ -296,7 +277,8 @@ def _evaluate(args: argparse.Namespace) -> int:
     trusted = line.main_text if line else trusted_repo_text(args, facts)
     render, extra = _rules(args, facts, line, (org, org_source), slug)
     line_ok = line is not None and line.may_publish(extra)
-    exec_options = _exec_options(args, facts, engine_repo(org, org_source), line_ok)
+    banco = ((org, org_source), trusted)
+    exec_opts = exec_options(args, facts, engine_repo(org, org_source), banco, line_ok)
     ctx = CiContext(
         slug,
         facts,
@@ -304,7 +286,7 @@ def _evaluate(args: argparse.Namespace) -> int:
         run_url(),
         floor,
         policy,
-        exec_options,
+        exec_opts,
         extra,
         line.run() if line else None,
         line_checks_enabled(trusted, (org, org_source)),

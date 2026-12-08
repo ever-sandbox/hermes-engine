@@ -233,8 +233,8 @@ def promotion_body(
 def candidate_rows(candidate: Candidate) -> list[ImageRow]:
     """Imagens congeladas na candidata, com a versão de cada target."""
     return [
-        ImageRow(t, image, digest, candidate.versions.get(t))
-        for t, (image, digest) in candidate.digests.items()
+        ImageRow(t, ref.image, ref.digest, candidate.versions.get(t))
+        for t, ref in candidate.digests.items()
     ]
 
 

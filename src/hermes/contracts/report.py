@@ -22,6 +22,7 @@ __all__ = [
     "FindingModel",
     "GateResult",
     "HermesReport",
+    "ImageKind",
     "Plan",
     "RunInfo",
     "SbomInfo",
@@ -42,6 +43,13 @@ class Event(StrEnum):
     SCHEDULE = "schedule"
     DISPATCH = "dispatch"
     LOCAL = "local"
+
+
+class ImageKind(StrEnum):
+    """Papel da imagem publicada: a aplicação do target ou as migrações de banco (ADR 0037)."""
+
+    APP = "app"
+    MIGRATION = "migration"
 
 
 class EngineInfo(StrictModel):
@@ -125,6 +133,8 @@ class Artifact(StrictModel):
     """Versão SemVer do target neste build (ADR 0013)."""
     content_hash: str | None = None
     """Hash do conteúdo que a main construiu: vínculo do cache (ADR 0029). Linha não tem."""
+    kind: ImageKind = ImageKind.APP
+    """``migration``: a imagem ``<target>-banco`` com as migrações do target (ADR 0037)."""
 
 
 class VersionInfo(StrictModel):

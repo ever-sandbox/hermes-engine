@@ -24,6 +24,7 @@ from hermes.adapters.yaml_loader import parse_contract
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import Artifact
 from hermes.domain.ci_event import EventFacts
+from hermes.domain.overlay_images import ImageRef
 from hermes.domain.promotion import overlay_path
 from hermes.services.candidate import ReleaseContext
 from hermes.services.catch_up import CatchUp, catch_up
@@ -195,9 +196,9 @@ class World:
         )
 
     def hooks(self, tip: str) -> PromoteHooks:
-        def smoke(env: str, digests: dict[str, tuple[str, str]]) -> list[SmokeResult]:
+        def smoke(env: str, digests: dict[str, ImageRef]) -> list[SmokeResult]:
             self.smoked += [f"{t}@{env}" for t in sorted(digests)]
-            return [SmokeResult(t, d not in self.broken, "x") for t, (_, d) in digests.items()]
+            return [SmokeResult(t, d not in self.broken, "x") for t, (_, d, _) in digests.items()]
 
         def rollback(env: Any, targets: list[str], reason: str) -> list[str]:
             found = load_quarantine(self.repo, tip)
@@ -265,7 +266,7 @@ class World:
         return str(self.hub._pull(number).get("body", ""))
 
     def deployed(self, env: str) -> dict[str, str]:
-        return {t: d for t, (_, d) in digests_in(Worktree(self.root), env).items()}
+        return {t: ref.digest for t, ref in digests_in(Worktree(self.root), env).items()}
 
     def built(self, target: str, sha: str | None = None) -> str:
         """Digest que o build do target dá no commit."""

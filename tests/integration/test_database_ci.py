@@ -166,3 +166,29 @@ def test_rules_off_skip_everything(api: Api, repo: Path, monkeypatch: pytest.Mon
     _on_main(repo, "hermes.yml", HERMES_YML + "banco: {regras: desligado}\n", "chore: off")
     report = _run(api, repo, monkeypatch, {MASTER: _changelog(CLIENTES.replace("ana", "bia"))})
     assert _db(report) == {}
+
+
+def _deployable(repo: Path) -> None:
+    _on_main(repo, "apps/backend/loja-api/Dockerfile", "FROM scratch\n", "feat: loja-api")
+    _on_main(repo, "apps/backend/loja-api/Api.csproj", "<Project/>\n", "feat: loja-api")
+
+
+def test_target_with_migrations_and_no_base_image_warns_db006(
+    api: Api, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Target implantável com migrações e sem banco.imagem_base: aviso, não reprova."""
+    _deployable(repo)
+    report = _run(api, repo, monkeypatch, {"apps/backend/loja-api/x.txt": "x\n"})
+    db006 = next(f for f in report.findings if f.rule_id == "DB006")
+    assert db006.severity is Severity.WARN  # aviso: nunca reprova sozinho
+    assert "loja-api" in db006.message
+
+
+def test_base_image_from_the_repo_silences_db006(
+    api: Api, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    banco = "banco: {imagem_base: 'ghcr.io/acme/hermes-liquibase:0.42.0'}\n"
+    _on_main(repo, "hermes.yml", HERMES_YML + banco, "chore: imagem base")
+    _deployable(repo)
+    report = _run(api, repo, monkeypatch, {"apps/backend/loja-api/x.txt": "x\n"})
+    assert "DB006" not in {f.rule_id for f in report.findings}

@@ -11,6 +11,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from hermes.domain.deployments import NO_DEPLOY_CHECK, DeployCheck
+from hermes.domain.overlay_images import (
+    ImageRef,
+    is_app_image,
+    is_migration_image,
+    migration_doc,
+    migration_from_doc,
+)
 
 __all__ = [
     "ORIGIN_FILE",
@@ -27,6 +34,7 @@ __all__ = [
     "promotion_branch",
     "valid_approvers",
     "with_image_digest",
+    "with_images",
 ]
 
 OVERLAY_ROOT = "infra/kubernetes/kustomize"
@@ -72,6 +80,8 @@ class Origin:
     """Versão SemVer do target no build do digest (ADR 0013)."""
     content_hash: str | None = None
     """Hash do conteúdo que gerou o digest: sem assinatura, é a prova do cache (ADR 0029)."""
+    migration: tuple[str, str] | None = None
+    """(imagem, digest) da imagem de migração do mesmo build (ADR 0037); ``None`` = sem banco."""
 
     def to_doc(self) -> dict[str, Any]:
         """Documento do ``hermes-origem.yaml``."""
@@ -85,6 +95,7 @@ class Origin:
             **({"candidata": self.candidate} if self.candidate is not None else {}),
             **({"versao": self.version} if self.version else {}),
             **({"hash_conteudo": self.content_hash} if self.content_hash else {}),
+            **migration_doc(self.migration),
         }
 
     @classmethod
@@ -100,6 +111,7 @@ class Origin:
             candidate=int(doc["candidata"]) if doc.get("candidata") is not None else None,
             version=str(doc["versao"]) if doc.get("versao") else None,
             content_hash=str(doc["hash_conteudo"]) if doc.get("hash_conteudo") else None,
+            migration=migration_from_doc(doc.get("banco")),
         )
 
 
@@ -147,18 +159,25 @@ def promotion_branch(env: str, sha: str) -> str:
 
 
 def _same_target(name: str, image: str, target: str | None) -> bool:
-    """Entrada do mesmo alvo: mesmo nome, ou o nome antigo ``<produto>-<alvo>`` (até a v0.19)."""
+    """Entrada da mesma imagem: mesmo nome ou, com ``target``, outro nome do mesmo papel.
+
+    A aplicação e a migração (``<target>-banco``, ADR 0037) são papéis distintos: trocar uma
+    nunca apaga a outra. A da aplicação aceita o nome antigo ``<produto>-<alvo>`` (até a v0.19);
+    a de migração, o mesmo nome em outro registry."""
     if name == image:
         return True
-    last = name.rsplit("/", 1)[-1]
-    return target is not None and (last == target or last.endswith(f"-{target}"))
+    if target is None:
+        return False
+    if is_migration_image(image, target):
+        return is_migration_image(name, target)
+    return is_app_image(name, target)
 
 
 def with_image_digest(
     doc: Mapping[str, Any] | None, image: str, digest: str, target: str | None = None
 ) -> dict[str, Any]:
     """Kustomization com a imagem apontando para o digest (sem ``newTag``). Com ``target``,
-    a entrada antiga do mesmo alvo (outro nome de imagem) é substituída."""
+    a entrada antiga do mesmo alvo e do mesmo papel (outro nome de imagem) é substituída."""
     result: dict[str, Any] = dict(doc or {})
     result.setdefault("apiVersion", "kustomize.config.k8s.io/v1beta1")
     result.setdefault("kind", "Kustomization")
@@ -170,6 +189,16 @@ def with_image_digest(
     ]
     images.append({"name": image, "digest": digest})
     result["images"] = sorted(images, key=lambda i: str(i["name"]))
+    return result
+
+
+def with_images(doc: Mapping[str, Any] | None, ref: ImageRef, target: str) -> dict[str, Any]:
+    """Kustomization com os dois digests do target: aplicação e, se houver, migração.
+
+    Sem migração em ``ref``, a entrada de migração que o overlay já tem fica como está."""
+    result = with_image_digest(doc, ref.image, ref.digest, target)
+    if ref.migration is not None:
+        result = with_image_digest(result, *ref.migration, target)
     return result
 
 

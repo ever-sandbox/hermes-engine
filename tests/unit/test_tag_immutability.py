@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from hermes.adapters.containers import RunResult
+from hermes.domain.overlay_images import ImageRef
 from hermes.domain.registry import TagState, is_registry_failure, tag_status
 from hermes.domain.release import Candidate
 from hermes.services import release_tags
@@ -94,7 +95,9 @@ def test_movable_only_while_the_manifest_is_not_on_main(
 ) -> None:
     items: list[ImageTag] = []
     monkeypatch.setattr(release_tags, "tag_images", lambda _r, found, _a: items.extend(found) or [])
-    candidate = Candidate(3, "hml", "prod", "c" * 40, {"loja-api": ("ghcr.io/acme/loja-api", B)})
+    candidate = Candidate(
+        3, "hml", "prod", "c" * 40, {"loja-api": ImageRef("ghcr.io/acme/loja-api", B)}
+    )
     tag_candidate(
         Path(), candidate, None, lambda path: on_main and path.endswith("candidata-3.yaml")
     )

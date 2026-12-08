@@ -10,13 +10,14 @@ from dataclasses import dataclass, field
 
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import FileTree
-from hermes.contracts.report import HermesReport
+from hermes.contracts.report import HermesReport, ImageKind
 from hermes.domain.notifications import Notice, approval_pending
+from hermes.domain.overlay_images import ImageRef
 from hermes.domain.promotion import EnvSpec, Origin, promotion_branch
 from hermes.domain.release import differing_digests
 from hermes.domain.trail import StageKind
 from hermes.services.candidate import ReleaseContext, no_longer_valid
-from hermes.services.overlays import HermesPr, digests_in, env_versions, overlay_files
+from hermes.services.overlays import HermesPr, built_refs, digests_in, env_versions, overlay_files
 from hermes.services.pr_texts import (
     Extras,
     ImageRow,
@@ -35,7 +36,7 @@ class Move:
     """O que levar para ``env``: digests, de onde vieram e a origem de cada um."""
 
     env: EnvSpec
-    digests: Mapping[str, tuple[str, str]]  # alvo -> (imagem, digest)
+    digests: Mapping[str, ImageRef]  # alvo -> imagem da aplicação (e a de migração)
     origin: str
     origins: Mapping[str, Origin] = field(default_factory=dict)
     source: str = ""
@@ -47,7 +48,11 @@ class Move:
 
 
 def report_origins(report: HermesReport, digests: Mapping[str, object]) -> dict[str, Origin]:
-    """Origem de cada imagem construída neste build (só dos targets em ``digests``)."""
+    """Origem de cada imagem construída neste build (só dos targets em ``digests``), com a
+    imagem de migração do mesmo build (ADR 0037)."""
+    migrations = {
+        t: ref.migration for t, ref in built_refs(report.artifacts).items() if ref.migration
+    }
     return {
         a.target: Origin(
             a.target,
@@ -58,9 +63,10 @@ def report_origins(report: HermesReport, digests: Mapping[str, object]) -> dict[
             a.signed,
             version=a.version,
             content_hash=a.content_hash,
+            migration=migrations.get(a.target),
         )
         for a in report.artifacts
-        if a.target in digests
+        if a.target in digests and a.kind is ImageKind.APP
     }
 
 
@@ -131,13 +137,13 @@ def _out_of_build(missing: frozenset[str], move: Move) -> dict[str, str]:
 
 def _rows(
     move: Move,
-    changes: Mapping[str, tuple[str, str]],
+    changes: Mapping[str, ImageRef],
     left_out: Mapping[str, str],
     before: Mapping[str, str],
 ) -> list[ImageRow]:
     rows = [
-        ImageRow(t, image, digest, o.version if (o := move.origins.get(t)) else None)
-        for t, (image, digest) in changes.items()
+        ImageRow(t, ref.image, ref.digest, o.version if (o := move.origins.get(t)) else None)
+        for t, ref in changes.items()
     ]
     return with_before(rows, before) + left_out_rows(left_out)
 
@@ -147,7 +153,7 @@ def _body(move: Move, ctx: ReleaseContext, rows: Sequence[ImageRow], sha: str) -
     return promotion_body(ctx.brand, move.env, move.origin, sha, rows, extras)
 
 
-def _pending(move: Move, changes: Mapping[str, tuple[str, str]]) -> Notice:
+def _pending(move: Move, changes: Mapping[str, ImageRef]) -> Notice:
     """Promoção que espera alguém: aprovação de produção ou o merge manual do ambiente."""
     approvers = move.env.approvers if move.env.production else ()
     kind = "Promoção para produção" if move.env.production else "Promoção manual"

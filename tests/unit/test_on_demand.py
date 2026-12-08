@@ -10,6 +10,7 @@ from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import dump_yaml
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.findings import ExitCode
+from hermes.domain.overlay_images import ImageRef
 from hermes.domain.promotion import Origin, origin_path, overlay_path
 from hermes.domain.release import Candidate, candidate_path
 from hermes.services.candidate import ReleaseContext
@@ -200,7 +201,7 @@ def test_production_destination_opens_the_candidate(tmp_path: Path) -> None:
     assert set(prs.files) == {candidate_path(1)}
     assert "@maria" in prs.bodies[0]
     assert result.lines[-1] == "rc.1 gravada"
-    assert tagged[0].digests == {"apps-api": ("ghcr.io/acme/apps-api", D2)}
+    assert tagged[0].digests == {"apps-api": ImageRef("ghcr.io/acme/apps-api", D2)}
 
 
 def test_open_pr_on_the_same_branch_is_updated_not_duplicated(tmp_path: Path) -> None:

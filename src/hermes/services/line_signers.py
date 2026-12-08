@@ -10,6 +10,7 @@ from functools import partial
 from hermes.adapters.git import GitRepo
 from hermes.adapters.worktree import Worktree
 from hermes.domain.maintenance import parse_line
+from hermes.domain.overlay_images import released_digests
 from hermes.services.hotfix_rules import records_in
 
 __all__ = ["line_digests"]
@@ -26,5 +27,6 @@ def line_digests(repo: GitRepo, base: str | None, head: Worktree | None) -> Mapp
         digest: record.line
         for record in records
         if parse_line(record.line) is not None
-        for _, digest in record.digests.values()
+        for ref in record.digests.values()
+        for digest in released_digests(ref)
     }

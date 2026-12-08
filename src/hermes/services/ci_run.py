@@ -39,6 +39,7 @@ from hermes.domain.recipes import SBOM_FILE
 from hermes.domain.source_scope import versioned_outputs
 from hermes.domain.status import CacheStatus, CheckStatus
 from hermes.domain.targets import Target, discover_targets
+from hermes.domain.trunk import waive_trunk
 from hermes.domain.waiving import waive
 from hermes.services.config_validation import overlay_image_findings
 from hermes.services.execute import (
@@ -249,7 +250,8 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
         facts.trusted and ctx.exec_options is not None and ctx.exec_options.publish,
     )
     outcome = make_plan(repo, facts.base_sha, facts.head_sha, today, policy)
-    findings = [*validate_worktree(tree, None, today), *outcome.findings, *ctx.extra_findings]
+    extra = waive_trunk(ctx.extra_findings, outcome.waivers)
+    findings = [*validate_worktree(tree, None, today), *outcome.findings, *extra]
     enforcement = dict(outcome.security.effective_gates())
     executed: tuple[GateResult, ...] = ()
     artifacts: tuple[Artifact, ...] = ()

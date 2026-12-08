@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from hermes.domain.findings import Finding, FindingClass, Severity
+from hermes.domain.trunk import TrunkPolicy, trunk_loosened
 
 __all__ = ["CycleView", "EnvView", "HotfixView", "loosened", "loosening_finding"]
 
@@ -49,6 +50,8 @@ class CycleView:
     smoke_checks: Mapping[str, bool] = field(default_factory=dict)
     """Target -> o check confere o conteúdo da resposta (``contem``)?"""
     dev_until: date | None = None
+    trunk: TrunkPolicy = field(default_factory=TrunkPolicy)
+    """Garantias trunk-based efetivas (org + repo, ADR 0035)."""
 
 
 def _wider(before: People, after: People) -> bool:
@@ -133,7 +136,12 @@ def loosened(base: CycleView, head: CycleView, targets: Collection[str]) -> list
     found += [f"descongela {name}" for name in thawed]
     if head.lines and not base.lines:
         found.append("liga as linhas de manutenção")
-    return [*found, *_smoke_checks(base, head, targets), *_dev_mode(base.dev_until, head.dev_until)]
+    found += _smoke_checks(base, head, targets)
+    return [
+        *found,
+        *_dev_mode(base.dev_until, head.dev_until),
+        *trunk_loosened(base.trunk, head.trunk),
+    ]
 
 
 def loosening_finding(

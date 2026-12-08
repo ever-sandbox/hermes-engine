@@ -208,3 +208,12 @@ def test_outbox_only_keeps_enabled_events() -> None:
     outbox.add(failure("main", "x"))
     assert [n.event for n in outbox.notices] == [F]
     assert not outbox.wants(P)
+
+
+def test_main_failure_names_the_commit_and_how_to_unlock() -> None:
+    """ADR 0035: com a main vermelha só entram fix/revert; o aviso já diz qual revert fazer."""
+    notice = failure("build e gates na main", "1 gate falhou", (), ("a" * 40, "feat: quebra (#7)"))
+    facts = dict(notice.facts)
+    assert facts["Commit"] == "aaaaaaa feat: quebra (#7)"
+    assert facts["Para destravar"].startswith("git revert aaaaaaa num PR 'revert: ...'")
+    assert "Commit" not in dict(failure("smoke", "x").facts)

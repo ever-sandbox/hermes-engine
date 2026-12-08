@@ -305,6 +305,35 @@ class GitRepo:
         """Primeira linha da mensagem do commit."""
         return self._run("log", "-1", "--format=%s", rev).strip()
 
+    def numstat(self, base: str, head: str) -> tuple[tuple[str, int | None], ...]:
+        """(arquivo, linhas acrescentadas + removidas) de ``base...head`` (desde o ancestral
+        comum). Binário = ``None``."""
+        out = self._run("diff", "--numstat", "--no-renames", "-z", f"{base}...{head}")
+        found: list[tuple[str, int | None]] = []
+        for item in out.split("\0"):
+            added, _, rest = item.lstrip("\n").partition("\t")
+            deleted, _, path = rest.partition("\t")
+            if not path:
+                continue
+            binary = added == "-" or deleted == "-"
+            found.append((path, None if binary else int(added) + int(deleted)))
+        return tuple(found)
+
+    def author_times(self, base: str, head: str) -> tuple[int, ...]:
+        """Data de autoria (segundos desde 1970) de cada commit de ``base..head``. Rebase
+        preserva a autoria: é ela que diz quando o trabalho começou."""
+        out = self._run("log", "--format=%at", f"{base}..{head}")
+        return tuple(int(x) for x in out.split())
+
+    def timeline(self, rev: str, since: int) -> tuple[tuple[str, int, str], ...]:
+        """(commit, data, assunto) da linha principal de ``rev`` desde ``since`` (segundos desde
+        1970), do mais antigo para o mais novo."""
+        out = self._run(
+            "log", "--first-parent", f"--since={since}", "--format=%H%x00%ct%x00%s", rev
+        )
+        rows = (line.split("\0", 2) for line in out.splitlines() if line)
+        return tuple(reversed([(sha, int(ts), subject) for sha, ts, subject in rows]))
+
 
 @dataclass(frozen=True)
 class GitTree:

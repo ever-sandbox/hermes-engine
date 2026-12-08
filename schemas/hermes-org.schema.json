@@ -338,6 +338,94 @@
       "title": "TeamsNotifications",
       "type": "object"
     },
+    "TrunkConfig": {
+      "additionalProperties": false,
+      "description": "Garantias trunk-based (ADR 0035). Vazio herda: org, depois o ``hermes.yml``; sem nenhum,\nos padrões abaixo, em ``warn``.",
+      "properties": {
+        "branch_idade_max_dias": {
+          "anyOf": [
+            {
+              "maximum": 60,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "TBD001: dias desde o commit mais antigo. Padrão: 3.",
+          "title": "Branch Idade Max Dias"
+        },
+        "ignorar": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Globs que não contam no tamanho do PR (** atravessa pastas). Substitui a lista padrão (lockfiles e **/generated/**).",
+          "title": "Ignorar"
+        },
+        "main_vermelha": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrunkMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "TBD003: PR que não é fix/revert com a main vermelha. Padrão: warn."
+        },
+        "modo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrunkMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "TBD001 (branch longa) e TBD002 (PR grande): warn avisa, block reprova, desligado não avalia. Padrão: warn."
+        },
+        "pr_linhas_max": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 50,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "TBD002: linhas acrescentadas + removidas. Padrão: 400.",
+          "title": "Pr Linhas Max"
+        }
+      },
+      "title": "TrunkConfig",
+      "type": "object"
+    },
+    "TrunkMode": {
+      "description": "Rigor de uma garantia: ``warn`` avisa, ``block`` reprova, ``desligado`` não avalia.",
+      "enum": [
+        "desligado",
+        "warn",
+        "block"
+      ],
+      "title": "TrunkMode",
+      "type": "string"
+    },
     "WaiverPolicy": {
       "additionalProperties": false,
       "description": "Limites para exceções (waivers).",
@@ -456,6 +544,17 @@
         "modo_minimo": "observe",
         "nivel_minimo": "wood"
       }
+    },
+    "trunk": {
+      "$ref": "#/$defs/TrunkConfig",
+      "default": {
+        "branch_idade_max_dias": null,
+        "ignorar": null,
+        "main_vermelha": null,
+        "modo": null,
+        "pr_linhas_max": null
+      },
+      "description": "Padrão da org para as garantias trunk-based (ADR 0035); o hermes.yml sobrescreve. Só adicione depois que todos os repos usarem um engine que conheça o campo."
     },
     "version": {
       "const": 1,

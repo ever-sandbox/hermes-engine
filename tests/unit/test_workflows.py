@@ -110,6 +110,23 @@ def test_verdict_waits_for_every_job_that_can_fail_it() -> None:
     ]
 
 
+def test_metrics_never_delay_or_fail_the_delivery() -> None:
+    """ADR 0035: as métricas rodam em paralelo à entrega, só no push da branch padrão, e um erro
+    nelas não reprova o job nem o veredito."""
+    jobs = _load("ci")["jobs"]
+    found = jobs["metricas"]
+    assert found["needs"] == ["politica"]
+    assert "metricas" not in jobs["hermes-ci"]["needs"]
+    assert "github.event_name == 'push'" in found["if"]
+    assert "default_branch" in found["if"]
+    assert found["permissions"] == {
+        "contents": "read",
+        "pull-requests": "read",
+        "statuses": "read",
+    }
+    assert _step(found, "hermes metricas")["continue-on-error"] is True
+
+
 def test_report_hash_comes_from_job_outputs() -> None:
     jobs = _load("ci")["jobs"]
     assert "needs.relatorio.outputs.relatorio-sha256" in _steps(jobs["assinar"])
@@ -169,6 +186,7 @@ OTHER_READERS = [
     ("ci", "assinar", "hermes assinar"),
     ("ci", "entrega", "hermes promote"),
     ("ci", "hermes-ci", "hermes status"),
+    ("ci", "metricas", "hermes metricas"),
     ("promote", "promover", "hermes promote"),
     ("rollback", "rollback", "hermes rollback"),
 ]

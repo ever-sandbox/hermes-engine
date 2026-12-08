@@ -166,13 +166,25 @@ def promoted(env: str, versions: Sequence[Pair], approved_by: Sequence[str]) -> 
     )
 
 
-def failure(where: str, detail: str, targets: Sequence[str] = ()) -> Notice:
-    """Algo falhou na entrega (build/gates na main, smoke depois da promoção)."""
+def failure(
+    where: str, detail: str, targets: Sequence[str] = (), culprit: Pair | None = None
+) -> Notice:
+    """Algo falhou na entrega (build/gates na main, smoke depois da promoção).
+
+    Na main, ``culprit`` = (commit, assunto) que a deixou vermelha: o aviso diz como destravar
+    (ADR 0035: enquanto a main está vermelha, só entram ``fix``/``revert``)."""
+    sha, subject = culprit or ("", "")
+    unlock = f"git revert {sha[:7]} num PR 'revert: ...', ou um PR 'fix: ...'" if sha else None
     return Notice(
         NoticeEvent.FAILURE,
         f"Falha: {where}",
         "A entrega parou aqui. Veja a execução para o detalhe.",
-        _facts(("Onde", where), ("Detalhe", detail)),
+        _facts(
+            ("Onde", where),
+            ("Detalhe", detail),
+            ("Commit", f"{sha[:7]} {subject}".strip() or None),
+            ("Para destravar", unlock),
+        ),
         items=_items(targets),
     )
 

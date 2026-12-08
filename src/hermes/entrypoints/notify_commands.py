@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from hermes.adapters.git import GitError, GitRepo
 from hermes.adapters.github import GitHubError
 from hermes.adapters.teams import CHANNELS_ENV, WEBHOOK_ENV, channels_from_env
 from hermes.adapters.yaml_loader import ContractError
@@ -56,8 +57,22 @@ def _failure_notices(args: argparse.Namespace, sha: str, detail: str) -> list[No
         targets, repo_wide = failure_scope(HermesReport.model_validate_json(text), sha)
     except (OSError, ValueError) as error:
         sys.stdout.write(f"sem relatório para o aviso de falha: {type(error).__name__}\n")
-    notices = [failure("testes na main", detail, targets)] if targets else []
-    return [*notices, failure("build e gates na main", detail)] if repo_wide else notices
+    culprit = _culprit(args, sha)
+    notices = [failure("testes na main", detail, targets, culprit)] if targets else []
+    return (
+        [*notices, failure("build e gates na main", detail, (), culprit)] if repo_wide else notices
+    )
+
+
+def _culprit(args: argparse.Namespace, sha: str) -> tuple[str, str] | None:
+    """(commit, assunto) que falhou na main; sem o git, o aviso sai sem ele."""
+    root = getattr(args, "repo", None)
+    if root is None or not sha:
+        return None
+    try:
+        return sha, GitRepo(root).subject(sha)
+    except GitError:
+        return None
 
 
 def notify_failure(args: argparse.Namespace, slug: str, sha: str, detail: str) -> None:

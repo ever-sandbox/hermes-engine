@@ -65,6 +65,7 @@ from hermes.entrypoints.quarantine_commands import pr_quarantine_findings
 from hermes.entrypoints.repository import repo_slug
 from hermes.entrypoints.signing_commands import engine_repo, write_job_outputs
 from hermes.entrypoints.tokens import pull_requests, setup_token_problem
+from hermes.entrypoints.trunk_context import trunk_pr_findings
 from hermes.services.app_setup import REFUSED
 from hermes.services.approvals import ProductionChange, production_findings
 from hermes.services.ci_run import CiContext, run_ci
@@ -267,7 +268,14 @@ def _rules(
     frozen = [*_freeze_findings(args, facts, render), *_overdue_findings(args, facts)]
     governed = governance_findings(*org, slug)
     titled = (title,) if title else ()
-    return render, (*dev_findings, *governed, *approvals, *frozen, *render.findings, *titled)
+    trunk = trunk_pr_findings(args, facts, org, trusted, partial(_check_state, slug))
+    found = (*dev_findings, *governed, *approvals, *frozen, *render.findings, *titled, *trunk)
+    return render, found
+
+
+def _check_state(slug: str, sha: str, context: str) -> str | None:
+    """Status do commit (TBD003). Sem token, ``GitHubError``: a main fica "não se sabe"."""
+    return PullRequests(client_from_env(), slug).check_state(sha, context)
 
 
 def _evaluate(args: argparse.Namespace) -> int:

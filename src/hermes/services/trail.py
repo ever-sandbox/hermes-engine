@@ -30,7 +30,7 @@ from hermes.services.env_matrix import OpenFamilies
 from hermes.services.overlays import digests_in, origins_in
 from hermes.services.snapshot import targets_at
 
-__all__ = ["TRAIL_MARKER", "Trail", "refresh_trails", "trail_comment"]
+__all__ = ["TRAIL_MARKER", "Trail", "TrailReader", "refresh_trails", "trail_comment"]
 
 TRAIL_MARKER = "<!-- hermes:caminho -->"
 RECENT = 30
@@ -52,7 +52,7 @@ class Trail:
 
 
 @dataclass
-class _Reader:
+class TrailReader:
     """Leituras do git com cache: a mesma revisão é lida por vários PRs."""
 
     repo: GitRepo
@@ -117,7 +117,9 @@ class _Reader:
             return False
 
 
-def _reached(reader: _Reader, rev: str, stage: Stage, commit: str, targets: frozenset[str]) -> bool:
+def _reached(
+    reader: TrailReader, rev: str, stage: Stage, commit: str, targets: frozenset[str]
+) -> bool:
     env = stage.env
     if env is None:
         return True
@@ -133,7 +135,7 @@ def _reached(reader: _Reader, rev: str, stage: Stage, commit: str, targets: froz
 
 
 def _states(
-    reader: _Reader, rev: str, path: Sequence[Stage], commit: str, targets: frozenset[str]
+    reader: TrailReader, rev: str, path: Sequence[Stage], commit: str, targets: frozenset[str]
 ) -> tuple[StageState, ...]:
     done = [_reached(reader, rev, s, commit, targets) for s in path]
     # Etapa adiante já tem a mudança: as anteriores também tiveram (o caminho é em ordem).
@@ -145,7 +147,7 @@ def _states(
 
 
 def _versions(
-    reader: _Reader,
+    reader: TrailReader,
     rev: str,
     path: Sequence[Stage],
     states: Sequence[StageState],
@@ -212,7 +214,7 @@ class _Change:
 
 
 def _trail(
-    reader: _Reader, rev: str, path: Sequence[Stage], change: _Change, families: OpenFamilies
+    reader: TrailReader, rev: str, path: Sequence[Stage], change: _Change, families: OpenFamilies
 ) -> Trail:
     states = _states(reader, rev, path, change.commit, change.targets)
     waiting = ""
@@ -230,7 +232,7 @@ def refresh_trails(
     path = stages(envs)
     if len(path) < 2:
         return []
-    reader = _Reader(repo)
+    reader = TrailReader(repo)
     families = _open_families(prs)
     lines: list[str] = []
     try:

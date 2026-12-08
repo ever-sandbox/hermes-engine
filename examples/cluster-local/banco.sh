@@ -103,11 +103,18 @@ promover() {
     \"$APP_IMAGE@$app_digest\", \"$REGISTRY/exemplo-api-banco@$banco_digest\"]}}}}" >/dev/null
 }
 
+inicio_operacao() {
+  k -n argocd get application "$APP" -o jsonpath='{.status.operationState.startedAt}' 2>/dev/null || true
+}
+
+# Espera uma sincronização nova (iniciada depois de $1) terminar. Até 6 min.
 esperar() {
-  local fase=""
+  local antes="$1" fase=""
   for _ in $(seq 1 90); do
-    fase="$(k -n argocd get application "$APP" -o jsonpath='{.status.operationState.phase}' 2>/dev/null || true)"
-    case "$fase" in Succeeded | Failed | Error) break ;; esac
+    if [ "$(inicio_operacao)" != "$antes" ]; then
+      fase="$(k -n argocd get application "$APP" -o jsonpath='{.status.operationState.phase}' 2>/dev/null || true)"
+      case "$fase" in Succeeded | Failed | Error) break ;; esac
+    fi
     sleep 4
   done
   echo "sincronização: ${fase:-sem resultado}"
@@ -152,6 +159,7 @@ subir() {
   echo "exemplo-api-banco:0.1.0 @ $banco_digest"
 
   log "Application $APP ($HERMES_ENGINE_URL @ $HERMES_REVISION)"
+  antes="$(inicio_operacao)"
   k apply -f - >/dev/null <<EOF
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -165,28 +173,35 @@ spec:
     repoURL: $HERMES_ENGINE_URL
     targetRevision: $HERMES_REVISION
     path: $OVERLAY
+    kustomize:   # já com os digests: a primeira sincronização usa a imagem construída
+      images: ["$APP_IMAGE@$APP_V1", "$REGISTRY/exemplo-api-banco@$banco_digest"]
   destination:
     server: https://kubernetes.default.svc
     namespace: $NS
   syncPolicy:
     automated: {prune: true, selfHeal: true}
 EOF
-  promover "$APP_V1" "$banco_digest"
-  esperar
+  esperar "$antes"
   estado
 }
 
 quebrar() {
   log "promovendo a 0.2.0: app novo + changeSet quebrado"
-  promover "$APP_V2" "$(migracao 0.2.0 quebrado)"
-  esperar
+  local digest antes
+  digest="$(migracao 0.2.0 quebrado)"
+  antes="$(inicio_operacao)"
+  promover "$APP_V2" "$digest"
+  esperar "$antes"
   estado
 }
 
 consertar() {
   log "promovendo a 0.3.0: app novo, sem o changeSet quebrado"
-  promover "$APP_V2" "$(migracao 0.3.0)"
-  esperar
+  local digest antes
+  digest="$(migracao 0.3.0)"
+  antes="$(inicio_operacao)"
+  promover "$APP_V2" "$digest"
+  esperar "$antes"
   estado
 }
 

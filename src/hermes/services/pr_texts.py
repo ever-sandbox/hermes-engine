@@ -70,6 +70,8 @@ class Extras:
     left_out: Mapping[str, str] = field(default_factory=dict)
     taken: Sequence[str] = ()
     path: Sequence[Stage] = ()
+    target: EnvSpec | None = None
+    """Ambiente de destino da candidata, para a tabela *O que acontece*."""
 
 
 @dataclass(frozen=True)
@@ -276,6 +278,11 @@ def candidate_body(
             steps,
             "#### Imagens",
             image_section([*candidate_rows(candidate), *left_out_rows(left_out)]),
+            *(
+                ["#### O que acontece", _guide(path, StageKind.CANDIDATE, extras.target)]
+                if extras.target is not None
+                else []
+            ),
         ],
         kicker="foto congelada do que vai para produção",
         note=_DO_NOT_EDIT,

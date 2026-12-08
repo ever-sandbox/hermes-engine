@@ -213,7 +213,7 @@ def _candidate_pr(
             ctx.brand,
             candidate,
             acceptance,
-            Extras(ctx.requested, left_out, taken, ctx.path),
+            Extras(ctx.requested, left_out, taken, ctx.path, target),
         ),
         approvers=target.acceptance_approvers,
         brand=ctx.brand,

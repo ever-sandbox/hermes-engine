@@ -49,6 +49,9 @@ def test_the_code_pr_shows_where_its_change_is_at_every_step(world: World) -> No
     [candidate] = world.open("hermes/candidata-prod-")
     assert "candidata ⏳" in _trail(world)
     assert f"aceite (UAT) no PR #{candidate.number}" in _trail(world)
+    body = world.body(candidate.number)
+    assert "**Caminho (etapa 4/5):**" in body
+    assert "feche o PR para reprovar" in body
 
     world.run(world.merge(candidate.number))
     _refresh(world)

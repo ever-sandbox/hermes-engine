@@ -1,0 +1,37 @@
+# Release do engine (ADR 0036): cada tag hermes/vX.Y.Z ganha uma Release do GitHub com a seção
+# da versão no CHANGELOG.md (o que muda para o dev e se ele precisa fazer algo). O PR de bump
+# (hermes bump) aponta para ela, e o dia da Release conta como o dia da versão nos anéis.
+# A tag já existe (--verify-tag): este workflow nunca cria nem move tag.
+name: release
+
+on:
+  push:
+    tags: ["hermes/v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # criar a Release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
+      # Sem a seção da versão no CHANGELOG.md, falha: a Release não sai sem changelog.
+      - run: uv run python -m tools.changelog "$TAG" --repo "$REPO" --saida notas.md
+      - if: "!contains(github.ref_name, '-')"
+        run: gh release create "$TAG" --verify-tag --repo "$REPO" --title "$TAG" --notes-file notas.md
+      # -rc.N: pré-release, nunca a "latest" (a saída em anéis só leva versão estável).
+      - if: contains(github.ref_name, '-')
+        run: gh release create "$TAG" --verify-tag --repo "$REPO" --title "$TAG" --notes-file notas.md --prerelease

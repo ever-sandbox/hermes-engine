@@ -15,6 +15,7 @@ from hermes.domain.dev_mode import TOTAL_DAYS
 from hermes.domain.four_eyes import EyesMode
 from hermes.domain.levels import GateMode, SecurityLevel
 from hermes.domain.notifications import NoticeEvent, NoticePrefs
+from hermes.domain.trunk import TrunkMode, TrunkPrefs
 
 __all__ = [
     "DeployConfirmation",
@@ -26,6 +27,7 @@ __all__ = [
     "Notifications",
     "SecurityFloor",
     "TeamsNotifications",
+    "TrunkConfig",
     "WaiverPolicy",
 ]
 
@@ -187,6 +189,49 @@ class DeployConfirmation(StrictModel):
         return DeployPrefs(self.confirmar, self.prazo_minutos)
 
 
+class TrunkConfig(StrictModel):
+    """Garantias trunk-based (ADR 0035). Vazio herda: org, depois o ``hermes.yml``; sem nenhum,
+    os padrões abaixo, em ``warn``."""
+
+    modo: TrunkMode | None = Field(
+        default=None,
+        description=(
+            "TBD001 (branch longa) e TBD002 (PR grande): warn avisa, block reprova, desligado "
+            "não avalia. Padrão: warn."
+        ),
+    )
+    branch_idade_max_dias: int | None = Field(
+        default=None, ge=1, le=60, description="TBD001: dias desde o commit mais antigo. Padrão: 3."
+    )
+    pr_linhas_max: int | None = Field(
+        default=None,
+        ge=50,
+        le=10_000,
+        description="TBD002: linhas acrescentadas + removidas. Padrão: 400.",
+    )
+    ignorar: tuple[str, ...] | None = Field(
+        default=None,
+        description=(
+            "Globs que não contam no tamanho do PR (** atravessa pastas). Substitui a lista "
+            "padrão (lockfiles e **/generated/**)."
+        ),
+    )
+    main_vermelha: TrunkMode | None = Field(
+        default=None,
+        description="TBD003: PR que não é fix/revert com a main vermelha. Padrão: warn.",
+    )
+
+    def prefs(self) -> TrunkPrefs:
+        """Preferência no formato do domínio."""
+        return TrunkPrefs(
+            self.modo,
+            self.branch_idade_max_dias,
+            self.pr_linhas_max,
+            self.ignorar,
+            self.main_vermelha,
+        )
+
+
 class Notifications(StrictModel):
     """Canais de notificação do Hermes."""
 
@@ -221,6 +266,13 @@ class HermesOrgConfig(StrictModel):
         description=(
             "Avisos no Teams (ADR 0024/0025). Só adicione (ou use 'canal') depois que todos os "
             "repos usarem um engine que conheça o campo (contrato estrito)."
+        ),
+    )
+    trunk: TrunkConfig = Field(
+        default=TrunkConfig(),
+        description=(
+            "Padrão da org para as garantias trunk-based (ADR 0035); o hermes.yml sobrescreve. "
+            "Só adicione depois que todos os repos usarem um engine que conheça o campo."
         ),
     )
     implantacao: DeployConfirmation = Field(

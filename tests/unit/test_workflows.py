@@ -53,7 +53,8 @@ def test_the_jobs_that_run_pr_code_cannot_write_to_the_repository(name: str) -> 
     job = _load("ci")["jobs"][name]
     assert job["permissions"]["contents"] == "read"
     assert job["permissions"].get("pull-requests", "read") == "read"
-    assert set(job["permissions"]) <= {"contents", "packages", "pull-requests"}
+    assert job["permissions"].get("statuses", "read") == "read"
+    assert set(job["permissions"]) <= {"contents", "packages", "pull-requests", "statuses"}
     assert "teams-" not in repr(job)
     assert "environment" not in job
 
@@ -108,6 +109,30 @@ def test_verdict_waits_for_every_job_that_can_fail_it() -> None:
         "assinar",
         "entrega",
     ]
+
+
+def test_only_the_policy_job_reads_commit_statuses() -> None:
+    """TBD003 lê o Hermes CI da main; os jobs de gate (código do PR) não precisam."""
+    jobs = _load("ci")["jobs"]
+    assert jobs["politica"]["permissions"]["statuses"] == "read"
+    assert all("statuses" not in jobs[g]["permissions"] for g in GATE_JOBS)
+
+
+def test_metrics_never_delay_or_fail_the_delivery() -> None:
+    """ADR 0035: as métricas rodam em paralelo à entrega, só no push da branch padrão, e um erro
+    nelas não reprova o job nem o veredito."""
+    jobs = _load("ci")["jobs"]
+    found = jobs["metricas"]
+    assert found["needs"] == ["politica"]
+    assert "metricas" not in jobs["hermes-ci"]["needs"]
+    assert "github.event_name == 'push'" in found["if"]
+    assert "default_branch" in found["if"]
+    assert found["permissions"] == {
+        "contents": "read",
+        "pull-requests": "read",
+        "statuses": "read",
+    }
+    assert _step(found, "hermes metricas")["continue-on-error"] is True
 
 
 def test_report_hash_comes_from_job_outputs() -> None:
@@ -169,6 +194,7 @@ OTHER_READERS = [
     ("ci", "assinar", "hermes assinar"),
     ("ci", "entrega", "hermes promote"),
     ("ci", "hermes-ci", "hermes status"),
+    ("ci", "metricas", "hermes metricas"),
     ("promote", "promover", "hermes promote"),
     ("rollback", "rollback", "hermes rollback"),
 ]

@@ -10,7 +10,12 @@ from typing import Annotated, Literal, Self
 from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
 from hermes.contracts.common import Approver, EngineRef, RelativePath, Slug, StrictModel
-from hermes.contracts.org_config import DeployConfirmation, DevMode, TeamsNotifications
+from hermes.contracts.org_config import (
+    DeployConfirmation,
+    DevMode,
+    TeamsNotifications,
+    TrunkConfig,
+)
 from hermes.domain.levels import GateMode, SecurityLevel
 
 __all__ = [
@@ -219,6 +224,13 @@ class HermesRepoConfig(StrictModel):
     modo_dev: DevMode | None = Field(
         default=None,
         description="Modo desenvolvimento deste repo (ADR 0022). Só vale se a org permitir.",
+    )
+    trunk: TrunkConfig | None = Field(
+        default=None,
+        description=(
+            "Garantias trunk-based deste repo (ADR 0035): sobrescreve a org campo a campo. "
+            "Afrouxar num PR pede um aprovador da org (GOV010)."
+        ),
     )
     notificacoes: RepoNotifications | None = Field(
         default=None,

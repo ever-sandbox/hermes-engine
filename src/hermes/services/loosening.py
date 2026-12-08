@@ -21,6 +21,7 @@ from hermes.domain.loosening import (
     loosening_finding,
 )
 from hermes.domain.maintenance import lines_on
+from hermes.domain.trunk import TrunkPrefs, resolve_trunk
 from hermes.services.approvals import approval_state, dev_hint
 from hermes.services.four_eyes import Eyes
 
@@ -44,6 +45,8 @@ class LooseningCheck:
     eyes: Eyes | None = None
     deploy: DeployPrefs | None = None
     """Padrão da org para a confirmação da implantação (ADR 0031)."""
+    trunk: TrunkPrefs | None = None
+    """Padrão da org para as garantias trunk-based (ADR 0035)."""
 
 
 def _hotfix(config: HermesRepoConfig) -> HotfixView | None:
@@ -63,6 +66,7 @@ def cycle_view(
     defaults: tuple[str, ...],
     lines: bool,
     deploy: DeployPrefs | None = None,
+    trunk: TrunkPrefs | None = None,
 ) -> CycleView:
     """Visão efetiva do ciclo, com os padrões da org aplicados."""
     envs = {}
@@ -86,6 +90,7 @@ def cycle_view(
         lines_on(lines, config.ciclo.linhas_de_manutencao),
         {t: bool(c.contem) for t, c in config.alvos.smoke.items()},
         dev.expira if dev is not None and dev.autoaprovacao else None,
+        resolve_trunk(trunk, config.trunk.prefs() if config.trunk else None),
     )
 
 
@@ -94,7 +99,7 @@ def _view(text: str | None, check: LooseningCheck) -> CycleView | None:
         config = parse_contract(text or "", "hermes.yml", HermesRepoConfig)
     except ContractError:
         return None  # CFG001/CFG002 já reprova (head) ou não há ciclo a afrouxar (base)
-    return cycle_view(config, check.approvers, check.lines, check.deploy)
+    return cycle_view(config, check.approvers, check.lines, check.deploy, check.trunk)
 
 
 def loosening_findings(prs: PullRequests, check: LooseningCheck) -> list[Finding]:

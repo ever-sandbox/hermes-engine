@@ -12,6 +12,9 @@
 | CFG015 | block | não | overlay que não dá para conferir: mais de um `kustomization` (ou outro nome) na pasta, em qualquer ambiente; em produção, também campo fora da lista, referência remota, fora do repositório ou da pasta, link simbólico ou submódulo (ADR 0029) |
 | POL001 | block | não | `seguranca` abaixo do piso da org |
 | CMT001 | block | não | título do PR (vira o assunto do squash e a versão; o corpo do PR vira o corpo) fora de Conventional Commits; PRs do próprio Hermes (branch `hermes/`) ficam de fora |
+| TBD001 | warn/block | sim (`branch-longa`) | branch de vida longa: o commit mais antigo do PR (data de autoria) tem mais de `trunk.branch_idade_max_dias` (padrão 3). Só em PR para a branch padrão; fora: PRs `hermes/*` e de `hotfix/*` (ADR 0035) |
+| TBD002 | warn/block | sim (`pr-grande`) | PR grande: linhas acrescentadas + removidas desde o ancestral comum, sem binários e sem `trunk.ignorar` (padrão: `**/*.lock`, `**/package-lock.json`, `**/pnpm-lock.yaml`, `**/packages.lock.json`, `**/go.sum`, `**/generated/**`; a lista do repo substitui a padrão), acima de `trunk.pr_linhas_max` (padrão 400). Só em PR para a branch padrão; fora: PRs `hermes/*` (ADR 0035) |
+| TBD003 | warn/block | sim (`main-vermelha`) | main vermelha: o último `Hermes CI` decidido nos 10 commits mais recentes da main falhou, e o título do PR não é `fix`/`revert`. Diz desde qual commit e o `git revert` que destrava. O job `politica` lê os status com `statuses: read`; se a leitura falhar, não avalia. Severidade de `trunk.main_vermelha` (ADR 0035) |
 | GOV001 | info | — | adoção: a base não tem `hermes.yml`, então vale o do head |
 | GOV002 | warn | — | `hermes ci` num repositório fora de `governanca.repositorios` do `hermes-org.yml`: sem ruleset com o check obrigatório `Hermes CI`, ambientes, auto-merge e squash com o título do PR. Peça ao time da plataforma para incluir o repositório e rodar `hermes setup org --apply`. Só aparece com o `hermes-org.yml` disponível; nunca bloqueia |
 | GOV008 | block | não | o PR adiciona waiver junto com outras mudanças |
@@ -78,4 +81,8 @@ repositório inteiro. O achado desse gate nesse target continua no relatório, c
 dispensáveis (coluna acima, incluindo os de `signature` e `build`) e vulnerabilidades CRITICAL
 (pelo relatório estruturado do Trivy, não pelo texto) nunca são dispensados.
 
-As regras de PR (CMT001, ENV001, ACE001, PRD001, REL001, REL002, REL003, GOV010, HOT001 a HOT008, LIN001 a LIN008 e QUA001 a QUA003) rodam no evento `pull_request` e, desde a v0.24.0, também na fila de merge (`merge_group`), contra a `main` atual (ADR 0018).
+As garantias trunk-based têm waiver por nome de regra, só para o repositório inteiro (sem
+`alvo`): `branch-longa` (TBD001), `pr-grande` (TBD002) e `main-vermelha` (TBD003). Severidade
+`warn` (padrão) ou `block` vem de `trunk.modo` e `trunk.main_vermelha` (ADR 0035).
+
+As regras de PR (CMT001, TBD001 a TBD003 (só no `pull_request`), ENV001, ACE001, PRD001, REL001, REL002, REL003, GOV010, HOT001 a HOT008, LIN001 a LIN008 e QUA001 a QUA003) rodam no evento `pull_request` e, desde a v0.24.0, também na fila de merge (`merge_group`), contra a `main` atual (ADR 0018).

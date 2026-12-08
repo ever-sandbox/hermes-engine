@@ -62,5 +62,6 @@ def cycle_loosening(
         _org_dev_mode(config),
         Eyes(eyes_mode(*org)),
         config.implantacao.prefs() if config else None,
+        config.trunk.prefs() if config else None,
     )
     return loosening_findings(prs, check)

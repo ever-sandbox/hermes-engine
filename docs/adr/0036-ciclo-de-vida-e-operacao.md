@@ -40,7 +40,7 @@ O Hermes segue o que cobra:
   (**em vigor**, label `e2e`).
 - **Tags imutáveis**: ruleset em `hermes/*` contra mover e apagar. Tags leves, nunca anotadas
   (a v0.38.0 ficou inutilizável por isso).
-- **Org `ever-sandbox` como homologação**: toda versão passa pelos sandboxes (single, monorepo,
+- **Org sandbox como homologação**: toda versão passa pelos sandboxes (single, monorepo,
   tutorial) e pelo ciclo até prod antes de sair para a org.
 - **Compatibilidade testada**: o E2E roda a versão nova contra os `hermes.yml` e
   `hermes-org.yml` de exemplo da versão MAJOR anterior.

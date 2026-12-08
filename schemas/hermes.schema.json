@@ -432,7 +432,8 @@
         "falha",
         "hotfix",
         "rollback",
-        "release"
+        "release",
+        "quebra_vidro"
       ],
       "title": "NoticeEvent",
       "type": "string"

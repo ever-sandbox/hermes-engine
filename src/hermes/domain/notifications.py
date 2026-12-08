@@ -9,6 +9,8 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
+from hermes.domain.break_glass import POSTMORTEM_HOURS, RESTORE_HOURS
+
 __all__ = [
     "ALL_EVENTS",
     "Notice",
@@ -16,6 +18,7 @@ __all__ = [
     "NoticePrefs",
     "TargetItem",
     "approval_pending",
+    "break_glass_used",
     "failure",
     "hotfix_merged",
     "hotfix_opened",
@@ -39,6 +42,7 @@ class NoticeEvent(StrEnum):
     HOTFIX = "hotfix"
     ROLLBACK = "rollback"
     RELEASE = "release"
+    BREAK_GLASS = "quebra_vidro"
 
 
 ALL_EVENTS = frozenset(NoticeEvent)
@@ -250,6 +254,18 @@ def released(env: str, releases: Sequence[tuple[str, str, str]]) -> Notice:
         _facts(("Ambiente", env)),
         items=tuple(TargetItem(t, name, (f"Release {name}", url)) for t, name, url in releases),
         items_label="Versões",
+    )
+
+
+def break_glass_used(commit: str, actor: str, reason: str, issue_url: str) -> Notice:
+    """Commit que entrou pelo quebra-vidro (ADR 0036): a issue de pós-morte já está aberta."""
+    return Notice(
+        NoticeEvent.BREAK_GLASS,
+        "Quebra-vidro usado",
+        "Um commit entrou na branch padrão sem passar pelo Hermes. Voltar ao normal em até "
+        f"{RESTORE_HOURS} horas; pós-morte em até {POSTMORTEM_HOURS} horas.",
+        _facts(("Commit", commit), ("Quem", actor), ("Motivo", reason)),
+        links=(("Pós-morte", issue_url),),
     )
 
 

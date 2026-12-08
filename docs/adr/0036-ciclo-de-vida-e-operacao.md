@@ -86,7 +86,9 @@ O `hermes-org.yml` não passa pelos anéis e vale em todos os repositórios no m
   dev (**em vigor**).
 - **Quebra-vidro**: um time `hermes-emergencia` com bypass no ruleset da branch padrão. Cada uso
   abre uma issue de pós-morte, vale por no máximo 4 horas e aparece no portal e no Teams. É o
-  mesmo desenho do hotfix urgente (ADR 0020), para quando o próprio Hermes não responde.
+  mesmo desenho do hotfix urgente (ADR 0020), para quando o próprio Hermes não responde
+  (**em vigor**: `governanca.quebra_vidro`, workflow `hermes-quebra-vidro` à parte do `ci.yml`,
+  o único que pede `issues: write`; veja `docs/referencia/quebra-vidro.md`).
 - **Dependências de fora**: imagens base e ferramentas do Dagger com espelho interno e fixadas
   por digest; App com PAT de reserva (**em vigor**, desligável por `permitir_pat`).
 - **Portal fora do caminho crítico**: fora do ar, as entregas seguem pelos PRs. Ele sai com
@@ -112,7 +114,7 @@ O `hermes-org.yml` não passa pelos anéis e vale em todos os repositórios no m
 1. ~~Ruleset nas tags `hermes/*`.~~ Já existia (`hermes-tags`).
 2. `hermes.anel` no `hermes-org.yml` e robô de bump que respeita os anéis.
 3. CI com simulação no `.github`.
-4. Quebra-vidro: time, bypass no ruleset e issue de pós-morte.
+4. ~~Quebra-vidro: time, bypass no ruleset e issue de pós-morte.~~ Feito.
 5. E2E de compatibilidade com os exemplos da MAJOR anterior.
 6. ~~Changelog por versão~~ (`CHANGELOG.md` e Release por tag) e página "Versões do Hermes" no
    hermes-docs.

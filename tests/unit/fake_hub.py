@@ -31,9 +31,12 @@ class FakeHub(GitHubClient):
             before_write=None,
             heads={},
             descriptions={},
+            commit_pulls={},
+            issues=[],
+            labels=set(),
         )
 
-    def call(self, method: str, path: str, body: Mapping[str, Any] | None = None) -> Any:  # noqa: C901, PLR0911
+    def call(self, method: str, path: str, body: Mapping[str, Any] | None = None) -> Any:  # noqa: C901, PLR0911, PLR0912
         if method == "GET":
             return self.get(path)
         if self.before_write is not None:
@@ -48,6 +51,8 @@ class FakeHub(GitHubClient):
             return self._graphql_commits(data["variables"]["number"])
         if route == "/graphql":
             return {"data": {}}
+        if method == "POST" and route in ("/issues", "/labels"):
+            return self._issue_write(route, data)
         if method == "POST" and route == "/git/refs":
             return self._new_ref(data["ref"].removeprefix("refs/heads/"), data["sha"])
         if "/git/refs/heads/" in route:
@@ -181,12 +186,30 @@ class FakeHub(GitHubClient):
             text = self.descriptions.get(route.split("/")[2])
             found = {"context": "Hermes CI", "state": state, "description": text}
             return {"statuses": [found] if state else []}
+        if route.startswith("/commits/") and route.endswith("/pulls"):
+            return self.commit_pulls.get(route.split("/")[2], [])
+        if route == "/issues":
+            label = unquote(query["labels"][0])
+            return [i for i in self.issues if label in i["labels"]]
         if route.endswith("/files"):
             return self._files(int(route.split("/")[2]))
         if not route.startswith("/pulls/"):
             return None
         pr = self._pull(int(route.split("/")[2]))
         return {"user": {"login": "bot"}, **pr, "head": {"sha": "h", **pr["head"]}}
+
+    def _issue_write(self, route: str, data: dict[str, Any]) -> Any:
+        """Issue nova (quem não é colaborador não recebe: 422) e etiqueta (repetida: 422)."""
+        if route == "/labels":
+            if data["name"] in self.labels:
+                raise GitHubError("HTTP 422 already_exists", 422)
+            self.labels.add(data["name"])
+            return data
+        if any(a.endswith("[bot]") or a == "estranho" for a in data.get("assignees", [])):
+            raise GitHubError("HTTP 422 cannot assign", 422)
+        url = f"https://example/issues/{len(self.issues) + 1}"
+        self.issues.append({**data, "html_url": url})
+        return {"html_url": url}
 
     def _head(self, branch: str) -> str:
         """Head da branch; o teste pode ter mudado os arquivos dela à mão (push de alguém)."""

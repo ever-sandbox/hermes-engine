@@ -1,5 +1,22 @@
 {
   "$defs": {
+    "BreakGlass": {
+      "additionalProperties": false,
+      "description": "Quebra-vidro (ADR 0036): um time do GitHub que passa por cima do ruleset da branch padrão\nquando o próprio Hermes não responde. Cada uso abre uma issue de pós-morte.",
+      "properties": {
+        "time": {
+          "description": "Slug do time da org com bypass no ruleset hermes-main (ex.: hermes-emergencia). Crie o time antes; o hermes setup org só o coloca no ruleset.",
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time"
+      ],
+      "title": "BreakGlass",
+      "type": "object"
+    },
     "DatabaseConfig": {
       "additionalProperties": false,
       "description": "``banco`` da org (e base do ``banco`` do repositório). Vazio herda.",
@@ -268,6 +285,18 @@
           "default": "estrito",
           "description": "Quem aprova produção, aceite e hotfix (ADR 0030). estrito: não conta quem pediu, quem empurrou commit no PR nem quem escreveu o código entregue; cruzado: quem escreveu conta se cada commit tiver a aprovação de outra pessoa; sem_autoria: escrever o código não impede; desligado: só o autor do PR não conta. Só adicione depois que todos os repos usarem um engine que conheça o campo."
         },
+        "quebra_vidro": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BreakGlass"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Time de emergência com bypass no ruleset da branch padrão e auditoria de cada uso (ADR 0036). Vazio: sem bypass e sem auditoria. Só adicione depois que todos os repos usarem um engine que conheça o campo."
+        },
         "repositorios": {
           "default": [],
           "description": "Repos governados (só o nome). Repos vazios são pulados.",
@@ -397,7 +426,8 @@
         "falha",
         "hotfix",
         "rollback",
-        "release"
+        "release",
+        "quebra_vidro"
       ],
       "title": "NoticeEvent",
       "type": "string"
@@ -659,6 +689,7 @@
         "modo_dev_total_dias": 180,
         "permitir_pat": true,
         "quatro_olhos": "estrito",
+        "quebra_vidro": null,
         "repositorios": []
       }
     },

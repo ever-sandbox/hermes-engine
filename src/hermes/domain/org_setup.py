@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from hermes.domain.break_glass import bypass_actor
 from hermes.domain.findings import Finding, FindingClass, Severity
 
 __all__ = [
@@ -36,6 +37,8 @@ class GovernanceSpec:
     approvals: int
     code_owners: bool
     merge_queue: bool
+    emergency_team: int | None = None
+    """ID do time do quebra-vidro (ADR 0036): o único bypass do ruleset da branch padrão."""
 
 
 def _pull_request_rule(spec: GovernanceSpec) -> dict[str, Any]:
@@ -80,7 +83,8 @@ def base_rules(spec: GovernanceSpec) -> list[dict[str, Any]]:
 
 
 def desired_ruleset(spec: GovernanceSpec) -> dict[str, Any]:
-    """Ruleset do branch padrão: PR obrigatório, ``Hermes CI`` exigido, sem bypass."""
+    """Ruleset do branch padrão: PR obrigatório, ``Hermes CI`` exigido. Bypass, só o time do
+    quebra-vidro, se a org tiver um (ADR 0036)."""
     rules: list[dict[str, Any]] = [
         *base_rules(spec),
         {
@@ -93,11 +97,12 @@ def desired_ruleset(spec: GovernanceSpec) -> dict[str, Any]:
     ]
     if spec.merge_queue:
         rules.append(_merge_queue_rule())
+    team = spec.emergency_team
     return {
         "name": RULESET_NAME,
         "target": "branch",
         "enforcement": "active",
-        "bypass_actors": [],
+        "bypass_actors": [] if team is None else [bypass_actor(team)],
         "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
         "rules": rules,
     }

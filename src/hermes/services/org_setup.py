@@ -37,6 +37,7 @@ from hermes.services.app_setup import (
     app_steps,
     pat_steps,
 )
+from hermes.services.break_glass_setup import audit_caller, emergency_team
 from hermes.services.dev_history import api_history
 from hermes.services.org_proposal import needs_pr, proposal_step
 from hermes.services.scaffold import CALLER_FILES
@@ -117,10 +118,11 @@ def _ruleset(
     found = next((r for r in summaries if r.get("name") == wanted["name"]), None)
     target = f"{repo} {label}"
     if found is None:
+        bypass = "bypass do quebra-vidro" if wanted["bypass_actors"] else "sem bypass"
         return Step(
             "criar",
             target,
-            f"{wanted['name']}, sem bypass{note}",
+            f"{wanted['name']}, {bypass}{note}",
             partial(gh.call, "POST", f"/repos/{repo}/rulesets", wanted),
         )
     path = f"/repos/{repo}/rulesets/{found['id']}"
@@ -219,6 +221,8 @@ class _Gov:
     engine_repo: str = ""
     repo_dev_total: int = TOTAL_DAYS
     """Total acumulado de dias do modo dev de um repo (ADR 0030)."""
+    break_glass: bool = False
+    """Quebra-vidro ligado na org (ADR 0036): cada repo precisa do caller da auditoria."""
 
 
 def _exhausted(gh: GitHubClient, repo: str, gov: _Gov, declared: bool) -> bool:
@@ -313,6 +317,8 @@ def _repo_steps(gh: GitHubClient, repo: str, gov: _Gov, plan: _Plan) -> None:
     if isinstance(config, str):
         return
     plan.steps += _teams(gh, repo)
+    if gov.break_glass:
+        plan.steps += audit_caller(gh, repo)
     if repo != gov.engine_repo:
         # A chave de entrega nunca vai para o engine (nem para o .github).
         plan.app(gh, repo, DELIVERY, _delivery_branches(info, gov, config))
@@ -356,13 +362,15 @@ def plan_setup(
     """Plano completo, na ordem de aplicação (arquivo da org antes das proteções)."""
     config = parse_contract(config_text, ORG_FILE, HermesOrgConfig)
     gov = config.governanca
+    team, team_steps = emergency_team(gh, org, gov.quebra_vidro)
     rules = _Gov(
-        GovernanceSpec(gov.aprovacoes_minimas, gov.code_owners, gov.fila_de_merge),
+        GovernanceSpec(gov.aprovacoes_minimas, gov.code_owners, gov.fila_de_merge, team),
         gov.modo_dev_no_repo,
         today or date.today(),
         gov.linhas_de_manutencao,
         config.engine.repo,
         gov.modo_dev_total_dias,
+        gov.quebra_vidro is not None,
     )
     plan = _Plan([], [])
     for name in gov.repositorios:
@@ -377,6 +385,7 @@ def plan_setup(
     return [
         *_files_steps(gh, org, _org_files(config, config_text)),
         *_variables(gh, org, config),
+        *team_steps,
         *pat,
         *plan.steps,
     ]

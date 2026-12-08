@@ -1,0 +1,24 @@
+# Quebra-vidro (ADR 0036): no push da main, commit que entrou sem o Hermes CI verde abre uma
+# issue de pós-morte. Só age com governanca.quebra_vidro no hermes-org.yml. Não mexe na entrega.
+name: hermes-quebra-vidro
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: read
+  issues: write   # issue de pós-morte
+
+jobs:
+  quebra-vidro:
+    uses: @@ENGINE_REPO@@/.github/workflows/quebra-vidro.yml@@@ENGINE_REF@@
+    with:
+      engine-ref: @@ENGINE_REF@@
+    secrets:
+      HERMES_LEITURA_CHAVE: ${{ secrets.HERMES_LEITURA_CHAVE }}   # só com .github privado
+      # Opcional: avisos no Teams (ADR 0024/0025). Sem os secrets, nada é enviado.
+      teams-webhook: ${{ secrets.HERMES_TEAMS_WEBHOOK }}
+      teams-canais: ${{ secrets.HERMES_TEAMS_CANAIS }}

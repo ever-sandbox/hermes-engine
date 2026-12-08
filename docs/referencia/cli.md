@@ -7,7 +7,7 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 |---|---|---|
 | `hermes validate` | Valida `hermes.yml`, `.hermes/waivers.yml` e o piso da org | não |
 | `hermes plan --base REV [--head REV] [--why] [--json]` | Diz quais alvos rodam, em que ordem e por quê | não |
-| `hermes init [--produto X] [--engine-repo O/R] [--engine-ref hermes/vX.Y.Z] [--registry R] [--nivel N] [--modo M] [--dry-run]` | Cria `hermes.yml`, `waivers.yml`, os callers e, com registry (flag ou `--org`), a base do Kustomize (Deployment) de cada target com Dockerfile. O produto vem do `hermes.yml` existente. Nunca sobrescreve | não |
+| `hermes init [--produto X] [--engine-repo O/R] [--engine-ref hermes/vX.Y.Z] [--registry R] [--nivel N] [--modo M] [--dry-run]` | Cria `hermes.yml`, `waivers.yml`, os callers (inclusive o do [quebra-vidro](quebra-vidro.md)) e, com registry (flag ou `--org`), a base do Kustomize (Deployment) de cada target com Dockerfile. O produto vem do `hermes.yml` existente. Nunca sobrescreve | não |
 | `hermes doctor` | Checklist: git, contratos, caller alinhado ao engine, caller da promoção sob demanda (aviso), secrets do Teams nos callers (aviso), alvos | não |
 | `hermes ci [--report F] [--engine-ref R] [--execute] [--gate G]` | No CI: lê o evento (`GITHUB_*`), valida, planeja, grava `hermes-report.json` e o resumo do job. Local: `--base/--head`. Com `--gate politica`, avalia só as regras e grava a saída `gates` (os jobs de gate que rodam). Com `--gate secrets\|sast\|vulnerability\|sca\|sbom\|test\|signature\|build`, roda só esse gate, com o log inteiro em grupos e anotações na linha (ADR 0032) | com `--execute` |
 | `hermes relatorio juntar [--partes DIR] [--report F]` | No job Relatório: junta os `hermes-report-<job>.json` da pasta num `hermes-report.json`. `HERMES_GATES` diz quais gates eram esperados; o que faltar vira INF001. Sai com o código do relatório juntado | não |
@@ -28,6 +28,7 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes setup org ORG --config hermes-org.yml [--apply] [--sem-pat-mesmo-assim]` | Aplica arquivo da org, variables, rulesets e Environments (inclui os das Apps). Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
 | `hermes politicas auditar --org ORG --catalogo catalogo.yml --regras policy/ --saida DIR [--historico DIR] [--apenas-coletar] [--opa container\|local]` | Coleta o estado da org (só leitura) e avalia as políticas no OPA (ADR 0023). Sai com 0 mesmo com regras não conformes. Requer `GH_TOKEN` | não |
 | `hermes notificar teste [--org F] [--repositorio O/R] [--canal C \| --target ID [--hermes-yml F]]` | Manda um card de exemplo a um canal do Teams para validar a configuração (ADR 0024/0025): `padrao` (`HERMES_TEAMS_WEBHOOK`), o canal `--canal` (`HERMES_TEAMS_CANAIS`) ou o canal que o target `--target` usa pelo `hermes.yml`. Canal sem webhook sai com 2; falha no envio sai com 4 | não |
+| `hermes quebra-vidro [--repo DIR]` | No push da branch padrão (workflow `hermes-quebra-vidro`): abre a issue de pós-morte `quebra-vidro: <sha7> <título>` de cada commit que entrou sem PR ou sem o `Hermes CI` verde no PR, e avisa no Teams. Só age com `governanca.quebra_vidro` no repositório governado; nunca reprova a entrega. Veja [quebra-vidro](quebra-vidro.md) | não |
 | `hermes-schemas export\|check\|validate` | Gera, confere e valida os contratos | não |
 
 ## `hermes plan`
@@ -181,7 +182,7 @@ catálogo e as checagens Rego vêm do repositório de políticas (ADR 0023).
 ## Notificações no Teams
 
 O Hermes avisa no Teams o que acontece na entrega (ADR 0024). Eventos:
-`aprovacao_pendente`, `promovido`, `falha`, `hotfix`, `rollback` e `release`. Cada squad pode
+`aprovacao_pendente`, `promovido`, `falha`, `hotfix`, `rollback`, `release` e `quebra_vidro`. Cada squad pode
 receber no próprio canal os avisos dos seus targets (ADR 0025).
 
 ### Canais (secrets)
@@ -355,6 +356,10 @@ passam pelo Hermes: ele confere se a chave de cada App existe no environment e m
 
 Com as linhas de manutenção ligadas (`governanca.linhas_de_manutencao` ou o `hermes.yml` do repo),
 o plano inclui o ruleset `hermes-linhas` em `release/**`. Desligar não o remove.
+
+Com `governanca.quebra_vidro.time`, o ruleset `hermes-main` ganha esse time como único bypass, e
+o plano avisa (`pendente`) se o time não existe ou se falta o caller da auditoria num repositório.
+Veja [quebra-vidro](quebra-vidro.md).
 
 ## `hermes bump` (saída em anéis)
 

@@ -20,6 +20,7 @@ from hermes.domain.notifications import NoticeEvent, NoticePrefs
 from hermes.domain.trunk import TrunkMode, TrunkPrefs
 
 __all__ = [
+    "BreakGlass",
     "DeployConfirmation",
     "DevMode",
     "EngineSource",
@@ -69,6 +70,18 @@ class DevMode(StrictModel):
     motivo: str = Field(min_length=10, max_length=200)
 
 
+class BreakGlass(StrictModel):
+    """Quebra-vidro (ADR 0036): um time do GitHub que passa por cima do ruleset da branch padrão
+    quando o próprio Hermes não responde. Cada uso abre uma issue de pós-morte."""
+
+    time: Slug = Field(
+        description=(
+            "Slug do time da org com bypass no ruleset hermes-main (ex.: hermes-emergencia). "
+            "Crie o time antes; o hermes setup org só o coloca no ruleset."
+        )
+    )
+
+
 class Governance(StrictModel):
     """Proteção aplicada por ``hermes setup org`` aos repositórios listados."""
 
@@ -115,6 +128,14 @@ class Governance(StrictModel):
         description=(
             "Padrão da org para as linhas release/<alvo>/X.Y (ADR 0026); o hermes.yml sobrescreve. "
             "Só adicione depois que todos os repos usarem um engine que conheça o campo."
+        ),
+    )
+    quebra_vidro: BreakGlass | None = Field(
+        default=None,
+        description=(
+            "Time de emergência com bypass no ruleset da branch padrão e auditoria de cada uso "
+            "(ADR 0036). Vazio: sem bypass e sem auditoria. Só adicione depois que todos os "
+            "repos usarem um engine que conheça o campo."
         ),
     )
 

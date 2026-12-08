@@ -110,8 +110,8 @@ def _versions(tree: FileTree, env: str, touched: Collection[str]) -> list[tuple[
     digests = {t: ref for t, ref in digests_in(tree, env).items() if t in touched}
     origins = origins_in(tree, env, digests)
     return [
-        (t, f"{t} v{o.version}" if (o := origins.get(t)) and o.version else f"{t} {d[7:19]}")
-        for t, (_, d) in sorted(digests.items())
+        (t, f"{t} v{o.version}" if (o := origins.get(t)) and o.version else f"{t} {r.digest[7:19]}")
+        for t, r in sorted(digests.items())
     ]
 
 

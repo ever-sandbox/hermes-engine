@@ -103,3 +103,40 @@ def test_repo_without_shared_inputs_keeps_the_hash(repo: GitRepo) -> None:
 def test_target_at_the_root_does_not_hide_the_shared_inputs(repo: GitRepo) -> None:
     _commit(repo.root, {"Raiz.csproj": "<Project/>\n"})
     assert _changed_by(repo, "global.json") == set(_hashes(repo))
+
+
+def test_migrations_are_content_of_their_target_only(repo: GitRepo) -> None:
+    """ADR 0037: mudar só a migração gera versão nova (hash novo) do target dono da pasta."""
+    path = "infra/database/liquibase/catalogo-api/changelog-master.xml"
+    assert _changed_by(repo, path) == {"catalogo-api"}
+
+
+def test_migrations_count_for_the_root_target_too(repo: GitRepo) -> None:
+    _commit(repo.root, {"Raiz.csproj": "<Project/>\n"})
+    assert _changed_by(repo, "infra/database/liquibase/root/changes/001.sql") == {"root"}
+
+
+def test_migration_change_selects_and_versions_its_target(repo: GitRepo) -> None:
+    from hermes.domain.impact import select_targets  # noqa: PLC0415
+    from hermes.services.versioning import target_versions  # noqa: PLC0415
+
+    targets = discover_targets(repo.list_files("main"))
+    path = "infra/database/liquibase/catalogo-api/changelog-master.xml"
+    selection = select_targets([path, "infra/kubernetes/x.yaml"], targets, {})
+    assert selection.reasons == {"catalogo-api": (f"migração de banco alterada: {path}",)}
+    assert select_targets(["infra/database/liquibase/outro/x.xml"], targets, {}).reasons == {}
+    git(repo.root, "tag", "catalogo-api/v1.0.0")
+    _commit(repo.root, {path: "<databaseChangeLog/>\n"})
+    found = target_versions(repo, "main", targets, [t.id for t in targets])
+    assert {v.target: v.version for v in found}["catalogo-api"] == "1.0.1"
+
+
+def test_root_target_versions_with_its_migrations(repo: GitRepo) -> None:
+    from hermes.services.versioning import target_versions  # noqa: PLC0415
+
+    _commit(repo.root, {"Raiz.csproj": "<Project/>\n"})
+    git(repo.root, "tag", "v1.0.0")
+    _commit(repo.root, {"infra/database/liquibase/root/changes/001.sql": "select 1;\n"})
+    targets = [t for t in discover_targets(repo.list_files("main")) if not t.path]
+    (found,) = target_versions(repo, "main", targets, ["root"])
+    assert found.version == "1.0.1"

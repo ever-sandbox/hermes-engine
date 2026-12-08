@@ -8,6 +8,7 @@ from pathlib import Path
 
 from hermes.adapters.containers import ContainerInfraError, RunResult, session
 from hermes.contracts.repo_config import SmokeCheck
+from hermes.domain.overlay_images import ImageRef
 
 __all__ = ["ATTEMPTS", "SmokeRequest", "SmokeResult", "run_smoke"]
 
@@ -31,7 +32,7 @@ class SmokeRequest:
 
     root: Path
     env: str
-    digests: Mapping[str, tuple[str, str]]
+    digests: Mapping[str, ImageRef]
     checks: Mapping[str, SmokeCheck]
     auth: tuple[str, str] | None = None
     """(usuário, token) do registry, para imagens privadas."""
@@ -68,7 +69,7 @@ async def _run(ask: SmokeRequest) -> list[SmokeResult]:
     async with session(ask.root) as runner:
 
         async def once(target: str) -> SmokeResult:
-            image, digest = ask.digests[target]
+            image, digest, _ = ask.digests[target]
             check = ask.checks[target]
             url = check.urls.get(ask.env)
             found = await runner.smoke(

@@ -27,6 +27,7 @@ from hermes.adapters.worktree import FileTree
 from hermes.adapters.yaml_loader import load_yaml
 from hermes.domain.hotfix import HotfixRecord, record_path
 from hermes.domain.maintenance import latest_in_series, parse_line, parse_version
+from hermes.domain.overlay_images import ImageRef
 from hermes.domain.release import (
     NEW_VERSION_HINT,
     Candidate,
@@ -46,7 +47,7 @@ from hermes.domain.versioning import (
 from hermes.services.main_state import content_hashes
 from hermes.services.overlays import origins_in
 from hermes.services.release_tags import ImageTag
-from hermes.services.versioning import target_paths
+from hermes.services.versioning import target_messages
 
 __all__ = [
     "ReleaseItem",
@@ -145,13 +146,13 @@ def hotfix_release_items(
 
 
 def _items(
-    tree: FileTree, env: str, digests: Mapping[str, tuple[str, str]], number: int, label: str
+    tree: FileTree, env: str, digests: Mapping[str, ImageRef], number: int, label: str
 ) -> tuple[list[ReleaseItem], list[str]]:
     origins = origins_in(tree, env, digests)
     by_id = {t.id: t for t in discover_targets(tree.list_files())}
     items: list[ReleaseItem] = []
     notes: list[str] = []
-    for target_id, (image, digest) in sorted(digests.items()):
+    for target_id, (image, digest, _) in sorted(digests.items()):
         origin = origins.get(target_id)
         target = by_id.get(target_id)
         if origin is None or not origin.version or target is None:
@@ -183,7 +184,7 @@ def tag_lookup(releases: Releases, repo: GitRepo | None = None) -> Tags:
 
 
 def taken_versions(
-    lookup: Tags, tree: FileTree, env: str, digests: Mapping[str, tuple[str, str]]
+    lookup: Tags, tree: FileTree, env: str, digests: Mapping[str, ImageRef]
 ) -> list[ReleaseItem]:
     """Alvos cuja versão já foi liberada em outro commit (REL003), com o resultado da
     comparação de conteúdo que a liberação depois de produção vai repetir."""
@@ -231,7 +232,7 @@ def _notes(repo: GitRepo, item: ReleaseItem, units: Sequence[str]) -> str:
     below = parse_version(item.version)
     last = latest_in_series(others, line, below) if line else latest_stable(others, prefix)
     since = release_tag(prefix, last) if last else None
-    messages = repo.messages(since, item.commit, target_paths(item.target))
+    messages = target_messages(repo, since, item.commit, item.target)
     previous = f"desde `{since}`" if since else "primeira versão"
     if item.replaced:
         previous += f"; a {item.replaced} já era de outro conteúdo"
@@ -271,7 +272,7 @@ def _next_free(
         # O clone pode não ter as tags criadas pela API nesta execução: a base vem da API.
         last = latest_stable({*repo.tags(), item.tag}, prefix) or Version(0, 0, 0)
         since = releases.tagged(release_tag(prefix, last))
-        messages = repo.messages(since, item.commit, target_paths(item.target))
+        messages = target_messages(repo, since, item.commit, item.target)
     except GitError:
         return None
     level = content_level([*(commit_level(m, item.target.id, units) for m in messages), "patch"])

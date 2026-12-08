@@ -18,6 +18,7 @@ from hermes.adapters.worktree import FileTree
 from hermes.adapters.yaml_loader import dump_yaml
 from hermes.domain.branding import DEFAULT_BRAND, Brand
 from hermes.domain.notifications import approval_pending
+from hermes.domain.overlay_images import ImageRef
 from hermes.domain.promotion import EnvSpec, Origin, promotion_branch
 from hermes.domain.quarantine import NO_QUARANTINE, Quarantine
 from hermes.domain.release import (
@@ -55,7 +56,7 @@ __all__ = [
     "open_candidate",
 ]
 
-Digests = Mapping[str, tuple[str, str]]
+Digests = Mapping[str, ImageRef]
 _NO_ORIGINS: Mapping[str, Origin] = {}
 
 Tagger = Callable[[Candidate], list[str]]
@@ -119,10 +120,10 @@ class ReleaseContext:
         reconstruída do mesmo conteúdo (pela origem) é a mesma rejeição."""
         envs = [env.name, *([env.promotes_from] if source and env.promotes_from else [])]
         found: dict[str, str] = {}
-        for target, (_, digest) in digests.items():
+        for target, ref in digests.items():
             origin = origins.get(target)
             content = origin.content_hash if origin is not None else None
-            hits = [self.quarantine.find(e, target, digest, content) for e in envs]
+            hits = [self.quarantine.find(e, target, ref.digest, content) for e in envs]
             hit = next((h for h in hits if h is not None), None)
             if hit is not None:
                 found[target] = hit.describe()

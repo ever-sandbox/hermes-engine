@@ -25,6 +25,10 @@
           "title": "Image",
           "type": "string"
         },
+        "kind": {
+          "$ref": "#/$defs/ImageKind",
+          "default": "app"
+        },
         "signed": {
           "default": false,
           "title": "Signed",
@@ -286,6 +290,15 @@
       ],
       "title": "GateResult",
       "type": "object"
+    },
+    "ImageKind": {
+      "description": "Papel da imagem publicada: a aplicação do target ou as migrações de banco (ADR 0037).",
+      "enum": [
+        "app",
+        "migration"
+      ],
+      "title": "ImageKind",
+      "type": "string"
     },
     "Plan": {
       "additionalProperties": false,

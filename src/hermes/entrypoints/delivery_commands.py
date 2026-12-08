@@ -26,6 +26,7 @@ from hermes.contracts.report import HermesReport, SmokeEntry
 from hermes.domain.branding import Brand
 from hermes.domain.findings import ExitCode
 from hermes.domain.notifications import released
+from hermes.domain.overlay_images import ImageRef
 from hermes.domain.quarantine import Quarantine
 from hermes.domain.targets import discover_targets
 from hermes.domain.trail import stages
@@ -181,7 +182,7 @@ def _hooks(
     def announce(env: str) -> Announce:
         return lambda found: outbox.add(released(env, found))
 
-    def smoke(env: str, digests: dict[str, tuple[str, str]]) -> list[SmokeResult]:
+    def smoke(env: str, digests: dict[str, ImageRef]) -> list[SmokeResult]:
         ask = SmokeRequest(args.repo, env, digests, config.alvos.smoke, _registry_auth())
         results = run_smoke(ask)
         collected.extend(

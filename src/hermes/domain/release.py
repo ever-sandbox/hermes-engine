@@ -17,6 +17,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from hermes.domain.overlay_images import ImageRef, migration_doc, migration_from_doc
+
 __all__ = [
     "CRANE_IMAGE",
     "NEW_VERSION_HINT",
@@ -42,7 +44,7 @@ CRANE_IMAGE = "gcr.io/go-containerregistry/crane:v0.22.1"
 _CANDIDATE = re.compile(rf"^{re.escape(RELEASES_DIR)}/candidata-([1-9][0-9]*)\.yaml$")
 _ACCEPTANCE = re.compile(rf"^{re.escape(RELEASES_DIR)}/aceite-candidata-([1-9][0-9]*)\.yaml$")
 
-Digests = Mapping[str, tuple[str, str]]  # alvo -> (imagem, digest)
+Digests = Mapping[str, ImageRef]  # alvo -> imagem da aplicação (e a de migração)
 
 NEW_VERSION_HINT = (
     "mude o target num PR novo (fix: sobe patch, feat: minor; qualquer mudança nos arquivos dele "
@@ -113,8 +115,9 @@ def manifest_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def differing_digests(source: Digests, target: Digests) -> dict[str, tuple[str, str]]:
-    """Alvos cujo digest no ambiente de origem ainda não está no de destino."""
+def differing_digests(source: Digests, target: Digests) -> dict[str, ImageRef]:
+    """Alvos cujo digest (da aplicação ou da migração) no ambiente de origem ainda não está no de
+    destino."""
     return {t: ref for t, ref in sorted(source.items()) if target.get(t) != ref}
 
 
@@ -126,17 +129,19 @@ class Candidate:
     source: str
     target: str
     commit: str
-    digests: Mapping[str, tuple[str, str]] = field(default_factory=dict)
+    digests: Mapping[str, ImageRef] = field(default_factory=dict)
+    """Alvo -> imagem da aplicação e, se houver, a de migração (ADR 0037)."""
     versions: Mapping[str, str] = field(default_factory=dict)
     """Alvo -> versão SemVer do build (da origem do digest; ADR 0013)."""
 
     def to_doc(self) -> dict[str, Any]:
-        """Documento YAML do manifesto."""
-        targets: dict[str, dict[str, str]] = {}
-        for t, (i, d) in sorted(self.digests.items()):
-            targets[t] = {"imagem": i, "digest": d}
+        """Documento YAML do manifesto (``banco`` só no target com imagem de migração)."""
+        targets: dict[str, dict[str, Any]] = {}
+        for t, ref in sorted(self.digests.items()):
+            targets[t] = {"imagem": ref.image, "digest": ref.digest}
             if t in self.versions:
                 targets[t]["versao"] = self.versions[t]
+            targets[t] |= migration_doc(ref.migration)
         return {
             "candidata": self.number,
             "de": self.source,
@@ -154,9 +159,15 @@ class Candidate:
             source=str(doc["de"]),
             target=str(doc["para"]),
             commit=str(doc["commit"]),
-            digests={t: (str(v["imagem"]), str(v["digest"])) for t, v in targets.items()},
+            digests={t: _ref(v) for t, v in targets.items()},
             versions={t: str(v["versao"]) for t, v in targets.items() if v.get("versao")},
         )
+
+
+def _ref(entry: Mapping[str, Any]) -> ImageRef:
+    """Um target do manifesto; sem ``banco`` (manifesto antigo ou sem migração), só a aplicação."""
+    migration = migration_from_doc(entry.get("banco"))
+    return ImageRef(str(entry["imagem"]), str(entry["digest"]), migration)
 
 
 @dataclass(frozen=True)

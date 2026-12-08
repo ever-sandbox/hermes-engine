@@ -20,6 +20,7 @@ import dagger
 from dagger import dag
 
 from hermes.domain.config_check import KUBECONFORM_IMAGE, KUSTOMIZE_IMAGE
+from hermes.domain.database import MigrationBuild
 from hermes.domain.recipes import SOURCE_MOUNT, Recipe
 from hermes.domain.registry import is_registry_failure
 from hermes.domain.release import CRANE_IMAGE
@@ -325,6 +326,49 @@ class ContainerRunner:
         image = self._image(dockerfile)
         try:
             ref = await image.with_registry_auth(registry, username, secret).publish(address)
+        except dagger.DaggerError as exc:
+            return RunResult(False, -1, _tail(str(exc)), time.monotonic() - started, infra=True)
+        return RunResult(True, 0, ref, time.monotonic() - started)
+
+    def _migration(
+        self, build: MigrationBuild, version: str, auth: tuple[str, str] | None
+    ) -> dagger.Container:
+        """Imagem de migração (ADR 0037): o equivalente a ``build.dockerfile(version)``, montado
+        com a API do Dagger (credencial do registry para baixar a base, se for o da org). Só a
+        pasta do target é enviada; o Dagger endereça por conteúdo, e a versão faz parte dele."""
+        ctr = _app(build.base_image, auth)
+        folder = dag.host().directory(str(self.root / build.folder), exclude=[".git"])
+        ctr = ctr.with_directory(build.destination, folder)
+        for name, value in build.env(version):
+            ctr = ctr.with_env_variable(name, value)
+        return ctr
+
+    async def build_migration(
+        self, build: MigrationBuild, version: str, auth: tuple[str, str] | None = None
+    ) -> RunResult:
+        """Build da imagem de migração sem publicar."""
+        started = time.monotonic()
+        try:
+            await self._migration(build, version, auth).sync()
+        except dagger.DaggerError as exc:
+            return _build_failed(exc, started)
+        return RunResult(True, 0, "", time.monotonic() - started)
+
+    async def publish_migration(
+        self, build: MigrationBuild, version: str, address: str, auth: tuple[str, str]
+    ) -> RunResult:
+        """Build e push da imagem de migração; o log é a referência com digest. ``auth`` é a
+        credencial do registry de ``address`` (a da base só vai junto se for o mesmo)."""
+        same = build.base_image.split("/", 1)[0] == address.split("/", 1)[0]
+        built = await self.build_migration(build, version, auth if same else None)
+        if not built.ok:
+            return built
+        started = time.monotonic()
+        secret = dag.set_secret("hermes-registry-token", auth[1])
+        image = self._migration(build, version, auth if same else None)
+        registry = address.split("/", 1)[0]
+        try:
+            ref = await image.with_registry_auth(registry, auth[0], secret).publish(address)
         except dagger.DaggerError as exc:
             return RunResult(False, -1, _tail(str(exc)), time.monotonic() - started, infra=True)
         return RunResult(True, 0, ref, time.monotonic() - started)

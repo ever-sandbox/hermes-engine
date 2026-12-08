@@ -28,6 +28,18 @@ SecretName = Annotated[
     Field(description="Nome de um Secret do Kubernetes no namespace do target."),
 ]
 
+ImageReference = Annotated[
+    str,
+    StringConstraints(
+        pattern=(
+            r"^[a-z0-9]([a-z0-9._-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9]([a-z0-9._-]*[a-z0-9])?)+"
+            r"(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?(@sha256:[a-f0-9]{64})?$"
+        ),
+        max_length=512,
+    ),
+    Field(description="Referência de imagem OCI (registry/caminho[:tag][@sha256:...])."),
+]
+
 DatabaseTargetKey = Annotated[
     str,
     StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$"),
@@ -78,10 +90,21 @@ class DatabaseConfig(_Shared):
             "ilegível): warn avisa, block reprova, desligado não avalia. Padrão: warn."
         ),
     )
+    imagem_base: ImageReference | None = Field(
+        default=None,
+        description=(
+            "FROM da imagem de migração de cada target (<registry>/<target>-banco): a "
+            "hermes-liquibase publicada pelo Hermes (ex.: ghcr.io/acme/hermes-liquibase:0.42.0) "
+            "ou um espelho interno que o cluster alcança. Sem ela, target com migrações fica sem "
+            "imagem de migração (DB006)."
+        ),
+    )
 
     def prefs(self) -> DatabasePrefs:
         """Preferência no formato do domínio."""
-        return DatabasePrefs(self.modo, self.timeout_min, _contexts(self.contextos), self.regras)
+        return DatabasePrefs(
+            self.modo, self.timeout_min, _contexts(self.contextos), self.regras, self.imagem_base
+        )
 
 
 class DatabaseTarget(_Shared):

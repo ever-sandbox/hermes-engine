@@ -24,6 +24,7 @@ from hermes.domain.ci_event import EventFacts
 from hermes.domain.deployments import resolve_check
 from hermes.domain.hotfix import HOTFIX_DIR, is_hotfix_commit, parse_record_path
 from hermes.domain.notifications import failure, rollback_done
+from hermes.domain.overlay_images import ImageRef
 from hermes.domain.promotion import (
     EnvSpec,
     first_environment,
@@ -47,7 +48,7 @@ from hermes.services.hotfix_pr import HotfixInput, open_hotfix
 from hermes.services.main_state import MainState, undelivered
 from hermes.services.notifications import merged_notice
 from hermes.services.outbox import Outbox
-from hermes.services.overlays import digests_in, origins_in
+from hermes.services.overlays import built_refs, digests_in, origins_in
 from hermes.services.production import promote_candidate
 from hermes.services.promotion_pr import Move, open_promotion, report_origins
 from hermes.services.refresh import PromotionCheck, refresh_promotions, trim_rollbacks
@@ -112,7 +113,7 @@ class PromoteInput:
 class PromoteHooks:
     """Efeitos com contêiner/git, injetados para manter a decisão testável."""
 
-    smoke: Callable[[str, dict[str, tuple[str, str]]], list[SmokeResult]]
+    smoke: Callable[[str, dict[str, ImageRef]], list[SmokeResult]]
     rollback: Callable[[EnvSpec, list[str], str], list[str]]
     was_rolled_back: Callable[[str], bool] = lambda _env: False
     tag_candidate: Tagger | None = None
@@ -167,7 +168,7 @@ def _smoke(
     data: PromoteInput,
     hooks: PromoteHooks | None,
     env: EnvSpec,
-    digests: dict[str, tuple[str, str]],
+    digests: dict[str, ImageRef],
 ) -> tuple[list[str], list[str]]:
     """(linhas, targets que falharam); infraestrutura fora do ar levanta erro."""
     if not env.smoke or hooks is None or not digests:
@@ -359,7 +360,7 @@ def _deliver_build(
     if report is None or not report.artifacts:
         return [] if done else ["nada a promover neste commit"]
     state, first = data.state, first_environment(env_specs(data.config))
-    built = {a.target: (a.image, a.digest) for a in report.artifacts}
+    built = built_refs(report.artifacts)
     pending = (
         frozenset(undelivered(state.repo, state.tip, first.name, data.quarantine))
         if state is not None

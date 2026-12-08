@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any
 
+from hermes.domain.overlay_images import ImageRef
 from tests.integration.test_cli import commit, git, repo, write
 
 __all__ = ["repo"]
@@ -60,7 +61,7 @@ def _candidate_items(repo: Path) -> tuple[list[Any], str]:
     digest = "sha256:" + "a" * 64
     origin = Origin("apps-api", "ghcr.io/acme/loja-apps-api", digest, build, None, True, 1, "0.1.0")
     write(repo, origin_path("apps-api", "prod"), dump_yaml(origin.to_doc()))
-    manifest = Candidate(1, "homolog", "prod", build, {"apps-api": (origin.image, digest)})
+    manifest = Candidate(1, "homolog", "prod", build, {"apps-api": ImageRef(origin.image, digest)})
     write(repo, candidate_path(1), dump_yaml(manifest.to_doc()))
     commit(repo, "chore(hermes): promover prod com a candidata 1")
     items, notes = release_items(Worktree(repo), "prod", 1)

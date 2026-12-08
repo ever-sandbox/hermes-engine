@@ -49,9 +49,10 @@ def env_matrix(
     for env in order:
         digests = digests_in(tree, env)
         origins = origins_in(tree, env, digests)
-        for target, (_, digest) in digests.items():
+        for target, ref in digests.items():
             origin = origins.get(target)
-            slots.setdefault(target, {})[env] = Slot(digest, origin.version if origin else None)
+            version = origin.version if origin else None
+            slots.setdefault(target, {})[env] = Slot(ref.digest, version)
     waiting: list[tuple[str, int, str]] = []
     for stage in path:
         if stage.env is None or families is None:

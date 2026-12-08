@@ -5,6 +5,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
 from hermes.domain.findings import Finding, FindingClass, Severity
+from hermes.domain.overlay_images import MIGRATION_SUFFIX
 
 __all__ = ["image_finding", "pinned", "rendered_images"]
 
@@ -61,6 +62,22 @@ def pinned(image: str) -> tuple[str, str] | None:
     return (match["name"], match["digest"]) if match else None
 
 
+_FIX = (
+    "Produção só roda imagem construída pelo Hermes, por digest, no registry da org. Faça da "
+    "imagem um target (Dockerfile) e promova."
+)
+_MIGRATION_FIX = (
+    "Imagem de migração (ADR 0037) sem digest: ela entra no images: do overlay pelo build na main "
+    "(com banco.imagem_base) e segue pela promoção, candidata e aceite, mesmo sem o componente. "
+    "Inclua o componente liquibase no overlay de produção depois que a promoção trouxer o digest."
+)
+
+
+def _is_migration(image: str) -> bool:
+    name = image.split("@", 1)[0].rsplit("/", 1)[-1].split(":", 1)[0]
+    return name.endswith(MIGRATION_SUFFIX)
+
+
 def image_finding(directory: str, image: str, registry: str | None) -> Finding | None:
     """CFG011 no render: imagem sem digest, com tag ou fora do registry da org."""
     found = pinned(image)
@@ -75,8 +92,7 @@ def image_finding(directory: str, image: str, registry: str | None) -> Finding |
         Severity.BLOCK,
         FindingClass.VALIDATION,
         f"{directory}: o render roda a imagem {image}, {problem}.",
-        "Produção só roda imagem construída pelo Hermes, por digest, no registry da org. Faça da "
-        "imagem um target (Dockerfile) e promova.",
+        _MIGRATION_FIX if _is_migration(image) else _FIX,
         directory,
         waivable=False,
     )

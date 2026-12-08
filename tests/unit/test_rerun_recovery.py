@@ -7,6 +7,7 @@ import pytest
 from hermes.adapters.github import GitHubError
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import Worktree
+from hermes.domain.overlay_images import ImageRef
 from hermes.domain.promotion import EnvSpec, overlay_path
 from hermes.services.candidate import ReleaseContext
 from hermes.services.pr_branch import PrSpec, ensure_pr
@@ -19,7 +20,9 @@ D1, D2 = ("sha256:" + c * 64 for c in "12")
 DEV = EnvSpec("dev", None, True, False, ())
 BRANCH = "hermes/promover-dev-aaaaaaa"
 FILES = [overlay_path(t, "dev") for t in ("loja-api", "web-portal")]
-MOVE = Move(DEV, {t: (f"ghcr.io/acme/{t}", D2) for t in ("loja-api", "web-portal")}, "build novo")
+MOVE = Move(
+    DEV, {t: ImageRef(f"ghcr.io/acme/{t}", D2) for t in ("loja-api", "web-portal")}, "build novo"
+)
 
 
 def _promote(hub: FakeHub, root: Path) -> list[str]:

@@ -18,11 +18,13 @@ from hermes.adapters.containers import (
     RunResult,
     session,
 )
-from hermes.contracts.report import Artifact, GateResult
+from hermes.contracts.report import Artifact, GateResult, ImageKind
 from hermes.domain.content_hash import cache_tag
+from hermes.domain.database import MigrationBuild
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.logs import summarize_log
+from hermes.domain.overlay_images import migration_image
 from hermes.domain.recipes import GATE_RECIPES, image_name, recipe_for_target
 from hermes.domain.scan_reports import ScanHit, read_report
 from hermes.domain.signature import SignerIdentity
@@ -30,7 +32,7 @@ from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Target
 from hermes.domain.waiving import GATE_RULE
 from hermes.services.config_validation import validate_overlays
-from hermes.services.image_build import build_waves, judge_build
+from hermes.services.image_build import MigrationJob, build_waves, judge_build, judge_migration
 from hermes.services.image_cache import CacheProof, find_reusable, ignored_finding
 from hermes.services.infra import infra_finding, infra_judged
 from hermes.services.signature import SignatureJob, run_signature
@@ -87,6 +89,14 @@ class ExecOptions:
     """Digest -> linha que o construiu, pelos registros de hotfix."""
     only: Gate | None = None
     """Um job por gate (ADR 0032): roda só este gate; ``None`` = todos, em sequência."""
+    migrations: Mapping[str, MigrationBuild] = field(default_factory=dict)
+    """Alvo -> imagem de migração a construir junto com a da aplicação (ADR 0037)."""
+
+    def migration_job(self) -> MigrationJob:
+        """Imagens de migração deste evento, com a versão de cada target."""
+        auth = (self.username, self.token) if self.token else None
+        fallback = f"sha-{self.head_sha[:12]}"
+        return MigrationJob(self.migrations, self.versions, fallback, auth, self.registry)
 
     def cache_proof(self) -> CacheProof:
         """O que prova que uma imagem do cache é da main."""
@@ -240,7 +250,38 @@ async def _images(
                 content_hash=opts.hashes.get(target.id),
             )
         )
+        migration = await _migration_artifact(runner, target.id, image, opts)
+        if isinstance(migration, tuple):
+            return artifacts, frozenset(reused), [*notes, migration]
+        artifacts += [migration] if migration is not None else []
     return artifacts, frozenset(reused), notes
+
+
+async def _migration_artifact(
+    runner: ContainerRunner, target: str, image: str, opts: ExecOptions
+) -> Artifact | Judged | None:
+    """Publica a imagem de migração do target (ADR 0037), sempre construída nesta execução e
+    assinada como a da aplicação. Falhou: o julgamento do gate ``build`` (nada é promovido)."""
+    build = opts.migrations.get(target)
+    if build is None:
+        return None
+    job = opts.migration_job()
+    version = job.version(target)
+    name = migration_image(image)
+    sha_tag = f"sha-{opts.head_sha[:12]}"
+    auth = (opts.username, opts.token or "")
+    pushed = await runner.publish_migration(build, version, f"{name}:{sha_tag}", auth)
+    if not pushed.ok:
+        return judge_migration(target, Enforcement.BLOCK, pushed, build.dockerfile(version))
+    return Artifact(
+        target=target,
+        image=name,
+        digest=pushed.log.split("@", 1)[1],
+        tags=(sha_tag,),
+        version=opts.versions.get(target),
+        content_hash=opts.hashes.get(target),
+        kind=ImageKind.MIGRATION,
+    )
 
 
 async def _image_digest(
@@ -292,7 +333,7 @@ async def _images_or_build(
     if opts.publish:
         return await _images(runner, root, [t for w in waves for t in w], opts)
     build = enforcement.get(Gate.BUILD, Enforcement.OFF)
-    return [], frozenset(), await build_waves(runner, root, waves, build)
+    return [], frozenset(), await build_waves(runner, root, waves, build, opts.migration_job())
 
 
 def _idle(gate: Gate, root: Path, waves: Sequence[Sequence[Target]], opts: ExecOptions) -> bool:

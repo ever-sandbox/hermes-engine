@@ -16,11 +16,12 @@ from hermes.adapters.containers import ContainerRunner, RunResult
 from hermes.adapters.github_prs import PullRequests
 from hermes.contracts.repo_config import SmokeCheck
 from hermes.domain.ci_event import DELIVERED
+from hermes.domain.overlay_images import ImageRef
 from hermes.services import smoke
 from hermes.services.smoke import SmokeRequest, run_smoke
 from tests.unit.fake_hub import REPO, FakeHub
 
-REF = ("ghcr.io/acme/api", "sha256:" + "1" * 64)
+REF = ImageRef("ghcr.io/acme/api", "sha256:" + "1" * 64)
 OK = RunResult(True, 0, "up", 1)
 BAD = RunResult(False, 22, "curl: (22) 500", 1)
 DOWN = RunResult(False, -1, "dial tcp", 1, infra=True)

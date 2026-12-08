@@ -14,7 +14,7 @@ from hermes.adapters.github_prs import PrSummary, PullRequests
 from hermes.adapters.worktree import FileTree
 from hermes.adapters.yaml_loader import dump_yaml
 from hermes.contracts.repo_config import Channel, HermesRepoConfig, HotfixPolicy
-from hermes.contracts.report import HermesReport
+from hermes.contracts.report import HermesReport, ImageKind
 from hermes.domain.hotfix import (
     HOTFIX_PR_BRANCH_PREFIX,
     HotfixRecord,
@@ -34,6 +34,7 @@ from hermes.services.hotfix_texts import hotfix_body, hotfix_superseded_comment
 from hermes.services.overlays import (
     SUPERSEDED_LABEL,
     HermesPr,
+    built_refs,
     digests_in,
     open_hermes_pr_numbered,
     overlay_files,
@@ -75,10 +76,12 @@ def _origin_pr(prs: PullRequests, sha: str) -> PrSummary | None:
 def _targets(report: HermesReport, tree: FileTree, env: str) -> dict[str, HotfixTarget]:
     # Target retomado de outro push não é deste hotfix: não pega carona para a produção.
     selected = {t.id for t in report.plan.targets if t.selected and not t.resumed}
-    built = {a.target: (a.image, a.digest) for a in report.artifacts if a.target in selected}
+    built = {t: r for t, r in built_refs(report.artifacts).items() if t in selected}
     changes = differing_digests(built, digests_in(tree, env))
-    versions = {a.target: a.version for a in report.artifacts}
-    return {t: HotfixTarget(i, d, versions.get(t)) for t, (i, d) in changes.items()}
+    versions = {a.target: a.version for a in report.artifacts if a.kind is ImageKind.APP}
+    return {
+        t: HotfixTarget(r.image, r.digest, versions.get(t), r.migration) for t, r in changes.items()
+    }
 
 
 def _number(prs: PullRequests, tree: FileTree, sha: str) -> int:

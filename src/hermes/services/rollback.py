@@ -9,13 +9,14 @@ from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
 from hermes.domain.branding import DEFAULT_BRAND, Brand
 from hermes.domain.notifications import rollback_opened
+from hermes.domain.overlay_images import ImageRef, images_of
 from hermes.domain.promotion import (
     OVERLAY_ROOT,
     EnvSpec,
     origin_path,
     overlay_path,
     parse_overlay_path,
-    with_image_digest,
+    with_images,
 )
 from hermes.domain.quarantine import NO_QUARANTINE, Quarantine
 from hermes.domain.reviewers import review_request
@@ -69,13 +70,15 @@ class RollbackRequest:
     """Digest pedido (um target só), já usado no ambiente; vazio = o último não rejeitado."""
 
 
-def _image_of(repo: GitRepo, rev: str, path: str) -> tuple[str, str] | None:
+def _image_of(repo: GitRepo, rev: str, path: str) -> ImageRef | None:
+    """Imagens do overlay na revisão: a da aplicação e, se houver, a de migração (ADR 0037)."""
+    parsed = parse_overlay_path(path)
     doc = load_yaml(repo.read_file(rev, path) or "", path) or {}
-    images = [i for i in doc.get("images", []) if i.get("digest")]
-    return (str(images[0]["name"]), str(images[0]["digest"])) if images else None
+    return images_of(doc, parsed[0]) if parsed is not None else None
 
 
 _HISTORY = 200
+_NONE = ImageRef("", "")
 Files = dict[str, str | None]
 """Caminho -> conteúdo; ``None`` remove o arquivo."""
 
@@ -98,16 +101,19 @@ def rollback_files(
         if current is None:
             continue
         shas = repo.file_history(head, path, _HISTORY)
-        images = [_image_of(repo, sha, path) or ("", "") for sha in shas]
-        history = [digest for _, digest in images]
+        images = [_image_of(repo, sha, path) or _NONE for sha in shas]
+        history = [ref.digest for ref in images]
         rejected = quarantine.digests(env, target)
         wanted = [d for d in history if digest in (None, d)]
-        previous = previous_digest(wanted, current[1], rejected)
+        previous = previous_digest(wanted, current.digest, rejected)
         if not previous:
             continue
-        name = next(n for n, d in images if d == previous)  # nome da imagem daquela época
+        # Nome e imagem de migração daquela época. O banco não volta: a migração antiga roda
+        # ``update`` num banco que já tem os changeSets dela, e o Liquibase não faz nada. Desfazer
+        # o banco é um rollback-to-tag explícito, num PR de hotfix (ADR 0037, item 4).
+        then = next(ref for ref in images if ref.digest == previous)
         doc = load_yaml(repo.read_file(head, path) or "", path)
-        files[path] = dump_yaml(with_image_digest(doc, name, previous, target))
+        files[path] = dump_yaml(with_images(doc, then, target))
         origin = origin_path(target, env)
         restored = _origin_at(repo, shas, history, previous, origin)
         files[origin] = restored
@@ -136,9 +142,10 @@ def was_rolled_back(repo: GitRepo, head: str, env: str) -> bool:
         if current is None:
             continue
         older = [
-            (_image_of(repo, sha, path) or ("", ""))[1] for sha in repo.file_history(head, path)[1:]
+            (_image_of(repo, sha, path) or _NONE).digest
+            for sha in repo.file_history(head, path)[1:]
         ]
-        if is_rollback_digest(current[1], older):
+        if is_rollback_digest(current.digest, older):
             return True
     return False
 
@@ -219,10 +226,10 @@ def _digest_problem(repo: GitRepo, head: str, req: RollbackRequest, target: str)
         return f"{target}: {rejected.describe()}; libere por PR (hermes quarentena) ou use outro"
     path = overlay_path(target, env)
     current = _image_of(repo, head, path)
-    if current is not None and current[1] == digest:
+    if current is not None and current.digest == digest:
         return f"{target} já está neste digest em {env}"
     used = (_image_of(repo, sha, path) for sha in repo.file_history(head, path, _HISTORY))
-    if digest not in {i[1] for i in used if i is not None}:
+    if digest not in {i.digest for i in used if i is not None}:
         return f"{target} nunca usou este digest em {env}: rollback só volta a digest já usado"
     return None
 

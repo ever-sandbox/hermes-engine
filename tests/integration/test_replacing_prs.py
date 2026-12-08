@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from hermes.domain.overlay_images import ImageRef
 from hermes.domain.release import Candidate
 from hermes.services.promote import promote
 from tests.integration.delivery_world import World, new_world, overlay
@@ -131,7 +132,7 @@ def _narrow_candidate(world: World) -> int:
     world.deliver("dev")
     world.merge(world.promotion("homolog").number)
     digest = world.deployed("homolog")["web"]
-    doc = Candidate(2, "homolog", "prod", world.tip, {"web": ("ghcr.io/acme/web", digest)})
+    doc = Candidate(2, "homolog", "prod", world.tip, {"web": ImageRef("ghcr.io/acme/web", digest)})
     (world.root / "infra/releases/candidata-2.yaml").write_text(dump_yaml(doc.to_doc()))
     number = world.hub.add_pull("hermes/candidata-prod-0000000", title="candidata")["number"]
     sha = world.push("hermes: candidata 2 para prod")

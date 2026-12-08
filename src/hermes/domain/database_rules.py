@@ -7,6 +7,8 @@ Puro: recebe os changelogs do PR (no ancestral comum e no head) e devolve os ach
 - **DB003** destrutivo: apaga ou troca tipo fora do label ``pos`` (roda antes da aplicação nova).
 - **DB004** fora da pasta: o changelog de um target usa arquivo de fora da pasta dele.
 - **DB005** ilegível: arquivo de changelog que o Hermes (e o Liquibase) não consegue ler.
+- **DB006** sem imagem base: target com migrações e sem ``banco.imagem_base``; a imagem de
+  migração não é construída nem promovida (aviso, em qualquer evento).
 
 Entram em ``warn`` e viram ``block`` por decisão da org (``banco.regras``), como as TBD.
 DB001 a DB004 têm waiver repo-wide no ``.hermes/waivers.yml`` (``DATABASE_WAIVERS``).
@@ -29,6 +31,7 @@ __all__ = [
     "ChangelogChange",
     "DatabaseReview",
     "database_findings",
+    "missing_base_image",
     "sql_file_refs",
 ]
 
@@ -256,3 +259,23 @@ def database_findings(mode: TrunkMode, review: DatabaseReview) -> list[Finding]:
 def sql_file_refs(logs: Iterable[Changelog]) -> frozenset[str]:
     """Arquivos de ``sqlFile`` usados pelos changelogs."""
     return frozenset(r.path for log in logs for r in log.references if r.kind == "sqlFile")
+
+
+def missing_base_image(targets: Iterable[str]) -> list[Finding]:
+    """DB006: targets com migrações que ficam sem imagem de migração (falta a imagem base)."""
+    names = sorted(targets)
+    if not names:
+        return []
+    message = (
+        f"target(s) com migrações em {LIQUIBASE_ROOT} sem imagem de migração: "
+        f"{', '.join(names)}. Falta banco.imagem_base: sem ela, o build não constrói "
+        "<registry>/<target>-banco e a promoção leva só a aplicação (o Job do banco fica com a "
+        "imagem antiga, ou sem imagem)."
+    )
+    fix = (
+        "Defina banco.imagem_base no hermes-org.yml (vale para todos os repositórios) ou no "
+        "hermes.yml, com a hermes-liquibase publicada pelo Hermes ou um espelho que o cluster "
+        "alcança, por exemplo `imagem_base: ghcr.io/acme/hermes-liquibase:0.42.0`. Target que "
+        "não deve rodar migração: banco.alvos.<target>.modo: desligado."
+    )
+    return [Finding("DB006", Severity.WARN, FindingClass.POLICY, message, fix, "hermes.yml")]

@@ -4,21 +4,23 @@ Compartilhado pela promoção, pela candidata e pelo rollback: todo efeito no am
 numa branch ``hermes/...`` com os arquivos gerados.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from hermes.adapters.github import GitHubError
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import FileTree
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
+from hermes.contracts.report import Artifact, ImageKind
 from hermes.domain.branding import DEFAULT_BRAND, Brand
 from hermes.domain.notifications import Notice
+from hermes.domain.overlay_images import ImageRef, images_of
 from hermes.domain.promotion import (
     Origin,
     origin_path,
     overlay_path,
     parse_overlay_path,
-    with_image_digest,
+    with_images,
 )
 from hermes.domain.reviewers import review_request
 from hermes.services.outbox import Outbox
@@ -28,6 +30,7 @@ from hermes.services.pr_texts import auto_merge_warning
 __all__ = [
     "SUPERSEDED_LABEL",
     "HermesPr",
+    "built_refs",
     "digests_in",
     "ensure_hermes_pr",
     "env_versions",
@@ -44,29 +47,39 @@ SUPERSEDED_LABEL = "hermes:substituido"
 """Etiqueta dos PRs que o Hermes fechou por abrir um mais novo (fechado sem ela = reprovado)."""
 
 
-def digests_in(tree: FileTree, env: str) -> dict[str, tuple[str, str]]:
-    """Alvo -> (imagem, digest) de cada overlay do ambiente."""
-    found: dict[str, tuple[str, str]] = {}
+def digests_in(tree: FileTree, env: str) -> dict[str, ImageRef]:
+    """Alvo -> imagem da aplicação e, se houver, a de migração (ADR 0037) de cada overlay do
+    ambiente. Overlay sem imagem da aplicação com digest fica de fora."""
+    found: dict[str, ImageRef] = {}
     for path in tree.list_files():
         parsed = parse_overlay_path(path)
         if parsed is None or parsed[1] != env:
             continue
-        doc = load_yaml(tree.read(path) or "", path) or {}
-        for image in doc.get("images", []):
-            if image.get("digest"):
-                found[parsed[0]] = (str(image["name"]), str(image["digest"]))
+        ref = images_of(load_yaml(tree.read(path) or "", path), parsed[0])
+        if ref is not None:
+            found[parsed[0]] = ref
     return found
 
 
-def origins_in(
-    tree: FileTree, env: str, digests: Mapping[str, tuple[str, str]]
-) -> dict[str, Origin]:
+def built_refs(artifacts: Iterable[Artifact]) -> dict[str, ImageRef]:
+    """Alvo -> imagens publicadas por um build: a da aplicação com a de migração do mesmo target
+    (ADR 0037). Imagem de migração sem a da aplicação não é promovida sozinha."""
+    found = list(artifacts)
+    migrations = {a.target: (a.image, a.digest) for a in found if a.kind is ImageKind.MIGRATION}
+    return {
+        a.target: ImageRef(a.image, a.digest, migrations.get(a.target))
+        for a in found
+        if a.kind is ImageKind.APP
+    }
+
+
+def origins_in(tree: FileTree, env: str, digests: Mapping[str, ImageRef]) -> dict[str, Origin]:
     """Origens gravadas no ambiente que ainda batem com os digests (as demais ficam de fora)."""
     found: dict[str, Origin] = {}
-    for target, (_, digest) in digests.items():
+    for target, ref in digests.items():
         path = origin_path(target, env)
         doc = load_yaml(tree.read(path) or "", path)
-        if doc and doc.get("digest") == digest:
+        if doc and doc.get("digest") == ref.digest:
             found[target] = Origin.from_doc(doc)
     return found
 
@@ -80,17 +93,18 @@ def env_versions(tree: FileTree, env: str) -> dict[str, str]:
 def overlay_files(
     tree: FileTree,
     env: str,
-    digests: Mapping[str, tuple[str, str]],
+    digests: Mapping[str, ImageRef],
     origins: Origins | None = None,
 ) -> dict[str, str]:
-    """Overlays do ambiente com os digests (demais campos preservados) e o arquivo de origem."""
+    """Overlays do ambiente com os digests (aplicação e migração; demais campos preservados) e o
+    arquivo de origem."""
     files: dict[str, str] = {}
-    for target, (image, digest) in sorted(digests.items()):
+    for target, ref in sorted(digests.items()):
         path = overlay_path(target, env)
         current = load_yaml(tree.read(path) or "", path)
-        files[path] = dump_yaml(with_image_digest(current, image, digest, target))
+        files[path] = dump_yaml(with_images(current, ref, target))
         origin = (origins or {}).get(target)
-        if origin is not None and origin.digest == digest:
+        if origin is not None and origin.digest == ref.digest:
             files[origin_path(target, env)] = dump_yaml(origin.to_doc())
     return files
 

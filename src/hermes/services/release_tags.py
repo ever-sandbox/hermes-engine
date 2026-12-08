@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.adapters.containers import ContainerInfraError, ContainerRunner, RunResult, session
+from hermes.domain.overlay_images import ImageRef
 from hermes.domain.registry import TagState, tag_status
 from hermes.domain.release import Candidate, candidate_path, rc_tag_args, rc_tags
 
@@ -77,6 +78,11 @@ def tag_images(root: Path, items: Sequence[ImageTag], auth: tuple[str, str] | No
         return [f"✗ {names} não gravada: {str(exc).splitlines()[0]}"]
 
 
+def _images(ref: ImageRef) -> list[tuple[str, str]]:
+    """A imagem da aplicação e, se houver, a de migração (ADR 0037): as duas ganham a etiqueta."""
+    return [(ref.image, ref.digest), *([ref.migration] if ref.migration else [])]
+
+
 def tag_candidate(
     root: Path,
     candidate: Candidate,
@@ -91,7 +97,8 @@ def tag_candidate(
     movable = not on_main(candidate_path(candidate.number))
     items = [
         ImageTag(target, image, digest, tag, movable)
-        for target, (image, digest) in sorted(candidate.digests.items())
+        for target, ref in sorted(candidate.digests.items())
+        for image, digest in _images(ref)
         for tag in rc_tags(candidate.number, candidate.versions.get(target))
     ]
     return tag_images(root, items, auth)

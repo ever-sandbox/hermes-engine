@@ -10,6 +10,7 @@ from hermes.adapters.git import GitRepo, GitTree
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import dump_yaml
 from hermes.domain.four_eyes import EyesMode, PrPeople
+from hermes.domain.overlay_images import ImageRef
 from hermes.domain.promotion import Origin, origin_path, overlay_path, with_image_digest
 from hermes.domain.release import Acceptance, Candidate, acceptance_path, candidate_path
 from hermes.domain.release import manifest_hash as sha_of
@@ -174,7 +175,9 @@ def _candidate(repo: Repo) -> tuple[str, str]:
     repo.env("prod", D1, repo.first)
     code = repo.change("apps/loja/api/X.cs")
     repo.env("homolog", D2, code)
-    text = dump_yaml(Candidate(1, "homolog", "prod", "c" * 40, {"api": (IMAGE, D2)}).to_doc())
+    text = dump_yaml(
+        Candidate(1, "homolog", "prod", "c" * 40, {"api": ImageRef(IMAGE, D2)}).to_doc()
+    )
     return code, text
 
 

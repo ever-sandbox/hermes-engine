@@ -492,6 +492,22 @@
           "description": "Ferramenta de migração. Só liquibase, por enquanto.",
           "title": "Ferramenta"
         },
+        "imagem_base": {
+          "anyOf": [
+            {
+              "description": "Referência de imagem OCI (registry/caminho[:tag][@sha256:...]).",
+              "maxLength": 512,
+              "pattern": "^[a-z0-9]([a-z0-9._-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9]([a-z0-9._-]*[a-z0-9])?)+(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?(@sha256:[a-f0-9]{64})?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "FROM da imagem de migração de cada target (<registry>/<target>-banco): a hermes-liquibase publicada pelo Hermes (ex.: ghcr.io/acme/hermes-liquibase:0.42.0) ou um espelho interno que o cluster alcança. Sem ela, target com migrações fica sem imagem de migração (DB006).",
+          "title": "Imagem Base"
+        },
         "modo": {
           "anyOf": [
             {

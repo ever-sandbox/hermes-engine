@@ -3,6 +3,7 @@ from typing import Any
 
 from hermes.adapters.worktree import Worktree
 from hermes.adapters.yaml_loader import dump_yaml, load_yaml
+from hermes.domain.overlay_images import ImageRef
 from hermes.domain.promotion import EnvSpec, Origin, origin_path, overlay_path
 from hermes.domain.release import Candidate, candidate_path, rc_tag, rc_tag_args, rc_tags
 from hermes.services.candidate import ReleaseContext, open_candidate
@@ -83,7 +84,7 @@ def test_new_candidate_marks_the_previous_one_as_superseded(tmp_path: Path) -> N
         "PR #12: revisão pedida",
         "rc.1 gravada em apps-api",
     ]
-    assert tagged[0].digests == {"apps-api": ("ghcr.io/acme/x", D2)}
+    assert tagged[0].digests == {"apps-api": ImageRef("ghcr.io/acme/x", D2)}
 
 
 def test_production_origin_records_the_candidate(tmp_path: Path) -> None:
@@ -91,7 +92,9 @@ def test_production_origin_records_the_candidate(tmp_path: Path) -> None:
     _overlay(tmp_path, "prod", D1)
     origin = Origin("apps-api", "ghcr.io/acme/x", D2, "c" * 40, "https://ci/run/1", True)
     (tmp_path / origin_path("apps-api", "homolog")).write_text(dump_yaml(origin.to_doc()))
-    manifest = Candidate(3, "homolog", "prod", "a" * 40, {"apps-api": ("ghcr.io/acme/x", D2)})
+    manifest = Candidate(
+        3, "homolog", "prod", "a" * 40, {"apps-api": ImageRef("ghcr.io/acme/x", D2)}
+    )
     (tmp_path / candidate_path(3)).parent.mkdir(parents=True)
     (tmp_path / candidate_path(3)).write_text(dump_yaml(manifest.to_doc()))
     prs = FakePRs()
@@ -122,7 +125,9 @@ def test_candidate_freezes_the_version_from_the_origin(tmp_path: Path) -> None:
 
 def test_accepted_candidate_does_not_open_prod_while_frozen(tmp_path: Path) -> None:
     """Regressão: candidata aberta antes do congelamento não abre produção ao entrar."""
-    manifest = Candidate(3, "homolog", "prod", "a" * 40, {"apps-api": ("ghcr.io/acme/x", D2)})
+    manifest = Candidate(
+        3, "homolog", "prod", "a" * 40, {"apps-api": ImageRef("ghcr.io/acme/x", D2)}
+    )
     (tmp_path / candidate_path(3)).parent.mkdir(parents=True)
     (tmp_path / candidate_path(3)).write_text(dump_yaml(manifest.to_doc()))
     prs = FakePRs()

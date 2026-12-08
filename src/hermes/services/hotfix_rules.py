@@ -29,6 +29,7 @@ from hermes.domain.hotfix_rules import (
     overdue_finding,
     record_edit_finding,
 )
+from hermes.domain.overlay_images import released_digests
 from hermes.services.approvals import approval_state, is_allowed
 from hermes.services.four_eyes import Eyes
 from hermes.services.hotfix_integrity import LineGate, UrgentPr, verify_urgent_pr
@@ -175,7 +176,8 @@ def _urgent(prs: PullRequests, check: HotfixCheck, base: BaseHotfix) -> HotfixOu
         missing = approval_finding(check.pr.number, base.policy.aprovadores, record.declarant)
         findings.append(replace(missing, message=missing.message + state.note))
     released = record.digests.items() if not problems else ()
-    return HotfixOutcome(tuple(findings), frozenset((t, d) for t, (_, d) in released))
+    allowed = frozenset((t, d) for t, ref in released for d in released_digests(ref))
+    return HotfixOutcome(tuple(findings), allowed)
 
 
 def hotfix_findings(prs: PullRequests, check: HotfixCheck) -> HotfixOutcome:

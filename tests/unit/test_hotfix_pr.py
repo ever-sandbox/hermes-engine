@@ -11,6 +11,7 @@ from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import Artifact
 from hermes.domain.ci_event import EventFacts
 from hermes.domain.hotfix import HotfixRecord, record_path
+from hermes.domain.overlay_images import ImageRef
 from hermes.domain.promotion import Origin, origin_path, overlay_path
 from hermes.services import hotfix_pr
 from hermes.services.candidate import ReleaseContext
@@ -115,7 +116,7 @@ def test_urgent_pr_takes_only_the_hotfix_targets(tmp_path: Path) -> None:
     )
     assert record.to_doc()["posmortem_ate"] == "2026-11-22T10:00:00Z"
     assert record.posmortem_url == ""
-    assert record.digests == {"apps-api": ("ghcr.io/acme/apps-api", D2)}
+    assert record.digests == {"apps-api": ImageRef("ghcr.io/acme/apps-api", D2)}
 
 
 def test_urgent_pr_body_and_superseded_chain(tmp_path: Path) -> None:

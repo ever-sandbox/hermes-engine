@@ -1,6 +1,6 @@
 # 0036 — Ciclo de vida e operação do próprio Hermes
 
-**Status.** Proposto. As partes já em vigor estão marcadas; o resto vira trabalho depois do aceite.
+**Status.** Aceito (08/12). As partes já em vigor estão marcadas; o resto são os próximos passos.
 
 **Contexto.** Levar o Hermes para a organização põe o Hermes no caminho crítico de todos os
 times: o `Hermes CI` é o único check obrigatório (ADR 0006) e o `hermes-org.yml` vale em todos os

@@ -104,7 +104,7 @@ def test_production_origin_records_the_candidate(tmp_path: Path) -> None:
 
 def test_rc_tag_keeps_the_digest() -> None:
     assert rc_tag_args("ghcr.io/acme/x", D1, "rc.4") == ["tag", f"ghcr.io/acme/x@{D1}", "rc.4"]
-    assert rc_tags(4, "1.2.0") == ["rc.4", "v1.2.0-rc.4"]
+    assert rc_tags(4, "1.2.0") == ["v1.2.0-rc.4"]
     assert rc_tags(4, None) == ["rc.4"]
 
 

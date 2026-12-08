@@ -101,7 +101,7 @@ def test_every_later_stage_dies_once_and_the_delivery_ends(world: World, moment:
     _rerun(world, world.number("hermes/promover-homolog-"), opening)
     _rerun(world, world.number("hermes/candidata-prod-"), opening, "caio")
     wanted = world.deployed("homolog")[API]
-    assert world.digest(API, "rc.2") == wanted
+    assert world.digest(API, "v0.2.0-rc.2") == wanted
     _rerun(world, world.number("hermes/promover-prod-"), releasing, "bia")
     assert world.deployed("prod")[API] == wanted
     assert world.git_tags() >= {"loja-api/v0.2.0"}

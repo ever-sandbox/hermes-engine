@@ -1,10 +1,11 @@
 """SemVer por target a partir de Conventional Commits (padrão do legado, ADR 0013).
 
 - Base: última tag estável do target, ``<alvo>/vX.Y.Z`` (monorepo) ou ``vX.Y.Z`` (target na
-  raiz). Pré-releases (``-rc``, ``-build``) não contam.
+  raiz). Pré-releases (``-rc``) e as reconstruções ``+build.<N>`` antigas não contam.
 - Commits desde a base que tocam o target: ``feat`` sobe MINOR, ``fix`` sobe PATCH, ``!`` ou
-  ``BREAKING CHANGE`` sobe MAJOR; os demais tipos não sobem. Sem tag, parte de 0.0.0 e nunca
-  fica abaixo de 0.1.0.
+  ``BREAKING CHANGE`` sobe MAJOR. Versão é conteúdo (ADR 0033): mudou arquivo do target, sobe
+  pelo menos PATCH, mesmo com ``chore:`` ou ``build:``. Sem tag, parte de 0.0.0 e nunca fica
+  abaixo de 0.1.0.
 - Commit que toca vários targets decide por target, nesta ordem:
   1. rodapé ``Versao: <alvo>=<major|minor|patch|nenhuma>``;
   2. escopo que nomeia o target (``feat(pix-api,receipt-kit): ...``) aplica o tipo;
@@ -22,8 +23,8 @@ from dataclasses import dataclass
 __all__ = [
     "LEVELS",
     "Version",
-    "build_tag",
     "commit_level",
+    "content_level",
     "explicit_levels",
     "latest_stable",
     "max_level",
@@ -45,7 +46,6 @@ _TRAILER = re.compile(
     r"^Vers[aã]o:\s*(?P<unit>[A-Za-z0-9._/-]+)\s*=\s*(?P<level>major|minor|patch|nenhuma)\s*$",
     re.IGNORECASE,
 )
-_SHA7 = re.compile(r"[0-9a-f]{7}")
 
 
 @dataclass(frozen=True, order=True)
@@ -101,13 +101,14 @@ def max_level(levels: Iterable[str]) -> str:
     return max(levels, key=LEVELS.index, default="")
 
 
-def build_tag(version: Version | str, run_number: int, sha: str) -> str:
-    """Tag OCI legível da imagem da main: ``X.Y.Z-build.<n>.<sha7>`` (OCI não aceita ``+``)."""
-    sha7 = sha[:7]
-    if run_number < 0 or not _SHA7.fullmatch(sha7):
-        msg = f"run_number/sha inválidos: {run_number!r}, {sha!r}"
-        raise ValueError(msg)
-    return f"{version}-build.{run_number}.{sha7}"
+def content_level(levels: Iterable[str]) -> str:
+    """Nível de quem mudou o conteúdo do target: o maior pedido, nunca menos que PATCH.
+
+    Uma versão é um conteúdo só (ADR 0033): ``chore:`` no Dockerfile também muda a imagem.
+    Sem nenhum commit no target (``levels`` vazio), a versão fica.
+    """
+    found = list(levels)
+    return max_level([*found, "patch"]) if found else ""
 
 
 @dataclass(frozen=True)

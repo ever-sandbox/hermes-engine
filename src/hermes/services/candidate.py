@@ -6,8 +6,8 @@
 3. Merge da candidata: abre o PR de produção com os digests do manifesto e o registro do
    aceite. A produção ainda exige a aprovação de produção (PRD001).
 
-Target cuja versão já foi liberada em outro commit ganha um aviso no PR (REL003): ele vai para
-produção como reconstrução ``+build.<N>``.
+Target cuja versão já foi liberada em outro commit ganha uma linha no PR (REL003, ADR 0033):
+mesmo conteúdo vai sem tag nova; conteúdo novo recebe a próxima versão livre.
 """
 
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -39,7 +39,7 @@ from hermes.services.pr_texts import (
     ManualRequest,
     candidate_body,
 )
-from hermes.services.release import ReleaseItem, TagLookup, taken_notice, taken_versions
+from hermes.services.release import ReleaseItem, Tags, taken_notice, taken_versions
 from hermes.services.replacing import Plan, Replacement, open_replacing
 
 __all__ = [
@@ -82,7 +82,7 @@ class ReleaseContext:
     quarantine: Quarantine = NO_QUARANTINE
     held: Mapping[str, str] = field(default_factory=dict)
     """Targets que esta execução não leva adiante, com o motivo (reprovados na origem)."""
-    tags: TagLookup | None = None
+    tags: Tags | None = None
     """Commit de cada tag de versão, para o aviso REL003 (``None``: sem aviso)."""
 
     def taken(self, tree: FileTree, env: str, digests: Digests) -> list[ReleaseItem]:

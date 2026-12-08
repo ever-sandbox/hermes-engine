@@ -88,7 +88,7 @@ O que acontece:
 - Destino comum: abre `hermes: promover <X> (<sha7>)`, com auto-merge se o destino for
   `automatico`.
 - Destino com `producao: true`: abre `hermes: candidata <N> para <X>` e grava a etiqueta
-  `rc.<N>`, igual à cadeia.
+  `vX.Y.Z-rc.<N>`, igual à cadeia.
 - Já existe um PR aberto para o mesmo destino? Se for do mesmo commit, ele é atualizado no
   lugar. Se for de outro commit, o novo PR o substitui (o antigo é fechado com
   `hermes:substituido`) **e leva os targets dele**, mesmo com `--target`. O que não é mais válido
@@ -290,7 +290,7 @@ ciclo:
      --body "(cherry picked from commit <sha-da-main>)"
    ```
 
-5. O merge publica a imagem `1.2.4-build...` e abre o PR urgente para a main, aprovado como
+5. O merge publica a imagem (digest, etiqueta `sha-<sha12>`) e abre o PR urgente para a main, aprovado como
    hotfix. O merge dele cria a tag `api/v1.2.4` e o Release.
 
 Arquivo de governança que existe na linha e não existe mais na main precisa ser apagado no PR

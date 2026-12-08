@@ -105,11 +105,11 @@ def _left_out(left_out: Mapping[str, str]) -> str:
 
 
 def _taken(notices: Sequence[str]) -> str:
-    """Alerta das versões já liberadas com outro conteúdo (REL003; vazio = nenhuma)."""
+    """O que a liberação faz com versões já liberadas (REL003; vazio = nenhuma)."""
     if not notices:
         return ""
     lines = "\n".join(f"- {cell(n)}" for n in notices)
-    return alert(Alert.WARNING, f"**Versão já liberada (REL003).**\n\n{lines}")
+    return alert(Alert.NOTE, f"**Versão já liberada (REL003).**\n\n{lines}")
 
 
 def promotion_body(
@@ -180,7 +180,7 @@ def candidate_body(
         [
             ("Candidata", f"**{number}**"),
             ("Caminho", f"`{source}` → `{target}`"),
-            ("Etiquetas", f"`rc.{number}` e `vX.Y.Z-rc.{number}` (o deploy segue por digest)"),
+            ("Etiqueta", f"`vX.Y.Z-rc.{number}` (o deploy segue por digest)"),
             ("Commit", f"`{sha[:7]}`"),
         ]
     )

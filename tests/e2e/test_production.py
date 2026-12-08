@@ -39,7 +39,7 @@ def test_sidecar_by_tag_is_refused_even_approved(world: World) -> None:
 
 def test_unsigned_digest_is_refused(world: World) -> None:
     """Digest do registry da org, mas de imagem que a main nunca assinou."""
-    _, headers, raw = world.lab.request("GET", f"acme/{API}/manifests/rc.1")
+    _, headers, raw = world.lab.request("GET", f"acme/{API}/manifests/v0.1.0-rc.1")
     raw = raw.replace(b'"schemaVersion"', b'"annotations":{"x":"y"},"schemaVersion"', 1)
     media = headers["Content-Type"]
     assert world.lab.request("PUT", f"acme/{API}/manifests/avulsa", raw, media)[0] == 201

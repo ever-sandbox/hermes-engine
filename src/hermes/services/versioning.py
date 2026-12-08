@@ -10,8 +10,8 @@ from hermes.domain.maintenance import LINE_PREFIX, VersionScope, main_version
 from hermes.domain.targets import Target
 from hermes.domain.versioning import (
     commit_level,
+    content_level,
     latest_stable,
-    max_level,
     next_version,
     release_tag,
     tag_prefix,
@@ -95,7 +95,7 @@ def _version(repo: GitRepo, head: str, target: Target, ctx: _Context) -> Version
     last = latest_stable(ctx.tags, prefix)
     since = release_tag(prefix, last) if last else None
     messages = _messages(repo, head, since, target_paths(target), ctx.pr)
-    level = max_level(commit_level(m, target.id, ctx.all_ids) for m in messages)
+    level = content_level(commit_level(m, target.id, ctx.all_ids) for m in messages)
     version = next_version(last, level)
     if ctx.scope is not None:
         version = main_version(last, level, ctx.scope, prefix, version)

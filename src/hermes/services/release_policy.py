@@ -7,8 +7,9 @@ REL003, que só avisa.
   reconferido na API (PR mergeado, com o manifesto e com aprovação válida). O PR urgente de
   hotfix conferido pelo HOT008 também libera os digests do seu registro (ADR 0020).
 - REL003 (aviso): a candidata ou o PR de produção leva um target cuja versão já foi liberada em
-  outro commit (tag ``<alvo>/vX.Y.Z``). Ele vai para produção como reconstrução
-  ``vX.Y.Z+build.<N>``, com tag e Release próprios (ADR 0013).
+  outro commit (tag ``<alvo>/vX.Y.Z``) com **outro conteúdo**: na liberação ele recebe a próxima
+  versão livre (ADR 0033). Imagem reconstruída do mesmo conteúdo não é aviso: só uma linha no
+  corpo do PR.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -36,7 +37,7 @@ from hermes.services.approvals import approval_state, approvers_of, dev_hint
 from hermes.services.four_eyes import CodeHistory, Eyes
 from hermes.services.overlays import digests_in
 from hermes.services.production_render import RenderedRef
-from hermes.services.release import ReleaseItem, TagLookup, taken_notice, taken_versions
+from hermes.services.release import ReleaseItem, Tags, taken_notice, taken_versions
 
 __all__ = ["ReleaseCheck", "release_findings"]
 
@@ -61,7 +62,7 @@ class ReleaseCheck:
     """Código entregue, para os quatro olhos do aceite (ADR 0030)."""
     rendered: Sequence[RenderedRef] = ()
     """Imagens que o PR põe no render da produção, venham de onde vierem (ADR 0029)."""
-    tags: TagLookup | None = None
+    tags: Tags | None = None
     """Commit de cada tag de versão, para o aviso REL003 (``None``: sem aviso)."""
     _verified: dict[int, bool] = field(default_factory=dict, compare=False)
 
@@ -223,7 +224,7 @@ class _Head:
         return tuple(sorted(self.check.head_files))
 
 
-def _taken_items(check: ReleaseCheck, lookup: TagLookup) -> dict[str, tuple[ReleaseItem, str]]:
+def _taken_items(check: ReleaseCheck, lookup: Tags) -> dict[str, tuple[ReleaseItem, str]]:
     """Tag -> (alvo, arquivo) das versões já liberadas que o PR leva (candidata nova ou overlay
     de produção)."""
     head = _Head(check)
@@ -249,7 +250,7 @@ def _taken_items(check: ReleaseCheck, lookup: TagLookup) -> dict[str, tuple[Rele
 
 
 def _taken_versions(check: ReleaseCheck) -> list[Finding]:
-    """REL003 (aviso): a versão já foi liberada; a entrega vira reconstrução ``+build.<N>``."""
+    """REL003 (aviso): a versão já foi liberada com outro conteúdo; a liberação dá outra."""
     if check.tags is None:
         return []
     return [
@@ -258,12 +259,13 @@ def _taken_versions(check: ReleaseCheck) -> list[Finding]:
             Severity.WARN,
             FindingClass.POLICY,
             taken_notice(item),
-            "Não bloqueia: aprovar leva a imagem para produção com a mesma versão. Para gerar "
-            f"versão nova, {NEW_VERSION_HINT}.",
+            "Não bloqueia: a versão final aparece no Release depois de produção. Para escolher "
+            f"a versão antes, {NEW_VERSION_HINT}.",
             path,
             False,
         )
         for item, path in _taken_items(check, check.tags).values()
+        if not item.same_content
     ]
 
 

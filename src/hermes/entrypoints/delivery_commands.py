@@ -274,7 +274,7 @@ def _promote_on_demand(args: argparse.Namespace) -> int:
         outbox=outbox,
         state=auto.state.at(auto.state.tip),
         quarantine=auto.quarantine,
-        tags=tag_lookup(Releases(prs.gh, prs.repo)),
+        tags=tag_lookup(Releases(prs.gh, prs.repo), GitRepo(args.repo)),
     )
     tagger = _tagger(args, prs, base)
     result = promote_on_demand(prs, auto.state.tree, config, ctx, args.ambiente, tagger)
@@ -359,7 +359,7 @@ def _run_promote(args: argparse.Namespace) -> int:
         eyes,
         auto.state,
         auto.quarantine,
-        tag_lookup(Releases(prs.gh, prs.repo)),
+        tag_lookup(Releases(prs.gh, prs.repo), repo),
     )
     tree = auto.state.tree
     try:

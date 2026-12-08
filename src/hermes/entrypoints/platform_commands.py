@@ -102,9 +102,6 @@ def _exec_options(
         username=os.environ.get("GITHUB_ACTOR", "hermes"),
         token=os.environ.get("GITHUB_TOKEN"),
         signer=SignerIdentity(engine_repo, slug, facts.default_branch) if engine_repo else None,
-        run_number=int(os.environ["GITHUB_RUN_NUMBER"])
-        if "GITHUB_RUN_NUMBER" in os.environ
-        else None,
     )
 
 
@@ -157,7 +154,7 @@ def _approval_findings(
         hotfix_digests=hotfix.allowed,
         history=history,
         rendered=render.refs,
-        tags=tag_lookup(Releases(prs.gh, prs.repo)),
+        tags=tag_lookup(Releases(prs.gh, prs.repo), GitRepo(args.repo)),
     )
     # O PR urgente de hotfix troca a aprovação de produção (PRD001) pela de hotfix (HOT006).
     production = (

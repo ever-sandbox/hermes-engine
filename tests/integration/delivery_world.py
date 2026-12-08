@@ -99,7 +99,7 @@ class World:
     @property
     def tags(self) -> TagLookup:
         """Tags de versão pela API (``hub.tags``), como na entrega real."""
-        return tag_lookup(Releases(self.hub, REPO))
+        return tag_lookup(Releases(self.hub, REPO), self.repo)
 
     @property
     def config(self) -> HermesRepoConfig:

@@ -28,7 +28,6 @@ from hermes.domain.scan_reports import ScanHit, read_report
 from hermes.domain.signature import SignerIdentity
 from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Target
-from hermes.domain.versioning import build_tag
 from hermes.domain.waiving import GATE_RULE
 from hermes.services.config_validation import validate_overlays
 from hermes.services.image_build import build_waves, judge_build
@@ -73,8 +72,7 @@ class ExecOptions:
     overlays: tuple[str, ...] = ()
     """Diretórios de overlay a validar com kustomize + kubeconform (config-validacao)."""
     versions: Mapping[str, str] = field(default_factory=dict)
-    """Alvo -> versão SemVer; a imagem publicada ganha a tag ``X.Y.Z-build.<n>.<sha7>``."""
-    run_number: int | None = None
+    """Alvo -> versão SemVer do build (vai no relatório e na origem; a imagem é o digest)."""
     hashes: Mapping[str, str] = field(default_factory=dict)
     """Alvo -> hash de conteúdo; imagem do mesmo hash, com prova, é reaproveitada (ADR 0029)."""
     signature: Enforcement = Enforcement.OFF
@@ -231,9 +229,7 @@ async def _images(
             notes.append((judged, ignored_finding(target.id, ignored)))
         ref = f"{image}@{digest}"
         sha_tag = f"sha-{opts.head_sha[:12]}"
-        tags = await _tags(runner, opts, ref, [sha_tag]) + await _build_tag(
-            runner, opts, target.id, ref
-        )
+        tags = await _tags(runner, opts, ref, [sha_tag])
         artifacts.append(
             Artifact(
                 target=target.id,
@@ -283,18 +279,6 @@ async def _tags(
         if (await runner.crane(["tag", ref, tag], ref, auth)).ok:
             done.append(tag)
     return tuple(done)
-
-
-async def _build_tag(
-    runner: ContainerRunner, opts: ExecOptions, target: str, ref: str
-) -> tuple[str, ...]:
-    """Tag legível ``X.Y.Z-build.<n>.<sha7>`` no mesmo digest; falha só deixa de etiquetar."""
-    version = opts.versions.get(target)
-    if version is None or opts.run_number is None or opts.token is None:
-        return ()
-    tag = build_tag(version, opts.run_number, opts.head_sha)
-    result = await runner.crane(["tag", ref, tag], ref, (opts.username, opts.token))
-    return (tag,) if result.ok else ()
 
 
 async def _images_or_build(

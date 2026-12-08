@@ -41,4 +41,4 @@ aceito não é editado: é substituído por outro.
 | [0034](0034-promocao-legivel.md) | Promoção legível, com os 5 PRs | aceito |
 | [0035](0035-garantias-trunk-based.md) | Garantias trunk-based e métricas DORA | aceito |
 | [0036](0036-ciclo-de-vida-e-operacao.md) | Ciclo de vida e operação do próprio Hermes | aceito |
-| [0037](0037-migracoes-de-banco-no-argo.md) | Migrações de banco (Liquibase) rodadas pelo Argo CD | proposto |
+| [0037](0037-migracoes-de-banco-no-argo.md) | Migrações de banco (Liquibase) rodadas pelo Argo CD | aceito |

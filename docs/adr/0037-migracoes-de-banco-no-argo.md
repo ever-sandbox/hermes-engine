@@ -1,6 +1,6 @@
 # 0037 — Migrações de banco (Liquibase) rodadas pelo Argo CD
 
-**Status.** Proposto.
+**Status.** Aceito (08/12).
 
 **Contexto.** Os times rodam o Liquibase à mão antes de cada implantação. O monorepo já tem o
 padrão: `infra/database/liquibase/<target>/`, uma pasta por target. Três restrições mudam o

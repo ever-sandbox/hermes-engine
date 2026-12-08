@@ -268,7 +268,12 @@ def _rules(
     frozen = [*_freeze_findings(args, facts, render), *_overdue_findings(args, facts)]
     governed = governance_findings(*org, slug)
     titled = (title,) if title else ()
-    trunk = trunk_pr_findings(args, facts, org, trusted, partial(_check_state, slug))
+    # Só no job politica (ou tudo junto): é ele que tem statuses: read (ADR 0035).
+    trunk = (
+        trunk_pr_findings(args, facts, org, trusted, partial(_check_state, slug))
+        if gate in {None, POLICY_JOB}
+        else []
+    )
     found = (*dev_findings, *governed, *approvals, *frozen, *render.findings, *titled, *trunk)
     return render, found
 

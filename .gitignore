@@ -10,3 +10,6 @@ site/
 .hermes-forbidden
 .env
 e2e-saida/
+
+# worktrees locais de agentes
+.claude/worktrees/

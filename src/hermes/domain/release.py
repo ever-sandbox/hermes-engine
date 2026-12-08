@@ -13,14 +13,13 @@
 import hashlib
 import posixpath
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 __all__ = [
     "CRANE_IMAGE",
     "NEW_VERSION_HINT",
-    "REBUILD_LIMIT",
     "RELEASES_DIR",
     "Acceptance",
     "Candidate",
@@ -35,8 +34,6 @@ __all__ = [
     "rc_tag",
     "rc_tag_args",
     "rc_tags",
-    "rebuild_slot",
-    "rebuild_tag",
     "version_taken",
 ]
 
@@ -48,8 +45,8 @@ _ACCEPTANCE = re.compile(rf"^{re.escape(RELEASES_DIR)}/aceite-candidata-([1-9][0
 Digests = Mapping[str, tuple[str, str]]  # alvo -> (imagem, digest)
 
 NEW_VERSION_HINT = (
-    "use no próximo PR um título fix: (patch) ou feat: (minor); chore:, docs: e ci: não sobem "
-    "a versão"
+    "mude o target num PR novo (fix: sobe patch, feat: minor; qualquer mudança nos arquivos dele "
+    "sobe pelo menos patch)"
 )
 """Como gerar uma versão nova quando a atual já foi liberada (ADR 0013)."""
 
@@ -93,8 +90,8 @@ def rc_tag(number: int) -> str:
 
 
 def rc_tags(number: int, version: str | None) -> list[str]:
-    """Etiquetas da candidata numa imagem: ``rc.<N>`` e, com versão, ``vX.Y.Z-rc.<N>``."""
-    return [rc_tag(number), *([f"v{version}-rc.{number}"] if version else [])]
+    """Etiqueta da candidata numa imagem: ``vX.Y.Z-rc.<N>`` (sem versão, só ``rc.<N>``)."""
+    return [f"v{version}-rc.{number}"] if version else [rc_tag(number)]
 
 
 def rc_tag_args(image: str, digest: str, tag: str) -> list[str]:
@@ -103,34 +100,12 @@ def rc_tag_args(image: str, digest: str, tag: str) -> list[str]:
 
 
 def version_taken(tagged: str | None, commit: str) -> bool:
-    """A tag da versão já aponta para outro commit: a entrega vai sem tag nem Release.
+    """A tag da versão já aponta para outro commit (a liberação compara o conteúdo, ADR 0033).
 
     ``tagged`` é o commit da tag ``<alvo>/vX.Y.Z`` (``None`` = ainda não existe). A mesma
     versão no mesmo commit é a mesma liberação (reexecução), não conflito.
     """
     return tagged is not None and tagged != commit
-
-
-REBUILD_LIMIT = 50
-"""Reconstruções da mesma versão antes de desistir (e pedir uma versão nova)."""
-
-
-def rebuild_tag(tag: str, number: int) -> str:
-    """Tag da reconstrução ``<tag>+build.<N>`` (SemVer: metadado de build, mesma versão)."""
-    return f"{tag}+build.{number}"
-
-
-def rebuild_slot(tag: str, commit: str, tagged: Callable[[str], str | None]) -> int | None:
-    """Número da reconstrução deste commit: a primeira ``+build.<N>`` livre ou já dele.
-
-    Imagem reconstruída sem mudança de versão (só ``chore:``, ``ci:``...) ganha a própria tag
-    e o próprio Release em vez de ficar sem nenhum. A liberação original conta como a 1; a
-    primeira reconstrução é a 2. ``None`` = passou do limite (use uma versão nova).
-    """
-    for number in range(2, REBUILD_LIMIT + 2):
-        if not version_taken(tagged(rebuild_tag(tag, number)), commit):
-            return number
-    return None
 
 
 def manifest_hash(text: str) -> str:

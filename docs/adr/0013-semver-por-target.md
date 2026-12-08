@@ -1,5 +1,8 @@
 # 0013 — SemVer por target a partir dos commits
 
+> **Atualizado pelo ADR 0033 (v0.39.0):** a reconstrução `+build.<N>` e a etiqueta
+> `X.Y.Z-build.<run>.<sha7>` saíram. Versão é conteúdo; imagem reconstruída fica com a versão.
+
 **Contexto.** Até aqui só o digest identificava o que estava em cada ambiente. Times e
 auditoria precisam de uma versão legível por target, sem escrevê-la à mão. O jenkins-mtenant
 já tinha a regra (Conventional Commits por unidade do monorepo), validada com os times.

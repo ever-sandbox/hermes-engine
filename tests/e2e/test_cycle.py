@@ -61,8 +61,10 @@ def test_tags_and_releases_point_to_the_built_commit_and_digest(cycle: Cycle) ->
     assert world.git_tags() == {"loja-api/v0.1.0", "loja-web/v0.1.0"}
     for target, digest in cycle.built.items():
         assert world.hub.repo.must(f"refs/tags/{target}/v0.1.0") == cycle.commit
-        for tag in ("v0.1.0", "rc.1", "v0.1.0-rc.1"):
+        for tag in ("v0.1.0", "v0.1.0-rc.1"):
             assert world.digest(target, tag) == digest, tag
+        # Versão = SemVer, imagem = digest (ADR 0033): nem rc.N solto nem X.Y.Z-build.
+        assert world.digest(target, "rc.1") is None
     names = {r["name"] for r in world.hub.state["releases"]}
     assert names == {"loja-api v0.1.0", "loja-web v0.1.0"}
 

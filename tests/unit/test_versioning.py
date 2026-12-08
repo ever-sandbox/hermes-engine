@@ -2,8 +2,8 @@ import pytest
 
 from hermes.domain.versioning import (
     Version,
-    build_tag,
     commit_level,
+    content_level,
     latest_stable,
     next_version,
     tag_prefix,
@@ -59,7 +59,8 @@ def test_squash_body_blocks_count_as_commits() -> None:
     assert commit_level(squash, "receipt-kit", UNITS) == "patch"
 
 
-def test_build_tag_is_oci_safe() -> None:
-    assert build_tag(Version(1, 5, 0), 12, "abc1234def") == "1.5.0-build.12.abc1234"
-    with pytest.raises(ValueError, match="inválidos"):
-        build_tag("1.0.0", 1, "XYZ")
+def test_changed_content_is_at_least_a_patch() -> None:
+    """Versão é conteúdo (ADR 0033): ``chore:`` que mexe no target também sobe."""
+    assert content_level([""]) == "patch"
+    assert content_level(["", "minor"]) == "minor"
+    assert content_level([]) == ""

@@ -153,9 +153,10 @@ def test_opens_the_same_promotion_as_the_chain_with_who_and_why(tmp_path: Path) 
     (tmp_path / origin_path("apps-api", "qa")).write_text(dump_yaml(origin.to_doc()))
     result, prs = _run(tmp_path, "homolog")
     assert result.code is ExitCode.PASS
+    # A versão vai no fim do título; o começo é o que o portal lê.
     assert prs.calls[:2] == [
         "branch hermes/promover-homolog-aaaaaaa",
-        "pr hermes: promover homolog (aaaaaaa)",
+        "pr hermes: promover homolog (aaaaaaa) · apps-api 1.2.0",
     ]
     assert set(prs.files) == {
         overlay_path("apps-api", "homolog"),
@@ -195,7 +196,7 @@ def test_production_destination_opens_the_candidate(tmp_path: Path) -> None:
     prs = FakePRs()
     result = promote_on_demand(prs, Worktree(tmp_path), CONFIG, _ctx(), "prod", tagger)  # type: ignore[arg-type]
     assert result.code is ExitCode.PASS
-    assert "pr hermes: candidata 1 para prod (aaaaaaa)" in prs.calls
+    assert any(c.startswith("pr hermes: candidata 1 para prod (aaaaaaa)") for c in prs.calls)
     assert set(prs.files) == {candidate_path(1)}
     assert "@maria" in prs.bodies[0]
     assert result.lines[-1] == "rc.1 gravada"

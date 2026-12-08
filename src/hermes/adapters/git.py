@@ -291,6 +291,16 @@ class GitRepo:
         out = self._run("log", "--format=%B%x00", rev, "--", *paths)
         return tuple(m.strip() for m in out.split("\x00") if m.strip())
 
+    def recent(self, rev: str, limit: int) -> tuple[tuple[str, str], ...]:
+        """(commit, assunto) dos ``limit`` commits mais recentes da linha principal de ``rev``."""
+        out = self._run("log", "--first-parent", f"-n{limit}", "--format=%H%x00%s", rev)
+        return tuple(
+            (sha, subject)
+            for line in out.splitlines()
+            if line
+            for sha, subject in [line.split("\0", 1)]
+        )
+
     def subject(self, rev: str) -> str:
         """Primeira linha da mensagem do commit."""
         return self._run("log", "-1", "--format=%s", rev).strip()

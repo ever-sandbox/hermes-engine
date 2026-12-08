@@ -34,6 +34,7 @@ from hermes.domain.promotion import (
 from hermes.domain.quarantine import NO_QUARANTINE, Quarantine
 from hermes.domain.release import RELEASES_DIR, parse_acceptance_path
 from hermes.domain.rollback import is_promotion_commit, is_rollback_commit
+from hermes.domain.trail import stages
 from hermes.services.candidate import (
     ReleaseContext,
     Tagger,
@@ -103,6 +104,7 @@ class PromoteInput:
             state=self.state,
             quarantine=self.quarantine,
             tags=self.tags,
+            path=stages(env_specs(self.config)),
         )
 
 

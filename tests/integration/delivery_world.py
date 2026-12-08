@@ -58,10 +58,32 @@ def digest_of(content: str) -> str:
 
 
 class Hub(FakeHub):
-    """FakeHub com revisões, o PR de cada commit e as tags de versão (``tags``)."""
+    """FakeHub com revisões, o PR de cada commit, as tags de versão (``tags``) e comentários."""
+
+    def comments(self, number: int) -> list[dict[str, Any]]:
+        """Comentários do PR ``number``."""
+        return self.__dict__.setdefault("_comments", {}).setdefault(number, [])
+
+    def call(self, method: str, path: str, body: Any = None) -> Any:
+        route = path.split("?", 1)[0].removeprefix(f"/repos/{REPO}")
+        if method == "POST" and route.startswith("/issues/") and route.endswith("/comments"):
+            found = self.comments(int(route.split("/")[2]))
+            found.append({"id": int(route.split("/")[2]) * 1000 + len(found), "body": body["body"]})
+            self.writes.append((method, path))
+            return {}
+        if method == "PATCH" and route.startswith("/issues/comments/"):
+            wanted = int(route.rsplit("/", 1)[1])
+            for comment in self.comments(wanted // 1000):
+                if comment["id"] == wanted:
+                    comment["body"] = body["body"]
+            self.writes.append((method, path))
+            return {}
+        return super().call(method, path, body)
 
     def get(self, path: str) -> Any:
         route = path.split("?", 1)[0].removeprefix(f"/repos/{REPO}")
+        if route.startswith("/issues/") and route.endswith("/comments"):
+            return self.comments(int(route.split("/")[2]))
         if route.startswith("/git/ref/tags/"):
             sha = self.__dict__.get("tags", {}).get(route.removeprefix("/git/ref/tags/"))
             return {"object": {"sha": sha}} if sha else None

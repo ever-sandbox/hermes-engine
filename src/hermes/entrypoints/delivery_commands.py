@@ -28,6 +28,7 @@ from hermes.domain.findings import ExitCode
 from hermes.domain.notifications import released
 from hermes.domain.quarantine import Quarantine
 from hermes.domain.targets import discover_targets
+from hermes.domain.trail import stages
 from hermes.entrypoints.delivery_context import (
     check_reader,
     delivered_reader,
@@ -84,6 +85,7 @@ from hermes.services.rollback import (
     was_rolled_back,
 )
 from hermes.services.smoke import SmokeRequest, SmokeResult, run_smoke
+from hermes.services.trail import refresh_trails
 
 __all__ = ["register"]
 
@@ -275,6 +277,7 @@ def _promote_on_demand(args: argparse.Namespace) -> int:
         state=auto.state.at(auto.state.tip),
         quarantine=auto.quarantine,
         tags=tag_lookup(Releases(prs.gh, prs.repo), GitRepo(args.repo)),
+        path=stages(env_specs(config)),
     )
     tagger = _tagger(args, prs, base)
     result = promote_on_demand(prs, auto.state.tree, config, ctx, args.ambiente, tagger)
@@ -366,6 +369,8 @@ def _run_promote(args: argparse.Namespace) -> int:
         lines = [*auto.notes, *promote(prs, tree, data, hooks)]
         blocked = len(unconfirmed)  # a retomada de commits antigos só avisa (ADR 0028)
         lines += catch_up(prs, tree, data, hooks, CatchUp(check_reader(slug, prs)))
+        # Caminho até produção no PR de código (Fase C): só informa, nunca bloqueia.
+        lines += refresh_trails(prs, repo, auto.state.tip, env_specs(config), _brand(args))
     except SmokeUnavailableError as exc:
         # A falha do job vira o aviso "falha" no hermes status; aqui só o que já aconteceu.
         sys.stderr.write(f"✗ infraestrutura: smoke não pôde rodar; nada promovido.\n{exc}\n")

@@ -29,15 +29,20 @@ from hermes.domain.release import (
     parse_candidate_path,
 )
 from hermes.domain.reviewers import mentions
+from hermes.domain.trail import Stage, StageKind
 from hermes.services.approvals import dev_hint
 from hermes.services.four_eyes import Eyes
 from hermes.services.main_state import MainState
 from hermes.services.open_prs import open_family
 from hermes.services.outbox import Outbox
-from hermes.services.overlays import HermesPr, digests_in, origins_in
+from hermes.services.overlays import HermesPr, digests_in, env_versions, origins_in
 from hermes.services.pr_texts import (
+    Extras,
     ManualRequest,
     candidate_body,
+    candidate_rows,
+    title_suffix,
+    with_before,
 )
 from hermes.services.release import ReleaseItem, Tags, taken_notice, taken_versions
 from hermes.services.replacing import Plan, Replacement, open_replacing
@@ -84,6 +89,8 @@ class ReleaseContext:
     """Targets que esta execução não leva adiante, com o motivo (reprovados na origem)."""
     tags: Tags | None = None
     """Commit de cada tag de versão, para o aviso REL003 (``None``: sem aviso)."""
+    path: tuple[Stage, ...] = ()
+    """Etapas do ciclo, para o título e o caminho nos PRs (vazio = sem etapa)."""
 
     def taken(self, tree: FileTree, env: str, digests: Digests) -> list[ReleaseItem]:
         """Alvos de ``env`` cuja versão já foi liberada em outro commit (REL003)."""
@@ -155,7 +162,7 @@ def open_candidate(
         candidate = Candidate(number, source.name, target.name, sha, changes, versions)
         made.append(candidate)
         taken = [taken_notice(i) for i in ctx.taken(tree, source.name, changes)]
-        pr = _candidate_pr(ctx, target, candidate, left, taken)
+        pr = _candidate_pr(ctx, target, candidate, left, taken, env_versions(tree, target.name))
         return Plan(pr, frozenset(changes), left)
 
     ask = Replacement(
@@ -189,8 +196,10 @@ def _candidate_pr(
     candidate: Candidate,
     left_out: Mapping[str, str],
     taken: Sequence[str],
+    before: Mapping[str, str],
 ) -> HermesPr:
     number, sha = candidate.number, candidate.commit
+    rows = with_before(candidate_rows(candidate), before)
     who = mentions(target.acceptance_approvers)
     acceptance = f"{who}; o autor não conta{dev_hint(ctx.dev_mode)}"
     return HermesPr(
@@ -198,8 +207,14 @@ def _candidate_pr(
         from_sha=ctx.from_sha,
         base=ctx.base_branch,
         files={candidate_path(number): _HEADER + dump_yaml(candidate.to_doc())},
-        title=f"hermes: candidata {number} para {target.name} ({sha[:7]})",
-        body=candidate_body(ctx.brand, candidate, acceptance, ctx.requested, left_out, taken),
+        title=f"hermes: candidata {number} para {target.name} ({sha[:7]})"
+        + title_suffix(ctx.path, StageKind.CANDIDATE, target.name, rows),
+        body=candidate_body(
+            ctx.brand,
+            candidate,
+            acceptance,
+            Extras(ctx.requested, left_out, taken, ctx.path, target),
+        ),
         approvers=target.acceptance_approvers,
         brand=ctx.brand,
         notice=approval_pending(

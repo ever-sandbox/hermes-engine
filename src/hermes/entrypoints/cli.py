@@ -28,6 +28,7 @@ from hermes.domain.levels import GateMode, SecurityLevel
 from hermes.entrypoints import (
     apps_commands,
     delivery_commands,
+    env_commands,
     notify_commands,
     platform_commands,
     politicas_commands,
@@ -156,6 +157,7 @@ def _parser() -> argparse.ArgumentParser:
     notify_commands.register(sub)
     apps_commands.register(sub)
     quarantine_commands.register(sub)
+    env_commands.register(sub)
     reading_commands.register(sub)
     report_commands.register(sub)
     return parser

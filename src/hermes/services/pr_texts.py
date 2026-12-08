@@ -5,14 +5,16 @@ qual organização, o que o PR faz e o que se espera dele.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 from hermes.domain.branding import Alert, Brand, alert, cell, details, document, table
 from hermes.domain.promotion import EnvSpec
 from hermes.domain.release import Acceptance, Candidate
 from hermes.domain.reviewers import mentions
+from hermes.domain.trail import Stage, StageKind, StageState, path_line, stage_of, step_label
 
 __all__ = [
+    "Extras",
     "ImageRow",
     "ManualRequest",
     "auto_merge_warning",
@@ -25,6 +27,8 @@ __all__ = [
     "promotion_body",
     "rollback_body",
     "superseded_comment",
+    "title_suffix",
+    "with_before",
     "withdrawn_comment",
 ]
 
@@ -42,11 +46,32 @@ class ImageRow:
     version: str | None = None
     left_out: str = ""
     """Motivo de o target ficar fora do PR (vazio = ele vai)."""
+    before: str | None = None
+    """Versão que o ambiente tem hoje (``None`` = nenhuma ou desconhecida)."""
+
+    @property
+    def change(self) -> str:
+        """``1.3.2 → 1.4.0`` (ou só a versão nova, quando não há anterior diferente)."""
+        if self.before and self.version and self.before != self.version:
+            return f"{self.before} → {self.version}"
+        return self.version or "—"
 
 
 def left_out_rows(left_out: Mapping[str, str]) -> list[ImageRow]:
     """Linhas dos targets que ficaram de fora."""
     return [ImageRow(t, "", "", left_out=why) for t, why in sorted(left_out.items())]
+
+
+@dataclass(frozen=True)
+class Extras:
+    """O que só alguns PRs têm: pedido manual, targets de fora, avisos REL003 e o caminho."""
+
+    requested: "ManualRequest | None" = None
+    left_out: Mapping[str, str] = field(default_factory=dict)
+    taken: Sequence[str] = ()
+    path: Sequence[Stage] = ()
+    target: EnvSpec | None = None
+    """Ambiente de destino da candidata, para a tabela *O que acontece*."""
 
 
 @dataclass(frozen=True)
@@ -78,7 +103,7 @@ def image_section(rows: Sequence[ImageRow]) -> str:
     ordered = sorted((r for r in rows if not r.left_out), key=lambda r: r.target)
     summary = table(
         ["Target", "Versão", "Digest"],
-        [[f"`{r.target}`", r.version or "—", _short(r.digest)] for r in ordered],
+        [[f"`{r.target}`", r.change, _short(r.digest)] for r in ordered],
     )
     full = "\n".join(f"{r.image}@{r.digest}" for r in ordered)
     refs = details("Referências completas (imagem@digest)", f"```\n{full}\n```")
@@ -88,6 +113,56 @@ def image_section(rows: Sequence[ImageRow]) -> str:
 def _facts(pairs: Sequence[tuple[str, str]]) -> str:
     """Resumo numa linha: cada fato é uma coluna."""
     return table([k for k, _ in pairs], [[v for _, v in pairs]])
+
+
+def with_before(rows: Sequence[ImageRow], before: Mapping[str, str]) -> list[ImageRow]:
+    """As linhas com a versão que o ambiente de destino tem hoje."""
+    return [replace(r, before=before.get(r.target)) for r in rows]
+
+
+def title_suffix(path: Sequence[Stage], kind: StageKind, env: str, rows: Sequence[ImageRow]) -> str:
+    """`` · etapa 3/5 · loja-api 1.3.2 → 1.4.0`` para o fim do título (vazio sem etapa)."""
+    moves = [f"{r.target} {r.change}" for r in rows if not r.left_out and r.version]
+    if len(moves) > 2:
+        moves = [*moves[:2], f"+{len(moves) - 2}"]
+    parts = [p for p in (step_label(path, kind, env), ", ".join(moves)) if p]
+    return "".join(f" · {p}" for p in parts)
+
+
+def _journey(path: Sequence[Stage], kind: StageKind, env: str) -> str:
+    """``**Caminho (etapa 3/5):** código ✅ → dev ✅ → homolog ⏳ → candidata ○ → prod ○``."""
+    index = stage_of(path, kind, env)
+    if index is None:
+        return ""
+    states = [
+        StageState.DONE if i < index else StageState.WAITING if i == index else StageState.TODO
+        for i in range(len(path))
+    ]
+    return f"**Caminho ({step_label(path, kind, env)}):** {path_line(path, states)}"
+
+
+def _guide(path: Sequence[Stage], kind: StageKind, env: EnvSpec) -> str:
+    """Quem aprova, o que acontece depois do merge e como voltar atrás."""
+    index = stage_of(path, kind, env.name)
+    after = path[index + 1] if index is not None and index + 1 < len(path) else None
+    nxt = f" e o Hermes abre a próxima etapa (**{after.label}**)" if after else ""
+    if kind is StageKind.CANDIDATE:
+        who = f"{mentions(env.acceptance_approvers)} (o autor não conta)"
+        then = f"o Hermes abre a promoção para `{env.name}`, que pede a aprovação de produção"
+        back = f"feche o PR para reprovar: nada muda em `{env.name}`"
+    else:
+        smoke = ", o smoke roda" if env.smoke else ""
+        then = f"`{env.name}` passa a usar estes digests{smoke}{nxt}"
+        back = f"rode o workflow **hermes-rollback** para `{env.name}` (volta ao digest anterior)"
+        if env.production:
+            who = f"{mentions(env.approvers)} (nunca o autor do PR)"
+            then += "; o Hermes grava a tag de versão e o Release de cada target"
+        elif env.automatic:
+            who = "ninguém: entra sozinho com o `Hermes CI` verde"
+        else:
+            who = "qualquer pessoa com acesso de escrita faz o merge"
+    rows = [["Quem aprova", who], ["Depois do merge", then], ["Para voltar atrás", back]]
+    return table(["", ""], rows)
 
 
 def left_out_lines(left_out: Mapping[str, str]) -> list[str]:
@@ -118,9 +193,10 @@ def promotion_body(
     origin: str,
     sha: str,
     rows: Sequence[ImageRow],
-    requested: ManualRequest | None = None,
+    extras: Extras = Extras(),
 ) -> str:
     """PR que leva as imagens para o próximo ambiente."""
+    requested, path = extras.requested, extras.path
     if env.production:
         gate = alert(
             Alert.IMPORTANT,
@@ -141,10 +217,13 @@ def promotion_body(
         f"Promoção para {env.name}",
         [
             gate,
+            _journey(path, StageKind.ENV, env.name),
             _requested(requested),
             facts,
             "#### Imagens",
             image_section(rows),
+            "#### O que acontece",
+            _guide(path, StageKind.ENV, env),
         ],
         kicker="mesma imagem do build, sem reconstruir",
         note=_DO_NOT_EDIT,
@@ -163,11 +242,10 @@ def candidate_body(
     brand: Brand,
     candidate: Candidate,
     acceptance: str,
-    requested: ManualRequest | None = None,
-    left_out: Mapping[str, str] = _NOTHING,
-    taken: Sequence[str] = (),
+    extras: Extras = Extras(),
 ) -> str:
     """PR da candidata: o aceite (UAT) é a aprovação deste PR (``taken``: avisos REL003)."""
+    requested, left_out, taken, path = extras.requested, extras.left_out, extras.taken, extras.path
     number, sha = candidate.number, candidate.commit
     source, target = candidate.source, candidate.target
     steps = (
@@ -192,6 +270,7 @@ def candidate_body(
         f"Candidata {number} para {target}",
         [
             intro,
+            _journey(path, StageKind.CANDIDATE, target),
             _taken(taken),
             _requested(requested),
             facts,
@@ -199,6 +278,11 @@ def candidate_body(
             steps,
             "#### Imagens",
             image_section([*candidate_rows(candidate), *left_out_rows(left_out)]),
+            *(
+                ["#### O que acontece", _guide(path, StageKind.CANDIDATE, extras.target)]
+                if extras.target is not None
+                else []
+            ),
         ],
         kicker="foto congelada do que vai para produção",
         note=_DO_NOT_EDIT,
@@ -210,9 +294,10 @@ def production_body(
     target: EnvSpec,
     acceptance: Acceptance,
     rows: Sequence[ImageRow],
-    taken: Sequence[str] = (),
+    extras: Extras = Extras(),
 ) -> str:
     """PR de produção a partir da candidata aceita (``taken``: avisos REL003)."""
+    taken, path = extras.taken, extras.path
     number, accepted, acceptance_pr = acceptance.number, acceptance.accepted_by, acceptance.pr
     gate = alert(
         Alert.IMPORTANT,
@@ -230,7 +315,16 @@ def production_body(
     return document(
         brand,
         f"Promoção para {target.name} com a candidata {number}",
-        [gate, _taken(taken), facts, "#### Imagens", image_section(rows)],
+        [
+            gate,
+            _journey(path, StageKind.ENV, target.name),
+            _taken(taken),
+            facts,
+            "#### Imagens",
+            image_section(rows),
+            "#### O que acontece",
+            _guide(path, StageKind.ENV, target),
+        ],
         kicker="liberação para produção",
         note=_DO_NOT_EDIT,
     )

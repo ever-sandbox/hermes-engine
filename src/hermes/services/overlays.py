@@ -30,6 +30,7 @@ __all__ = [
     "HermesPr",
     "digests_in",
     "ensure_hermes_pr",
+    "env_versions",
     "finish_pr",
     "open_hermes_pr_numbered",
     "origins_in",
@@ -68,6 +69,12 @@ def origins_in(
         if doc and doc.get("digest") == digest:
             found[target] = Origin.from_doc(doc)
     return found
+
+
+def env_versions(tree: FileTree, env: str) -> dict[str, str]:
+    """Target -> versão que ``env`` tem hoje (só os com origem confiável e versão)."""
+    found = origins_in(tree, env, digests_in(tree, env))
+    return {t: o.version for t, o in found.items() if o.version}
 
 
 def overlay_files(

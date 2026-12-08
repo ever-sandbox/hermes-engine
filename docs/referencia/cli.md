@@ -7,7 +7,7 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 |---|---|---|
 | `hermes validate` | Valida `hermes.yml`, `.hermes/waivers.yml` e o piso da org | não |
 | `hermes plan --base REV [--head REV] [--why] [--json]` | Diz quais alvos rodam, em que ordem e por quê | não |
-| `hermes init [--produto X] [--engine-repo O/R] [--engine-ref hermes/vX.Y.Z] [--registry R] [--nivel N] [--modo M] [--dry-run]` | Cria `hermes.yml`, `waivers.yml`, os callers e, com registry (flag ou `--org`), a base do Kustomize (Deployment) de cada target com Dockerfile. O produto vem do `hermes.yml` existente. Nunca sobrescreve | não |
+| `hermes init [--produto X] [--engine-repo O/R] [--engine-ref hermes/vX.Y.Z] [--registry R] [--nivel N] [--modo M] [--dry-run]` | Cria `hermes.yml`, `waivers.yml`, os callers (inclusive o do [quebra-vidro](quebra-vidro.md)) e, com registry (flag ou `--org`), a base do Kustomize (Deployment) de cada target com Dockerfile. O produto vem do `hermes.yml` existente. Nunca sobrescreve | não |
 | `hermes doctor` | Checklist: git, contratos, caller alinhado ao engine, caller da promoção sob demanda (aviso), secrets do Teams nos callers (aviso), alvos | não |
 | `hermes ci [--report F] [--engine-ref R] [--execute] [--gate G]` | No CI: lê o evento (`GITHUB_*`), valida, planeja, grava `hermes-report.json` e o resumo do job. Local: `--base/--head`. Com `--gate politica`, avalia só as regras e grava a saída `gates` (os jobs de gate que rodam). Com `--gate secrets\|sast\|vulnerability\|sca\|sbom\|test\|signature\|build`, roda só esse gate, com o log inteiro em grupos e anotações na linha (ADR 0032) | com `--execute` |
 | `hermes relatorio juntar [--partes DIR] [--report F]` | No job Relatório: junta os `hermes-report-<job>.json` da pasta num `hermes-report.json`. `HERMES_GATES` diz quais gates eram esperados; o que faltar vira INF001. Sai com o código do relatório juntado | não |
@@ -25,9 +25,11 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes apps conferir ORG --config hermes-org.yml [--app APP] [--repos-entrega A,B] [--chaves DIR]` | Compara permissões e repositórios dos Apps com o esperado (1 = difere) | não |
 | `hermes apps registrar ORG --config hermes-org.yml --app APP [--id N --pem F] [--chaves DIR]` | Registra um App que já existe, ou o nome novo de um já registrado | não |
 | `hermes bump [--org ORG] [--config hermes-org.yml] [--versao hermes/vX.Y.Z] [--dry-run] [--reverter hermes/vX.Y.Z]` | Saída em anéis do engine (ADR 0036): abre o PR `hermes/bump-X.Y.Z` nos repositórios da org cujo anel chegou e que ainda usam versão anterior. `--dry-run` só mostra o plano; `--reverter` volta, em lote, quem mergeou aquele bump. Veja abaixo. Requer `GH_TOKEN` | não |
+| `hermes org simular --antes F\|REV:F --depois F [--org ORG] [--json] [--saida F] [--comentar]` | Simula um `hermes-org.yml` novo sobre cada repositório da org que usa o Hermes (ADR 0036, §5): quem ficaria vermelho, quem muda de comportamento e o que afrouxa (GOV010) ou aperta. Só lê. `--comentar` publica no PR do `.github`. Sai com 2 se o arquivo novo for inválido. Veja abaixo. Requer `GH_TOKEN` | não |
 | `hermes setup org ORG --config hermes-org.yml [--apply] [--sem-pat-mesmo-assim]` | Aplica arquivo da org, variables, rulesets e Environments (inclui os das Apps). Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
 | `hermes politicas auditar --org ORG --catalogo catalogo.yml --regras policy/ --saida DIR [--historico DIR] [--apenas-coletar] [--opa container\|local]` | Coleta o estado da org (só leitura) e avalia as políticas no OPA (ADR 0023). Sai com 0 mesmo com regras não conformes. Requer `GH_TOKEN` | não |
 | `hermes notificar teste [--org F] [--repositorio O/R] [--canal C \| --target ID [--hermes-yml F]]` | Manda um card de exemplo a um canal do Teams para validar a configuração (ADR 0024/0025): `padrao` (`HERMES_TEAMS_WEBHOOK`), o canal `--canal` (`HERMES_TEAMS_CANAIS`) ou o canal que o target `--target` usa pelo `hermes.yml`. Canal sem webhook sai com 2; falha no envio sai com 4 | não |
+| `hermes quebra-vidro [--repo DIR]` | No push da branch padrão (workflow `hermes-quebra-vidro`): abre a issue de pós-morte `quebra-vidro: <sha7> <título>` de cada commit que entrou sem PR ou sem o `Hermes CI` verde no PR, e avisa no Teams. Só age com `governanca.quebra_vidro` no repositório governado; nunca reprova a entrega. Veja [quebra-vidro](quebra-vidro.md) | não |
 | `hermes-schemas export\|check\|validate` | Gera, confere e valida os contratos | não |
 
 ## `hermes plan`
@@ -181,7 +183,7 @@ catálogo e as checagens Rego vêm do repositório de políticas (ADR 0023).
 ## Notificações no Teams
 
 O Hermes avisa no Teams o que acontece na entrega (ADR 0024). Eventos:
-`aprovacao_pendente`, `promovido`, `falha`, `hotfix`, `rollback` e `release`. Cada squad pode
+`aprovacao_pendente`, `promovido`, `falha`, `hotfix`, `rollback`, `release` e `quebra_vidro`. Cada squad pode
 receber no próprio canal os avisos dos seus targets (ADR 0025).
 
 ### Canais (secrets)
@@ -355,6 +357,53 @@ passam pelo Hermes: ele confere se a chave de cada App existe no environment e m
 
 Com as linhas de manutenção ligadas (`governanca.linhas_de_manutencao` ou o `hermes.yml` do repo),
 o plano inclui o ruleset `hermes-linhas` em `release/**`. Desligar não o remove.
+
+Com `governanca.quebra_vidro.time`, o ruleset `hermes-main` ganha esse time como único bypass, e
+o plano avisa (`pendente`) se o time não existe ou se falta o caller da auditoria num repositório.
+Veja [quebra-vidro](quebra-vidro.md).
+
+
+## `hermes org simular` (CI do `hermes-org.yml`)
+
+O `hermes-org.yml` não passa pelos anéis: vale em todos os repositórios no merge (ADR 0036, §5).
+Antes do merge, a simulação mostra o efeito da config nova em cada repositório que usa o Hermes.
+
+```bash
+export GH_TOKEN=$(gh auth token)      # precisa ler o conteúdo dos repositórios da org
+hermes org simular --org <org> --antes origin/main:hermes-org.yml --depois hermes-org.yml
+hermes org simular --org <org> --antes hoje.yml --depois proposto.yml --json --saida sim.json
+```
+
+`--antes` aceita um caminho ou `revisão:caminho` (lido do clone em `--repo`). Para cada
+repositório com `hermes.yml` (os que só chamam o engine, como o `.github`, ficam fora da conta):
+
+| Resultado | Quando |
+|---|---|
+| **ficaria vermelho** | Erro novo, certo: o `hermes.yml` ou um waiver deixa de valer com a org nova (POL001, WAI00x), ou o engine fixado no repositório não conhece um campo do arquivo novo (contrato estrito: todo PR para com erro de config). Ou estimado: `trunk.modo` vira `block` e algum PR que entrou na main nos últimos 30 dias teria sido reprovado por TBD001/TBD002 |
+| muda | A política efetiva muda (nível/modo de segurança, gates, trunk, banco, aprovadores, confirmação da implantação, linhas de manutenção, anel do engine, governança). "Pode ficar vermelho (não estimado)" marca o que passa a bloquear sem estimativa: gates, TBD003 e DB001–DB005 |
+| igual | Nada muda. "Já vermelho hoje" aponta o erro que já existe com a org atual |
+
+Cada linha diz `campo: antes → depois`, o que **afrouxa** (a mesma regra do GOV010, mais a
+segurança abaixo do que valia) e o assunto que **aperta**. O resumo segue o formato
+`N repositórios: X ficariam vermelhos, Y mudam de comportamento, Z iguais`, e uma seção recolhível
+lista os campos do `hermes-org.yml` que mudam.
+
+A estimativa do trunk lê, pela API, os commits da main dos últimos 30 dias (até 60 PRs por
+repositório): o tamanho de cada um (sem os arquivos ignorados) e, se o token puder ler PRs, a
+idade da branch. Sem leitura, o resultado diz "não estimado".
+
+### No PR do `.github`
+
+O template `org-config-ci.yml.tmpl` vai para `.github/workflows/hermes-org-simular.yml` do repo
+`.github`, com a mesma tag no `uses` e no `engine-ref` (`@@ENGINE_REPO@@`/`@@ENGINE_REF@@`). No PR
+que muda o `hermes-org.yml`, ele chama o workflow reutilizável `org-simular.yml` do engine, que:
+
+1. lê os repositórios com a App Hermes Leitura (só `contents: read`, na org inteira); sem ela,
+   com o PAT de reserva (`HERMES_PAT`);
+2. roda `hermes org simular --antes <base do PR>:hermes-org.yml --depois hermes-org.yml
+   --comentar`: o arquivo novo inválido reprova o check (código 2);
+3. cria ou atualiza **um** comentário no PR (marcador `<!-- hermes:org-simular -->`) com o
+   `GITHUB_TOKEN` do próprio PR. Nenhum código do PR roda: o arquivo é só dado.
 
 ## `hermes bump` (saída em anéis)
 

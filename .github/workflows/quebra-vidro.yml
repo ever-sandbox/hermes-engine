@@ -1,0 +1,71 @@
+# Quebra-vidro (ADR 0036, seção 6): no push da branch padrão, cada commit que entrou sem o
+# Hermes CI verde no head do PR (ou sem PR) abre uma issue de pós-morte. Workflow à parte do
+# ci.yml de propósito: só ele pede `issues: write` (caller próprio e opcional; um caller antigo do
+# ci.yml não concede essa permissão, e o GitHub recusaria iniciar o CI) e roda mesmo com o CI do
+# Hermes quebrado. Nunca entra no veredito: falha vira aviso, nunca reprova.
+name: hermes-quebra-vidro
+
+on:
+  workflow_call:
+    inputs:
+      engine-ref:
+        description: Versão do engine (hermes/vX.Y.Z), igual à tag do uses e ao engine.ref do hermes.yml.
+        type: string
+        required: true
+    secrets:
+      HERMES_LEITURA_CHAVE:
+        description: Chave da App Hermes Leitura (só leitura do .github). Obrigatória com .github privado.
+        required: false
+      teams-webhook:
+        description: URL do webhook do Teams (secret HERMES_TEAMS_WEBHOOK). Vazio = sem avisos.
+        required: false
+      teams-canais:
+        description: Canais nomeados do Teams (secret HERMES_TEAMS_CANAIS, JSON nome -> URL). Opcional.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  quebra-vidro:
+    name: quebra-vidro
+    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read   # PR que gerou cada commit e quem fez o merge
+      statuses: read   # Hermes CI no head do PR
+      issues: write   # issue de pós-morte
+    env:
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
+    steps:
+      # Checkout da branch padrão só para ler o hermes.yml (canais do Teams); nada dele roda.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest   # explícita: sem ela, vale a que o repositório pedir no uv.toml
+      # Só para .github privado: lê o hermes-org.yml (quebra_vidro e canais do Teams).
+      - id: leitura
+        if: env.HERMES_TEM_LEITURA == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.HERMES_LEITURA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_LEITURA_CHAVE }}
+          owner: ${{ github.repository_owner }}
+          repositories: .github
+          permission-contents: read
+      - continue-on-error: true   # auditoria que falha vira aviso; rode o job de novo
+        run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes quebra-vidro
+        env:
+          HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
+          HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
+          HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
+          HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
+          HERMES_LEITURA_CONFIGURADA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' || secrets.HERMES_LEITURA_CHAVE != '' }}
+          HERMES_TOKEN_LEITURA: ${{ steps.leitura.outputs.token }}
+          HERMES_SEM_ORG: ${{ vars.HERMES_SEM_ORG }}
+          GITHUB_TOKEN: ${{ github.token }}
+          HERMES_TEAMS_WEBHOOK: ${{ secrets.teams-webhook }}
+          HERMES_TEAMS_CANAIS: ${{ secrets.teams-canais }}

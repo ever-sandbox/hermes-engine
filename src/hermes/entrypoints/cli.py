@@ -27,11 +27,13 @@ from hermes.domain.findings import ExitCode, exit_code_for
 from hermes.domain.levels import GateMode, SecurityLevel
 from hermes.entrypoints import (
     apps_commands,
+    break_glass_commands,
     bump_commands,
     delivery_commands,
     env_commands,
     metrics_commands,
     notify_commands,
+    org_commands,
     platform_commands,
     politicas_commands,
     quarantine_commands,
@@ -164,6 +166,8 @@ def _parser() -> argparse.ArgumentParser:
     metrics_commands.register(sub)
     reading_commands.register(sub)
     report_commands.register(sub)
+    org_commands.register(sub)
+    break_glass_commands.register(sub)
     return parser
 
 

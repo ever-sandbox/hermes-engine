@@ -46,3 +46,14 @@ governanca:
 # implantacao:
 #   confirmar: true
 #   prazo_minutos: 15
+# Saída em anéis do próprio engine (ADR 0036): o hermes bump abre o PR de bump em cada repo quando
+# o anel dele chega. Dias úteis = seg-sex, sem feriados. Só adicione depois que todos os repos
+# usarem um engine que conheça o bloco (contrato estrito).
+# hermes:
+#   aneis:
+#     0: [hermes-engine-sandbox]
+#     1: [pagamentos-api]
+#   anel_padrao: 2
+#   espera_dias_uteis: {1: 3, 2: 5}   # depois do anel anterior
+#   automerge: false
+#   segurar: false                    # ou uma issue aberta com a etiqueta hermes-segurar-anel

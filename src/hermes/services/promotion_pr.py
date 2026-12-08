@@ -1,10 +1,11 @@
-"""PR de promoção comum (ambiente não produtivo): ``hermes: promover <env> (<sha7>)``.
+"""PR de promoção comum (ambiente não produtivo): ``hermes: promover <env> (<sha7>)``, seguido
+da etapa e das versões (`` · etapa 2/5 · loja-api 1.3.2 → 1.4.0``).
 
 Usado pela cadeia automática (``services/promote``) e pela promoção sob demanda
 (``services/on_demand``), para que as duas abram exatamente o mesmo PR.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from hermes.adapters.github_prs import PullRequests
@@ -13,9 +14,17 @@ from hermes.contracts.report import HermesReport
 from hermes.domain.notifications import Notice, approval_pending
 from hermes.domain.promotion import EnvSpec, Origin, promotion_branch
 from hermes.domain.release import differing_digests
+from hermes.domain.trail import StageKind
 from hermes.services.candidate import ReleaseContext, no_longer_valid
-from hermes.services.overlays import HermesPr, digests_in, overlay_files
-from hermes.services.pr_texts import ImageRow, left_out_rows, promotion_body
+from hermes.services.overlays import HermesPr, digests_in, env_versions, overlay_files
+from hermes.services.pr_texts import (
+    Extras,
+    ImageRow,
+    left_out_rows,
+    promotion_body,
+    title_suffix,
+    with_before,
+)
 from hermes.services.replacing import Plan, Replacement, open_replacing
 
 __all__ = ["Move", "open_promotion", "report_origins"]
@@ -95,13 +104,15 @@ def _plan(tree: FileTree, ctx: ReleaseContext, move: Move, sha: str, extra: froz
         if rejected:
             why = f"nada a promover em {env.name}: o que difere está em quarentena ou em rollback"
         return Plan(None, left_out=left, why_not=why)
+    rows = _rows(move, changes, left, env_versions(tree, env.name))
     pr = HermesPr(
         branch=promotion_branch(env.name, sha),
         from_sha=ctx.from_sha,
         base=ctx.base_branch,
         files=overlay_files(tree, env.name, changes, move.origins),
-        title=f"hermes: promover {env.name} ({sha[:7]})",
-        body=_body(move, ctx, changes, sha, left),
+        title=f"hermes: promover {env.name} ({sha[:7]})"
+        + title_suffix(ctx.path, StageKind.ENV, env.name, rows),
+        body=_body(move, ctx, rows, sha),
         automatic=env.automatic,
         approvers=env.approvers if env.production else (),
         commit_message=f"chore(hermes): promover {env.name}",
@@ -118,19 +129,22 @@ def _out_of_build(missing: frozenset[str], move: Move) -> dict[str, str]:
     return {t: done for t in missing - move.pending}
 
 
-def _body(
+def _rows(
     move: Move,
-    ctx: ReleaseContext,
     changes: Mapping[str, tuple[str, str]],
-    sha: str,
     left_out: Mapping[str, str],
-) -> str:
+    before: Mapping[str, str],
+) -> list[ImageRow]:
     rows = [
         ImageRow(t, image, digest, o.version if (o := move.origins.get(t)) else None)
         for t, (image, digest) in changes.items()
     ]
-    rows += left_out_rows(left_out)
-    return promotion_body(ctx.brand, move.env, move.origin, sha, rows, ctx.requested)
+    return with_before(rows, before) + left_out_rows(left_out)
+
+
+def _body(move: Move, ctx: ReleaseContext, rows: Sequence[ImageRow], sha: str) -> str:
+    extras = Extras(requested=ctx.requested, path=ctx.path)
+    return promotion_body(ctx.brand, move.env, move.origin, sha, rows, extras)
 
 
 def _pending(move: Move, changes: Mapping[str, tuple[str, str]]) -> Notice:

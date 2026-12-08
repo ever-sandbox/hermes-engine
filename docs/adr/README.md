@@ -38,3 +38,4 @@ aceito não é editado: é substituído por outro.
 | [0031](0031-implantacao-confirmada.md) | Implantação confirmada pelo GitHub Deployments | aceito |
 | [0032](0032-um-job-por-gate.md) | Um job por gate, com saída completa e status que diz o gate | aceito |
 | [0033](0033-versao-e-conteudo.md) | Versão é conteúdo, imagem é digest | aceito |
+| [0034](0034-promocao-legivel.md) | Promoção legível, com os 5 PRs | aceito |

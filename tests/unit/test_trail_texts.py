@@ -1,0 +1,50 @@
+"""Fase C: etapas do ciclo, título e corpo dos PRs de promoção."""
+
+from hermes.domain.branding import DEFAULT_BRAND
+from hermes.domain.promotion import EnvSpec
+from hermes.domain.trail import StageKind, code_pr_number, stages, step_label
+from hermes.services.pr_texts import Extras, ImageRow, promotion_body, title_suffix
+
+DEV = EnvSpec("dev", None, automatic=True, production=False, approvers=())
+HOMOLOG = EnvSpec("homolog", "dev", automatic=False, production=False, approvers=(), smoke=True)
+PROD = EnvSpec("prod", "homolog", automatic=False, production=True, approvers=("ana",))
+PATH = stages([PROD, DEV, HOMOLOG])  # a ordem do hermes.yml não importa
+
+
+def test_default_cycle_has_five_steps_with_the_candidate_before_production() -> None:
+    assert [s.label for s in PATH] == ["código", "dev", "homolog", "candidata", "prod"]
+    assert step_label(PATH, StageKind.ENV, "homolog") == "etapa 3/5"
+    assert step_label(PATH, StageKind.CANDIDATE, "prod") == "etapa 4/5"
+    assert step_label(PATH, StageKind.ENV, "prod") == "etapa 5/5"
+    assert step_label(PATH, StageKind.ENV, "qa") == ""
+
+
+def test_code_pr_number_comes_from_the_squash_subject() -> None:
+    assert code_pr_number("feat(loja): filtro (#12)") == 12
+    assert code_pr_number("hermes: promover dev (abc1234) (#13)") is None
+    assert code_pr_number("feat: sem PR") is None
+
+
+def test_title_keeps_the_prefix_and_adds_step_and_versions() -> None:
+    rows = [
+        ImageRow("loja", "i", "d", "1.4.0", before="1.3.2"),
+        ImageRow("pix", "i", "d", "2.0.0", before="2.0.0"),
+        ImageRow("web", "i", "d", "0.2.0"),
+        ImageRow("gone", "", "", left_out="motivo"),
+    ]
+    suffix = title_suffix(PATH, StageKind.ENV, "homolog", rows)
+    assert suffix == " · etapa 3/5 · loja 1.3.2 → 1.4.0, pix 2.0.0, +1"
+    assert title_suffix((), StageKind.ENV, "homolog", rows[1:2]) == " · pix 2.0.0"
+
+
+def test_promotion_body_says_where_it_is_who_approves_and_how_to_go_back() -> None:
+    rows = [ImageRow("loja", "ghcr.io/acme/loja", "sha256:" + "a" * 64, "1.4.0", before="1.3.2")]
+    body = promotion_body(DEFAULT_BRAND, HOMOLOG, "dev", "b" * 40, rows, Extras(path=PATH))
+    assert "**Caminho (etapa 3/5):** código ✅ → dev ✅ → homolog ⏳ → candidata ○ → prod ○" in body
+    assert "| `loja` | 1.3.2 → 1.4.0 |" in body
+    assert "qualquer pessoa com acesso de escrita faz o merge" in body
+    assert "o smoke roda e o Hermes abre a próxima etapa (**candidata**)" in body
+    assert "**hermes-rollback** para `homolog`" in body
+    prod = promotion_body(DEFAULT_BRAND, PROD, "homolog", "b" * 40, rows, Extras(path=PATH))
+    assert "@ana (nunca o autor do PR)" in prod
+    assert "grava a tag de versão e o Release" in prod

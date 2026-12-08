@@ -23,11 +23,19 @@ from hermes.domain.release import (
     parse_acceptance_path,
     parse_candidate_path,
 )
+from hermes.domain.trail import StageKind
 from hermes.services.approvals import approvers_of
 from hermes.services.candidate import ReleaseContext
 from hermes.services.open_prs import open_family
-from hermes.services.overlays import HermesPr, digests_in, origins_in, overlay_files
-from hermes.services.pr_texts import candidate_rows, left_out_rows, production_body
+from hermes.services.overlays import HermesPr, digests_in, env_versions, origins_in, overlay_files
+from hermes.services.pr_texts import (
+    Extras,
+    candidate_rows,
+    left_out_rows,
+    production_body,
+    title_suffix,
+    with_before,
+)
 from hermes.services.release import taken_notice
 from hermes.services.replacing import Plan, Replacement, open_replacing
 
@@ -189,14 +197,16 @@ def _production_pr(
     files = overlay_files(tree, target.name, changes, origins)
     for item in _unique(chosen):
         files[acceptance_path(item.acceptance.number)] = dump_yaml(item.acceptance.to_doc())
-    rows += left_out_rows(left_out)
-    body = production_body(ctx.brand, target, own.acceptance, rows, taken)
+    rows = with_before(rows, env_versions(tree, target.name)) + left_out_rows(left_out)
+    extras = Extras(taken=taken, path=ctx.path)
+    body = production_body(ctx.brand, target, own.acceptance, rows, extras)
     return HermesPr(
         branch=promotion_branch(target.name, sha),
         from_sha=ctx.from_sha,
         base=ctx.base_branch,
         files=files,
-        title=f"hermes: promover {target.name} com a candidata {number} ({sha[:7]})",
+        title=f"hermes: promover {target.name} com a candidata {number} ({sha[:7]})"
+        + title_suffix(ctx.path, StageKind.ENV, target.name, rows),
         body=body,
         commit_message=f"chore(hermes): promover {target.name} com a candidata {number}",
         approvers=target.approvers,

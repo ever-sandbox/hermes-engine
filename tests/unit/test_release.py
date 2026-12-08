@@ -64,7 +64,7 @@ def test_homolog_merge_opens_candidate_not_prod(tmp_path: Path) -> None:
     manifest = prs.files[candidate_path(1)]
     assert list(prs.files) == [candidate_path(1)]
     assert D2 in manifest
-    assert "pr hermes: candidata 1 para prod (aaaaaaa)" in prs.calls
+    assert "pr hermes: candidata 1 para prod (aaaaaaa) · etapa 4/5" in prs.calls
     assert "auto-merge" not in prs.calls
     assert lines[0].startswith("PR #9")
 

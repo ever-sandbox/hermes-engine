@@ -1,0 +1,62 @@
+# Simulação reutilizável do hermes-org.yml (ADR 0036, §5). No PR do repo .github que muda o
+# arquivo: valida o schema e simula a config nova sobre cada repositório que usa o Hermes, com o
+# resultado num comentário do PR ("estes N repositórios ficariam vermelhos"). Só lê os outros
+# repositórios; escreve só o comentário, com o GITHUB_TOKEN do próprio PR.
+name: hermes-org-simular
+
+on:
+  workflow_call:
+    inputs:
+      engine-ref:
+        description: Versão do engine (hermes/vX.Y.Z), igual à tag do uses.
+        type: string
+        required: true
+    secrets:
+      HERMES_LEITURA_CHAVE:
+        description: Chave da App Hermes Leitura (lê o hermes.yml de cada repositório da org).
+        required: false
+      hermes-token:
+        description: PAT de reserva, usado só sem a App Leitura (precisa ler os repositórios).
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  simular:
+    name: simular hermes-org.yml
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+      pull-requests: write   # só o comentário do PR, com o GITHUB_TOKEN
+    env:
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
+    steps:
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest   # explícita: sem ela, vale a que o repositório pedir no uv.toml
+          ignore-empty-workdir: true   # de propósito antes do checkout
+      # Leitura de toda a org (sem "repositories"): o hermes.yml e os waivers de cada repositório.
+      - id: leitura
+        if: env.HERMES_TEM_LEITURA == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.HERMES_LEITURA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_LEITURA_CHAVE }}
+          owner: ${{ github.repository_owner }}
+          permission-contents: read
+      # O PR só traz YAML (dado): nenhum código do PR roda. fetch-depth 0 para ler a base.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes org simular --antes "$HERMES_BASE:hermes-org.yml" --depois hermes-org.yml --comentar
+        env:
+          HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
+          HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
+          HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
+          HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
+          HERMES_BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ steps.leitura.outputs.token || secrets.hermes-token }}
+          GITHUB_TOKEN: ${{ github.token }}

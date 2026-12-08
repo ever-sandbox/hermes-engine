@@ -314,3 +314,29 @@ def test_no_job_is_skipped_by_a_skipped_ancestor(name: str) -> None:
             continue
         skippable = sorted(a for a in ancestors(job) if "if" in jobs[a])
         assert not skippable, f"{job} seria pulado se {skippable} fosse pulado"
+
+
+def test_org_simulation_only_reads_the_org_and_comments_with_the_pr_token() -> None:
+    """ADR 0036, §5: a simulação do hermes-org.yml lê os repositórios e só escreve o comentário."""
+    workflow = _load("org-simular")
+    job = workflow["jobs"]["simular"]
+    assert job["permissions"] == {"contents": "read", "pull-requests": "write"}
+    app = next(s for s in job["steps"] if s.get("id") == "leitura")
+    assert {k: v for k, v in app["with"].items() if k.startswith("permission-")} == {
+        "permission-contents": "read"
+    }
+    step = _step(job, "hermes org simular")
+    assert "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" in step["run"]
+    assert step["env"]["HERMES_ENGINE_SHA"] == "${{ job.workflow_sha }}"
+    assert "github.token" in step["env"]["GITHUB_TOKEN"]
+    assert "--comentar" in step["run"]
+    call = workflow.get("on") or workflow.get(True)
+    assert not any(s.get("required") for s in call["workflow_call"]["secrets"].values())
+
+
+def test_org_simulation_caller_pins_the_engine_tag() -> None:
+    text = (ROOT / "src/hermes/templates/org-config-ci.yml.tmpl").read_text()
+    assert "uses: @@ENGINE_REPO@@/.github/workflows/org-simular.yml@@@ENGINE_REF@@" in text
+    assert "engine-ref: @@ENGINE_REF@@" in text
+    assert "paths: [hermes-org.yml]" in text
+    assert "HERMES_LEITURA_CHAVE: ${{ secrets.HERMES_LEITURA_CHAVE }}" in text

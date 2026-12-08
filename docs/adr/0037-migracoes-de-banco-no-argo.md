@@ -44,7 +44,9 @@ SQL gerado no comentário  ──────▶  imagem banco @sha256:…     �
   traz o Job `<target>-banco` com:
   - `argocd.argoproj.io/hook: PreSync` e `hook-delete-policy: BeforeHookCreation`: roda uma vez
     por sincronização, antes de qualquer recurso da aplicação;
-  - `backoffLimit: 0` e `activeDeadlineSeconds` (padrão 15 min): falha não fica tentando sozinha;
+  - `backoffLimit: 0` e `activeDeadlineSeconds` (padrão 15 min): falha não fica tentando sozinha.
+    A Application do Argo CD precisa de `syncPolicy.retry.limit: 0`: o Argo CD 3 tenta a
+    sincronização 5 vezes por padrão, o que rodaria a migração falha 5 vezes;
   - credencial de um Secret do cluster (`<target>-banco`, ou o que o External Secrets/Vault
     entregar). **A credencial nunca passa pelo Actions nem pelo git**, e é de um usuário de
     migração (com DDL), separado do usuário da aplicação;
@@ -81,7 +83,8 @@ toda migração do `PreSync` precisa funcionar com a versão que está rodando:
 - **contrair** (apagar o que a versão anterior lia) vai na N+1 ou depois, com o label `pos`.
 
 Rollback de banco nunca é automático: é um comando explícito
-(`rollback-to-tag <versão anterior>`) num PR de hotfix (ADR 0020).
+(`rollback-to-tag <versão a desfazer>`: o wrapper marca a tag **antes** do `update`, então ela
+aponta para o estado anterior àquela versão) num PR de hotfix (ADR 0020).
 
 ## 5. Regras no PR
 

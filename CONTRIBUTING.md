@@ -21,6 +21,7 @@ uv run pytest -n auto && uv run hermes-schemas check
 uv run python -m tools.guards size
 uv run python -m tools.guards workflows
 uv run python -m tools.guards literals
+uv run python -m tools.guards changelog
 ```
 
 O E2E (Dagger, registry, git e cosign de verdade) é separado e obrigatório **antes de criar a tag
@@ -45,6 +46,7 @@ uv run --group e2e pytest -m e2e tests/e2e
 | `uses:` de action externa | SHA completo de commit + `# vX.Y.Z` (versão que roda em Node 24) | `guards workflows` |
 | Nomes de org/empresa | nunca no repo (repo é público) | `guards literals` |
 | Schemas publicados | sempre iguais aos modelos | `hermes-schemas check` |
+| Versão nova no `pyproject.toml` | tem a seção `## vX.Y.Z` no `CHANGELOG.md` | `guards changelog` |
 
 ### Como escrever
 
@@ -89,5 +91,8 @@ O guard `literals` procura termos proibidos que **não ficam no repo**:
 
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:`, `chore:`).
 - PRs pequenos, squash merge, com o check `Hermes CI` verde.
+- Mudança que o dev do time percebe entra no [`CHANGELOG.md`](CHANGELOG.md), em "Em desenvolvimento":
+  o que muda para ele, se precisa fazer algo e o que foi corrigido. No PR da versão, a seção vira
+  `## vX.Y.Z (dd/mm/aaaa)`; a tag publica a Release com esse texto (workflow `release`).
 - Decisões de arquitetura viram ADR em `docs/adr/` (contexto, decisão, consequências).
 - Backlog no GitHub Issues/Projects, não em arquivos `.md` de estado.

@@ -9,6 +9,8 @@ from ruamel.yaml import YAML
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 REUSABLE = ("ci", "promote", "rollback", "org-setup")
+WITHOUT_KEY = ("quebra-vidro",)
+"""Reutilizáveis sem chave de App nem environment (só o ``GITHUB_TOKEN``)."""
 GATE_JOBS = (
     "segredos",
     "sast",
@@ -135,13 +137,45 @@ def test_metrics_never_delay_or_fail_the_delivery() -> None:
     assert _step(found, "hermes metricas")["continue-on-error"] is True
 
 
+def test_only_the_break_glass_audit_writes_issues_and_it_never_touches_the_verdict() -> None:
+    """ADR 0036: o pedido de ``issues: write`` fica num workflow e num caller à parte. No ci.yml,
+    um caller antigo (sem a permissão) faria o GitHub recusar iniciar o CI de todo repositório."""
+    for name in (*REUSABLE, *WITHOUT_KEY):
+        workflow = _load(name)
+        writers = {n for n, j in workflow["jobs"].items() if "issues" in j.get("permissions", {})}
+        assert writers == ({"quebra-vidro"} if name == "quebra-vidro" else set()), name
+        assert "issues" not in workflow["permissions"]
+    (job,) = _load("quebra-vidro")["jobs"].values()
+    assert job["permissions"] == {
+        "contents": "read",
+        "pull-requests": "read",
+        "statuses": "read",
+        "issues": "write",
+    }
+    assert "needs" not in job
+    assert "github.event_name == 'push'" in job["if"]
+    assert "default_branch" in job["if"]
+    assert "environment" not in job
+    assert "secrets.hermes-token" not in repr(job)
+    assert _step(job, "hermes quebra-vidro")["continue-on-error"] is True
+    assert "quebra-vidro" not in repr(_load("ci"))
+
+
+def test_break_glass_caller_grants_exactly_what_the_audit_asks() -> None:
+    text = (ROOT / "src/hermes/templates/quebra-vidro-caller.yml.tmpl").read_text()
+    caller: dict[str, Any] = YAML(typ="safe").load(text.replace("@@", "x"))
+    assert caller["permissions"] == _load("quebra-vidro")["jobs"]["quebra-vidro"]["permissions"]
+    assert "/.github/workflows/quebra-vidro.yml@" in text
+    assert "issues" not in (ROOT / "src/hermes/templates/caller.yml.tmpl").read_text()
+
+
 def test_report_hash_comes_from_job_outputs() -> None:
     jobs = _load("ci")["jobs"]
     assert "needs.relatorio.outputs.relatorio-sha256" in _steps(jobs["assinar"])
     assert "needs.assinar.outputs.relatorio-sha256" in _steps(jobs["entrega"])
 
 
-@pytest.mark.parametrize("name", REUSABLE)
+@pytest.mark.parametrize("name", [*REUSABLE, *WITHOUT_KEY])
 def test_engine_code_is_pinned_to_the_workflow_commit(name: str) -> None:
     for job in _load(name)["jobs"].values():
         for step in job["steps"]:
@@ -195,6 +229,7 @@ OTHER_READERS = [
     ("ci", "entrega", "hermes promote"),
     ("ci", "hermes-ci", "hermes status"),
     ("ci", "metricas", "hermes metricas"),
+    ("quebra-vidro", "quebra-vidro", "hermes quebra-vidro"),
     ("promote", "promover", "hermes promote"),
     ("rollback", "rollback", "hermes rollback"),
 ]
@@ -227,7 +262,7 @@ def test_engine_knows_that_the_org_has_the_reading_app(
     assert "vars.HERMES_LEITURA_CLIENT_ID" in text and "||" in text
 
 
-@pytest.mark.parametrize("name", REUSABLE)
+@pytest.mark.parametrize("name", [*REUSABLE, *WITHOUT_KEY])
 def test_uv_version_is_never_chosen_by_the_repository(name: str) -> None:
     for job in _load(name)["jobs"].values():
         for step in job["steps"]:
@@ -236,7 +271,9 @@ def test_uv_version_is_never_chosen_by_the_repository(name: str) -> None:
                 assert "version-file" not in step["with"]
 
 
-@pytest.mark.parametrize("name", ["promote-caller", "rollback-caller", "caller"])
+@pytest.mark.parametrize(
+    "name", ["promote-caller", "rollback-caller", "caller", "quebra-vidro-caller"]
+)
 def test_generated_callers_pass_the_reading_key(name: str) -> None:
     text = (ROOT / "src/hermes/templates" / f"{name}.yml.tmpl").read_text()
     assert "HERMES_LEITURA_CHAVE: ${{ secrets.HERMES_LEITURA_CHAVE }}" in text

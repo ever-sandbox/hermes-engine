@@ -15,6 +15,7 @@ from hermes.domain.targets import Target, discover_targets
 from hermes.services.snapshot import CONFIG_FILE
 
 __all__ = [
+    "BREAK_GLASS_CALLER_FILE",
     "CALLER_FILE",
     "CALLER_FILES",
     "PROMOTE_CALLER_FILE",
@@ -29,12 +30,15 @@ CALLER_FILE = ".github/workflows/hermes.yml"
 PROMOTE_CALLER_FILE = ".github/workflows/hermes-promover.yml"
 ROLLBACK_CALLER_FILE = ".github/workflows/hermes-rollback.yml"
 CALLER_FILES = (CALLER_FILE, ROLLBACK_CALLER_FILE, PROMOTE_CALLER_FILE)
+BREAK_GLASS_CALLER_FILE = ".github/workflows/hermes-quebra-vidro.yml"
+"""Caller do quebra-vidro (ADR 0036): à parte, é o único que concede ``issues: write``."""
 _FILES: Mapping[str, str] = {
     CONFIG_FILE: "hermes.yml.tmpl",
     ".hermes/waivers.yml": "waivers.yml.tmpl",
     CALLER_FILE: "caller.yml.tmpl",
     ROLLBACK_CALLER_FILE: "rollback-caller.yml.tmpl",
     PROMOTE_CALLER_FILE: "promote-caller.yml.tmpl",
+    BREAK_GLASS_CALLER_FILE: "quebra-vidro-caller.yml.tmpl",
 }
 
 

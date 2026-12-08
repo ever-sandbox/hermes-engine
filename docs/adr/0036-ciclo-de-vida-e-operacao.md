@@ -44,7 +44,9 @@ O Hermes segue o que cobra:
   tutorial) e pelo ciclo até prod antes de sair para a org.
 - **Compatibilidade testada**: o E2E roda a versão nova contra os `hermes.yml` e
   `hermes-org.yml` de exemplo da versão MAJOR anterior.
-- **Changelog por versão**, escrito para dev: o que muda para você e se precisa fazer algo.
+- **Changelog por versão**, escrito para dev: o que muda para você e se precisa fazer algo
+  (**em vigor**: `CHANGELOG.md`, cobrado pelo guard `changelog`; a tag publica a Release com a
+  seção da versão).
 - **Suporte**: a MAJOR atual e a anterior, por 6 meses depois da nova. O que vai sair aparece como
   ⚠ no comentário do PR por pelo menos uma MINOR antes de sair.
 
@@ -112,4 +114,5 @@ O `hermes-org.yml` não passa pelos anéis e vale em todos os repositórios no m
 3. CI com simulação no `.github`.
 4. Quebra-vidro: time, bypass no ruleset e issue de pós-morte.
 5. E2E de compatibilidade com os exemplos da MAJOR anterior.
-6. Changelog por versão e página "Versões do Hermes" no hermes-docs.
+6. ~~Changelog por versão~~ (`CHANGELOG.md` e Release por tag) e página "Versões do Hermes" no
+   hermes-docs.

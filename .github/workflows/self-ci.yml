@@ -57,6 +57,7 @@ jobs:
       - run: uv sync --locked
       - run: uv run python -m tools.guards size
       - run: uv run python -m tools.guards workflows
+      - run: uv run python -m tools.guards changelog
       - run: uv run python -m tools.guards literals
         env:
           HERMES_FORBIDDEN_LITERALS: ${{ secrets.HERMES_FORBIDDEN_LITERALS }}

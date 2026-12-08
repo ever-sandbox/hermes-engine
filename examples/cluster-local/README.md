@@ -268,8 +268,8 @@ O que conferir em cada passo:
 | Passo | Application | Imagem do app | `DATABASECHANGELOG` |
 |---|---|---|---|
 | `./banco.sh` | `Synced` / `Healthy`, operação `Succeeded` | `nginx-unprivileged` 1.29 | tag `0.1.0`, changeSets 1 e 2, e o 3 (`pos`) |
-| `./banco.sh quebrar` | operação `Failed`: "PreSync ... exemplo-api-banco ... failed" | **continua a 1.29** | a tag `0.2.0` marca a última linha; o changeSet quebrado não entra |
-| `./banco.sh consertar` | volta a `Succeeded` | 1.30 | tag `0.3.0` |
+| `./banco.sh quebrar` | `OutOfSync`, operação `Failed` ("one or more synchronization tasks completed unsuccessfully"), Job `exemplo-api-banco` em `Failed` | **continua a 1.29** | a tag `0.2.0` marca a última linha; o changeSet quebrado não entra |
+| `./banco.sh consertar` | volta a `Succeeded` | 1.30 | nada novo: o PreSync diz "nada pendente" e não marca tag (a do `0.2.0` fica; ele não aplicou nada) |
 
 O log do Job termina com o resumo:
 

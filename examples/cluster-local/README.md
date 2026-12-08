@@ -206,13 +206,88 @@ Para conferir: aba **Deployments** do repositório no GitHub, ou
 Sem a App configurada, nada muda: o Argo CD continua aplicando e o Hermes, com
 `confirmar: false`, segue como antes.
 
+## Migrações de banco (PreSync)
+
+O Argo CD roda o Liquibase num Job **antes** da aplicação subir (ADR 0037; referência em
+[docs/referencia/banco.md](../../docs/referencia/banco.md)). O `banco.sh` monta isso no cluster
+local com um target de exemplo, `exemplo-api`, cujos arquivos ficam em [`banco/`](banco), no
+mesmo formato de um repositório de produto:
+
+| Arquivo | O que é |
+|---|---|
+| `banco/infra/database/liquibase/exemplo-api/` | changelog do target: cria a tabela `cliente` e, com o label `pos`, carrega uma linha |
+| `banco/infra/kubernetes/kustomize/exemplo-api/overlays/dev/` | overlay com o componente [`components/liquibase`](../../components/liquibase) e o ConfigMap `hermes-banco` |
+| `banco/Dockerfile` | imagem de migração: `FROM hermes-liquibase` + a pasta do target |
+| `banco/postgres.yaml` | o Postgres, no lugar do banco de verdade (fica fora da Application) |
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Argo as Argo CD
+    participant Job as Job exemplo-api-banco (PreSync)
+    participant DB as Postgres
+    participant App as Deployment exemplo-api
+    Argo->>Job: cria o Job (hook PreSync)
+    Job->>DB: validate, status, tag 0.1.0, update (sem os "pos")
+    alt migração ok
+        Job-->>Argo: Succeeded
+        Argo->>App: aplica a versão nova
+        Argo->>Job: Job exemplo-api-banco-pos (PostSync): update só dos "pos"
+    else migração falhou
+        Job-->>Argo: Failed
+        Argo-->>Argo: sincronização para; App continua na versão antiga
+    end
+```
+
+O que o `banco.sh` faz:
+
+1. Sobe um **registry local** (`localhost:5001`) na rede do kind. O `kind.yaml` liga o
+   `/etc/containerd/certs.d` no nó para ele achar o registry; um cluster criado antes disso
+   precisa ser recriado (`./down.sh` e `./up.sh`).
+2. Cria o namespace `exemplo-banco-dev` com o Postgres, uma senha aleatória e o Secret
+   `exemplo-api-banco` (`url`, `usuario`, `senha`). Nada disso vai para o git.
+3. Constrói `hermes-liquibase` (de `images/hermes-liquibase`) e a imagem de migração `0.1.0`, e
+   empurra as duas para o registry local.
+4. Cria a Application `exemplo-banco-dev`, que lê o overlay **deste repositório** (o hermes-engine)
+   no branch `HERMES_REVISION` (padrão `main`), e troca os dois digests do overlay pelos que
+   acabou de construir, como faria um PR de promoção. Ela tem `retry: {limit: 0}`: sem isso, o
+   Argo CD 3 repete a sincronização falha 5 vezes e o Job do banco roda em cada uma.
+
+```bash
+cd examples/cluster-local
+./up.sh                      # se o cluster ainda não existe
+./banco.sh                   # versão 0.1.0: Job PreSync ok, app sobe, Job pos carrega
+./banco.sh quebrar [versão]  # padrão 0.2.0: um changeSet que falha + imagem nova do app
+./banco.sh consertar [versão] # padrão 0.3.0: sem o changeSet quebrado, volta a Synced
+./banco.sh estado            # Application, Jobs, imagem do app e o DATABASECHANGELOG
+./banco.sh apagar            # apaga a Application, o namespace e o registry local
+```
+
+O que conferir em cada passo:
+
+| Passo | Application | Imagem do app | `DATABASECHANGELOG` |
+|---|---|---|---|
+| `./banco.sh` | `Synced` / `Healthy`, operação `Succeeded` | `nginx-unprivileged` 1.29 | tag `0.1.0`, changeSets 1 e 2, e o 3 (`pos`) |
+| `./banco.sh quebrar` | `OutOfSync`, operação `Failed` ("one or more synchronization tasks completed unsuccessfully"), Job `exemplo-api-banco` em `Failed` | **continua a 1.29** | a tag `0.2.0` marca a última linha; o changeSet quebrado não entra |
+| `./banco.sh consertar` | volta a `Succeeded` | 1.30 | nada novo: o PreSync diz "nada pendente" e não marca tag (a do `0.2.0` fica; ele não aplicou nada) |
+
+O log do Job termina com o resumo:
+
+```bash
+kubectl --context kind-hermes -n exemplo-banco-dev logs job/exemplo-api-banco | grep hermes-banco:
+```
+
+Para testar um branch do engine antes do merge: `HERMES_REVISION=<branch> ./banco.sh` (o branch
+precisa estar no GitHub, que é de onde o Argo CD lê).
+
 ## Desligar
 
 ```bash
 ./down.sh
 ```
 
-Apaga o cluster inteiro (Argo CD, ambientes e o Secret com o token).
+Apaga o cluster inteiro (Argo CD, ambientes e o Secret com o token). O registry local do
+`banco.sh` é um contêiner à parte: `./banco.sh apagar` antes, ou `podman rm -f hermes-registry`.
 
 ## Problemas comuns
 

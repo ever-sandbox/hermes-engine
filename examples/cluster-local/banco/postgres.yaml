@@ -1,0 +1,41 @@
+# Postgres do exemplo: faz o papel do banco de verdade, que existe fora da Application (o Job
+# PreSync roda antes de qualquer recurso dela). Dados em emptyDir: somem com o pod.
+# O banco.sh troca POSTGRES_IMAGE pela imagem fixada por digest.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  labels: {app: postgres}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres}
+    spec:
+      containers:
+        - name: postgres
+          image: POSTGRES_IMAGE
+          env:
+            - {name: POSTGRES_DB, value: app}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: postgres, key: senha}}
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec: {command: [pg_isready, -U, postgres, -d, app]}
+            periodSeconds: 3
+          volumeMounts:
+            - {name: dados, mountPath: /var/lib/postgresql/data}
+      volumes:
+        - {name: dados, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector: {app: postgres}
+  ports:
+    - port: 5432

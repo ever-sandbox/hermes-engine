@@ -225,6 +225,11 @@ spec:
         automated:
           prune: true
           selfHeal: true
+        # Sem nova tentativa automática: o Argo CD 3 tenta de novo uma sincronização falha
+        # (5 vezes, por padrão) e o Job PreSync do banco rodaria de novo em cada uma. Migração
+        # que falhou espera um PR, não outra tentativa (ADR 0037, docs/referencia/banco.md).
+        retry:
+          limit: 0
         syncOptions:
           - CreateNamespace=true
 EOF

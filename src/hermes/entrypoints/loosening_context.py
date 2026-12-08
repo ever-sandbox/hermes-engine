@@ -63,5 +63,6 @@ def cycle_loosening(
         Eyes(eyes_mode(*org)),
         config.implantacao.prefs() if config else None,
         config.trunk.prefs() if config else None,
+        config.banco.prefs() if config else None,
     )
     return loosening_findings(prs, check)

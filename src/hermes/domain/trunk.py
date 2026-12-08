@@ -14,13 +14,14 @@ de TBD001. Cada regra tem um waiver repo-wide no ``.hermes/waivers.yml``.
 
 import re
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import StrEnum
 
 from hermes.domain.commits import HERMES_BRANCH_PREFIX
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.governance import WaiverEntry
 from hermes.domain.hotfix import HOTFIX_BRANCH_PREFIX
+from hermes.domain.waiving import waive_named
 
 __all__ = [
     "DEFAULT_IGNORE",
@@ -245,18 +246,7 @@ def trunk_findings(policy: TrunkPolicy, pr: PrShape) -> list[Finding]:
 
 def waive_trunk(findings: Iterable[Finding], waivers: Iterable[WaiverEntry]) -> list[Finding]:
     """Rebaixa a informação os achados TBD com waiver ativo (sem ``alvo``: vale o repo todo)."""
-    by_rule = {
-        TRUNK_WAIVERS[w.rule]: w for w in waivers if w.rule in TRUNK_WAIVERS and w.target is None
-    }
-    result: list[Finding] = []
-    for finding in findings:
-        waiver = by_rule.get(finding.rule_id)
-        if waiver is None:
-            result.append(finding)
-            continue
-        note = f"dispensado por waiver de {waiver.owner} até {waiver.expires}: "
-        result.append(replace(finding, severity=Severity.INFO, message=note + finding.message))
-    return result
+    return waive_named(findings, waivers, TRUNK_WAIVERS)
 
 
 def _looser(before: TrunkMode, after: TrunkMode) -> bool:

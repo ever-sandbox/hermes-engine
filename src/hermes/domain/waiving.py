@@ -15,7 +15,7 @@ from hermes.domain.findings import Finding, Severity
 from hermes.domain.governance import WaiverEntry
 from hermes.domain.levels import Gate
 
-__all__ = ["GATE_RULE", "gate_of", "waive"]
+__all__ = ["GATE_RULE", "gate_of", "waive", "waive_named"]
 
 GATE_RULE: Mapping[Gate, tuple[str, ...]] = {
     Gate.TEST: ("TST001",),
@@ -70,3 +70,23 @@ def waive(
         note = f"dispensado por waiver de {waiver.owner} até {waiver.expires}: "
         result.append(replace(finding, severity=Severity.INFO, message=note + finding.message))
     return result, waived
+
+
+def waive_named(
+    findings: Iterable[Finding], waivers: Iterable[WaiverEntry], names: Mapping[str, str]
+) -> list[Finding]:
+    """Rebaixa a informação os achados de regras de PR com waiver por nome (TBD, DB).
+
+    ``names``: nome do waiver -> regra que ele dispensa. Vale só o waiver sem ``alvo`` (o repo
+    todo); achado não dispensável nunca é rebaixado.
+    """
+    by_rule = {names[w.rule]: w for w in waivers if w.rule in names and w.target is None}
+    result: list[Finding] = []
+    for finding in findings:
+        waiver = by_rule.get(finding.rule_id)
+        if waiver is None or not finding.waivable:
+            result.append(finding)
+            continue
+        note = f"dispensado por waiver de {waiver.owner} até {waiver.expires}: "
+        result.append(replace(finding, severity=Severity.INFO, message=note + finding.message))
+    return result

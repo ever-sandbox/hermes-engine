@@ -1,5 +1,100 @@
 {
   "$defs": {
+    "DatabaseConfig": {
+      "additionalProperties": false,
+      "description": "``banco`` da org (e base do ``banco`` do repositório). Vazio herda.",
+      "properties": {
+        "contextos": {
+          "anyOf": [
+            {
+              "patternProperties": {
+                "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$": {
+                  "description": "Valor de --contexts do Liquibase.",
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                  "type": "string"
+                }
+              },
+              "propertyNames": {
+                "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api)."
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ambiente -> --contexts do Liquibase (ex.: {homolog: hml}). Ambiente fora do mapa usa o próprio nome. O nível mais específico troca só os ambientes que cita.",
+          "title": "Contextos"
+        },
+        "ferramenta": {
+          "anyOf": [
+            {
+              "const": "liquibase",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ferramenta de migração. Só liquibase, por enquanto.",
+          "title": "Ferramenta"
+        },
+        "modo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DbMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "aplicar: o Job do Argo CD roda o liquibase update antes da aplicação; plano: só mostra no log o SQL que rodaria (updateSQL), sem tocar no banco; desligado: sem Job. Padrão: plano."
+        },
+        "regras": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrunkMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "DB001 a DB005 no PR (changeSet alterado, sem rollback, destrutivo, fora da pasta, ilegível): warn avisa, block reprova, desligado não avalia. Padrão: warn."
+        },
+        "timeout_min": {
+          "anyOf": [
+            {
+              "maximum": 240,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Limite do Job (activeDeadlineSeconds), em minutos. Padrão: 15.",
+          "title": "Timeout Min"
+        }
+      },
+      "title": "DatabaseConfig",
+      "type": "object"
+    },
+    "DbMode": {
+      "description": "O que o Job do banco faz no cluster.",
+      "enum": [
+        "aplicar",
+        "plano",
+        "desligado"
+      ],
+      "title": "DbMode",
+      "type": "string"
+    },
     "DeployConfirmation": {
       "additionalProperties": false,
       "description": "Confirmação da implantação pelo GitHub Deployments (ADR 0031). Vazio herda: org, depois\n``ciclo.implantacao`` do ``hermes.yml``, depois o ambiente; sem nenhum, desligada.",
@@ -480,6 +575,17 @@
       "minItems": 1,
       "title": "Aprovadores Padrao",
       "type": "array"
+    },
+    "banco": {
+      "$ref": "#/$defs/DatabaseConfig",
+      "default": {
+        "contextos": null,
+        "ferramenta": null,
+        "modo": null,
+        "regras": null,
+        "timeout_min": null
+      },
+      "description": "Padrão da org para as migrações de banco (ADR 0037); o hermes.yml sobrescreve. Só adicione depois que todos os repos usarem um engine que conheça o campo."
     },
     "engine": {
       "$ref": "#/$defs/EngineSource"

@@ -10,6 +10,7 @@ from typing import Annotated, Literal, Self
 from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
 from hermes.contracts.common import Approver, EngineRef, RelativePath, Slug, StrictModel
+from hermes.contracts.database_config import RepoDatabaseConfig
 from hermes.contracts.org_config import (
     DeployConfirmation,
     DevMode,
@@ -237,5 +238,12 @@ class HermesRepoConfig(StrictModel):
         description=(
             "Avisos no Teams deste repo (ADR 0024/0025): sobrescreve a org campo a campo e "
             "pode mandar cada target/contexto para outro canal."
+        ),
+    )
+    banco: RepoDatabaseConfig | None = Field(
+        default=None,
+        description=(
+            "Migrações de banco deste repo (ADR 0037): sobrescreve a org campo a campo, e "
+            "'alvos' por target. Afrouxar 'regras' num PR pede um aprovador da org (GOV010)."
         ),
     )

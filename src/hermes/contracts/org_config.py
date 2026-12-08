@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import ConfigDict, Field
 
 from hermes.contracts.common import Approver, EngineRef, RepoSlug, Slug, StrictModel
+from hermes.contracts.database_config import DatabaseConfig
 from hermes.domain.deployments import MAX_MINUTES, DeployPrefs
 from hermes.domain.dev_mode import TOTAL_DAYS
 from hermes.domain.four_eyes import EyesMode
@@ -279,6 +280,13 @@ class HermesOrgConfig(StrictModel):
         default=DeployConfirmation(),
         description=(
             "Padrão da org para a confirmação da implantação (ADR 0031); o hermes.yml sobrescreve. "
+            "Só adicione depois que todos os repos usarem um engine que conheça o campo."
+        ),
+    )
+    banco: DatabaseConfig = Field(
+        default=DatabaseConfig(),
+        description=(
+            "Padrão da org para as migrações de banco (ADR 0037); o hermes.yml sobrescreve. "
             "Só adicione depois que todos os repos usarem um engine que conheça o campo."
         ),
     )

@@ -45,6 +45,7 @@ DEFAULT_IGNORE = (
     "**/*.lock",
     "**/package-lock.json",
     "**/pnpm-lock.yaml",
+    "**/packages.lock.json",
     "**/go.sum",
     "**/generated/**",
 )

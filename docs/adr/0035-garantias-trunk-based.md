@@ -10,7 +10,7 @@ as métricas que mostram o efeito delas.
 | Regra | O que olha | Padrão |
 |---|---|---|
 | **TBD001** branch longa | dias desde o commit mais antigo do PR (data de autoria: rebase não zera) | 3 dias |
-| **TBD002** PR grande | linhas acrescentadas + removidas desde o ancestral comum, sem binários e sem `trunk.ignorar` (lockfiles e `**/generated/**`) | 400 linhas |
+| **TBD002** PR grande | linhas acrescentadas + removidas desde o ancestral comum, sem binários e sem `trunk.ignorar` (padrão: `**/*.lock`, `**/package-lock.json`, `**/pnpm-lock.yaml`, `**/packages.lock.json`, `**/go.sum`, `**/generated/**`; a lista do repo **substitui** a padrão) | 400 linhas |
 | **TBD003** main vermelha | o último `Hermes CI` decidido nos 10 commits mais recentes da main falhou, e o título do PR não é `fix`/`revert` | — |
 
 1. **Aviso primeiro.** As três entram em `warn`: aparecem como ⚠ no comentário do PR e não
@@ -20,20 +20,24 @@ as métricas que mostram o efeito delas.
 2. **Configuração org → repo.** Bloco `trunk` no `hermes-org.yml`, sobrescrito campo a campo no
    `hermes.yml`. Vale o da base do PR (ADR 0003); afrouxar num PR (modo, limites, mais globs em
    `ignorar`) pede um aprovador da org (GOV010, ADR 0030).
-3. **Isenções.** PRs do próprio Hermes (`hermes/*`: promoção, candidata, rollback) e PRs para as
+3. **Isenções.** Só PRs para a branch padrão são avaliados (PR empilhado sobre outra branch é
+   avaliado quando chega à `main`). PRs do próprio Hermes (`hermes/*`: promoção, candidata, rollback) e PRs para as
    linhas `release/*` (ADR 0026) ficam fora das três. Hotfix (`hotfix/*`) fica fora só de TBD001.
 4. **Waiver por regra.** `branch-longa`, `pr-grande` e `main-vermelha` no `.hermes/waivers.yml`,
-   sem `alvo` (valem para o repositório), com dono, justificativa e validade, como os dos gates.
+   sem `alvo` (valem para o repositório; com `alvo` não dispensam nada), com dono, justificativa e validade, como os dos gates.
    Exemplo: uma migração grande planejada.
 5. **Métricas.** `hermes metricas [--dias 30] [--json] [--saida]` calcula, do git:
    - **lead time**: do merge do PR de código na main até a mudança chegar a produção (a mesma
      leitura da trilha, ADR 0034);
-   - **entregas**: commits da main que mudam digest num ambiente de produção;
+   - **entregas**: commits da main que mudam digest num ambiente de produção, sem contar
+     rollbacks e hotfixes (uma por ambiente de produção que mudou);
    - **taxa de falha**: rollbacks e hotfixes de produção sobre as entregas;
    - **MTTR**: da entrega que falhou (a última antes, no mesmo ambiente) até a correção.
 
    Com token, também a idade das branches (commits do PR), a % do tempo com a main verde e
-   quantos PRs entraram com ela vermelha. Junto vai o que teria sido bloqueado em `block`. O job
+   quantos PRs entraram com ela vermelha. Junto vai uma **estimativa** do que teria sido
+   bloqueado em `block`: com os limites de hoje na janela toda, a main pelo status do commit
+   anterior ao merge e sem saber a branch (o squash a perde: hotfix conta em TBD001). O job
    `metricas` do `ci.yml` roda em cada push na branch padrão, em paralelo à entrega e fora do
    veredito, e publica o artefato `hermes-metricas` que o portal mostra.
 6. **Main vermelha no Teams.** O aviso de falha na main (ADR 0024) passa a citar o commit e como

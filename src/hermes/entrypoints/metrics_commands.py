@@ -92,6 +92,9 @@ def _run(args: argparse.Namespace) -> int:
         sys.stderr.write(f"✗ {exc}\n")
         return ExitCode.CONFIG_ERROR
     slug = repo_slug(args)
+    if os.environ.get("GH_TOKEN") and not os.environ.get("GITHUB_TOKEN"):
+        # Local (GH_TOKEN=$(gh auth token)): a leitura do hermes-org.yml usa o GITHUB_TOKEN.
+        os.environ["GITHUB_TOKEN"] = os.environ["GH_TOKEN"]
     org = _org(args, slug)
     request = MetricsRequest(
         repo=GitRepo(args.repo),

@@ -80,8 +80,8 @@ def trunk_pr_findings(
     state: CheckState,
 ) -> list[Finding]:
     """TBD001 a TBD003 de um PR para a branch padrão (ou para uma linha, que é isenta)."""
-    if facts.event != "pull_request" or facts.base_sha is None:
-        return []
+    if facts.event != "pull_request" or facts.base_sha is None or not facts.targets_default:
+        return []  # PR empilhado (base é outra branch) ou para release/*: fora (ADR 0035)
     policy = trunk_policy(org, repo_text)
     repo = GitRepo(args.repo)
     base, head = facts.base_sha, facts.head_sha
@@ -91,7 +91,7 @@ def trunk_pr_findings(
         branch=facts.pr_branch or "",
         age_days=age_days(repo.author_times(base, head), int(time.time())),
         lines=lines,
-        main=_main(repo, base, state) if facts.targets_default else None,
+        main=_main(repo, base, state),
         line_pr=facts.line_branch is not None,
     )
     return trunk_findings(policy, pr)

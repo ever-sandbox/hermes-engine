@@ -53,7 +53,8 @@ def test_the_jobs_that_run_pr_code_cannot_write_to_the_repository(name: str) -> 
     job = _load("ci")["jobs"][name]
     assert job["permissions"]["contents"] == "read"
     assert job["permissions"].get("pull-requests", "read") == "read"
-    assert set(job["permissions"]) <= {"contents", "packages", "pull-requests"}
+    assert job["permissions"].get("statuses", "read") == "read"
+    assert set(job["permissions"]) <= {"contents", "packages", "pull-requests", "statuses"}
     assert "teams-" not in repr(job)
     assert "environment" not in job
 
@@ -108,6 +109,13 @@ def test_verdict_waits_for_every_job_that_can_fail_it() -> None:
         "assinar",
         "entrega",
     ]
+
+
+def test_only_the_policy_job_reads_commit_statuses() -> None:
+    """TBD003 lê o Hermes CI da main; os jobs de gate (código do PR) não precisam."""
+    jobs = _load("ci")["jobs"]
+    assert jobs["politica"]["permissions"]["statuses"] == "read"
+    assert all("statuses" not in jobs[g]["permissions"] for g in GATE_JOBS)
 
 
 def test_metrics_never_delay_or_fail_the_delivery() -> None:

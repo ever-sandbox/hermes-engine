@@ -38,9 +38,10 @@ jobs:
     name: Política
     runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
-    permissions: &leitura-pr
+    permissions:
       contents: read
       pull-requests: read
+      statuses: read   # Hermes CI dos últimos commits da main (TBD003, ADR 0035)
     outputs:
       gates: ${{ steps.ci.outputs.gates }}
       entregar: ${{ steps.ci.outputs.entregar }}
@@ -112,7 +113,9 @@ jobs:
     if: always() && contains(needs.politica.outputs.gates, ',secrets,')
     runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
-    permissions: *leitura-pr
+    permissions: &leitura-pr
+      contents: read
+      pull-requests: read
     env:
       HERMES_GATE: secrets
       HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}

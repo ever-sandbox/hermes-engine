@@ -192,3 +192,25 @@ def test_robot_branch_is_exempt(api: Api, repo: Path, monkeypatch: pytest.Monkey
         api, repo, monkeypatch, "hermes: promover dev (abc1234)", "hermes/promover-dev-abc"
     )
     assert _trunk(report) == {}
+
+
+def test_stacked_pr_is_evaluated_only_when_it_reaches_main(
+    api: Api, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hermes.domain.ci_event import EventFacts  # noqa: PLC0415
+    from hermes.entrypoints.cli import _parser  # noqa: PLC0415
+    from hermes.entrypoints.trunk_context import trunk_pr_findings  # noqa: PLC0415
+
+    _branch(repo, "feat/grande", _big(), days_ago=9)
+    head, base = GitRepo(repo).resolve("feat/grande"), GitRepo(repo).resolve("main")
+    args = _parser().parse_args(["ci", "--repo", str(repo)])
+    stacked = EventFacts(
+        "pull_request",
+        head,
+        base,
+        5,
+        pr_title="feat: x",
+        pr_branch="feat/grande",
+        target_branch="feat/base",
+    )
+    assert trunk_pr_findings(args, stacked, (None, ""), HERMES_YML, lambda *_: None) == []

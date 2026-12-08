@@ -102,11 +102,12 @@ def test_counted_lines_skip_binaries_and_ignored() -> None:
         ("web/package-lock.json", 5000),
         ("api/obj/generated/Api.g.cs", 800),
         ("go.sum", 300),
+        ("api/packages.lock.json", 700),
         ("logo.png", None),
         ("docs/a.md", 3),
     ]
     assert counted_lines(numstat, DEFAULT_IGNORE) == 123
-    assert counted_lines(numstat, ()) == 120 + 5000 + 800 + 300 + 3
+    assert counted_lines(numstat, ()) == 120 + 5000 + 800 + 300 + 700 + 3
     assert counted_lines([("docs/x/y.md", 9), ("docs/z.md", 1)], ("docs/*.md",)) == 9
 
 

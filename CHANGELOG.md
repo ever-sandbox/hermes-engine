@@ -15,6 +15,34 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 
 ### O que muda para você
 
+- Nada ainda.
+
+### Precisa fazer algo?
+
+- Nada ainda.
+
+### Correções
+
+- Nenhuma.
+
+## v0.42.0 (08/12/2026)
+
+### O que muda para você
+
+- **A imagem de migração anda com a aplicação** ([ADR 0037](docs/adr/0037-migracoes-de-banco-no-argo.md)).
+  Target com a pasta `infra/database/liquibase/<target>/` (e `banco.modo` diferente de
+  `desligado`) ganha a imagem `<registry>/<target>-banco`: a `banco.imagem_base` mais a pasta do
+  target, com o changelog e a versão dentro. No PR, o job `build` só constrói (erro aparece como
+  **BLD001**, com um Dockerfile equivalente para reproduzir); no push na `main`, publica e assina
+  como a imagem da aplicação.
+- **A promoção leva os dois digests.** O overlay de cada ambiente passa a ter duas entradas em
+  `images:` (aplicação e `<target>-banco`). Promoção, candidata, produção, hotfix e rollback
+  copiam as duas; a primeira promoção depois do primeiro build com banco **cria** a entrada da
+  imagem de migração. O rollback volta os dois digests (o banco não volta: a migração antiga roda
+  `update` num banco que já tem tudo dela, e nada acontece).
+- **Mudar só a migração é versão nova** do target: a pasta entra no hash de conteúdo e na versão
+  (sobe pelo menos PATCH) e seleciona o target no plano. Na primeira execução com esta versão,
+  os targets que já têm migrações ganham um hash novo e reconstroem a imagem uma vez.
 - **Versões novas do Hermes chegam por PR, em anéis** ([ADR 0036](docs/adr/0036-ciclo-de-vida-e-operacao.md)).
   Um robô abre no seu repositório o PR `chore(hermes): engine hermes/vA → hermes/vB` quando o
   anel dele chega: anel 0 (sandboxes) no dia da Release, anel 1 (times voluntários) 3 dias úteis
@@ -36,6 +64,11 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 
 ### Precisa fazer algo?
 
+- **Para ter a imagem de migração**, defina `banco.imagem_base` no `hermes-org.yml` (ou no
+  `hermes.yml`), por exemplo `ghcr.io/acme/hermes-liquibase:0.42.0` ou um espelho que o cluster
+  alcança. Sem ela, o PR avisa com **DB006** (⚠) e a promoção leva só a aplicação.
+- Em produção, inclua o componente `liquibase` no overlay só depois que a promoção trouxer o
+  digest da imagem de migração: antes disso, o render reprova com **CFG011**.
 - **Nada para continuar como está.** As regras DB entram em `warn`; o `banco.modo` padrão é
   `plano` (mostra o que faria, não aplica).
 - Para justificar um aviso DB, use os waivers `changeset-alterado`, `sem-rollback`,

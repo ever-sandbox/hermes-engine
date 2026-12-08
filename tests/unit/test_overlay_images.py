@@ -130,4 +130,3 @@ def test_unpinned_migration_in_the_prod_render_explains_where_the_digest_comes_f
     app = image_finding("overlays/prod", APP, "ghcr.io/acme")
     assert app is not None and "migração" not in app.fix
     assert image_finding("overlays/prod", f"{BANCO}@{D1}", "ghcr.io/acme") is None
-

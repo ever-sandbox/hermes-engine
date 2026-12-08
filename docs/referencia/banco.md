@@ -8,9 +8,8 @@ as duas peças que o Hermes entrega para isso:
 - o componente Kustomize **`liquibase`** (`components/liquibase/`): os Jobs `PreSync` e
   `PostSync` que o overlay do target inclui.
 
-> **Estado.** A imagem, o componente e o exemplo local estão prontos. O build da imagem de
-> migração de cada target e a promoção dela junto com a da aplicação ainda vão ser ligados no
-> engine (ADR 0037, passos 2 e 5). Até lá, a imagem de migração é construída à mão.
+> **Estado.** Desde a v0.42.0, o engine constrói, assina e promove a imagem de migração de
+> cada target junto com a da aplicação: veja [Build e promoção](#build-e-promocao-da-imagem-de-migracao).
 
 ```
 imagem de migração do target        overlay do ambiente              cluster (Argo CD)
@@ -113,6 +112,73 @@ COPY infra/database/liquibase/loja-api/ /workspace/infra/database/liquibase/loja
 ```
 
 Nome da imagem: `<registry>/<target>-banco` (por exemplo `ghcr.io/acme/loja-api-banco`).
+
+## Build e promoção da imagem de migração
+
+O engine constrói, assina e promove a imagem de migração de cada target junto com a da
+aplicação (ADR 0037, desde a v0.42.0).
+
+**Quem tem imagem de migração.** Target implantável (com `Dockerfile`) que tem a pasta
+`infra/database/liquibase/<target>/` e `banco.modo` diferente de `desligado`. A base vem de
+`banco.imagem_base`:
+
+```yaml
+# hermes-org.yml (vale para todos os repositórios) ou hermes.yml (sobrescreve a org)
+banco:
+  imagem_base: ghcr.io/acme/hermes-liquibase:0.42.0   # ou um espelho que o cluster alcança
+```
+
+Sem `imagem_base`, o PR avisa com **DB006** e nada de banco é construído ou promovido.
+
+**O que o build faz.** O equivalente a este Dockerfile, montado no Dagger (só a pasta do target
+é enviada; a versão faz parte do conteúdo, então outra versão é outro digest):
+
+```dockerfile
+FROM <banco.imagem_base>
+ENV HERMES_BANCO_CHANGELOG=<changelog do target> \
+    HERMES_VERSAO=<versão do target>
+COPY infra/database/liquibase/<target>/ /workspace/infra/database/liquibase/<target>/
+```
+
+| Evento | O que acontece |
+|---|---|
+| PR, fila de merge | só build, no job `build`; falha é **BLD001** com o Dockerfile acima para reproduzir |
+| push na `main` | build, push em `<registry>/<target>-banco:sha-<commit>` e assinatura (cosign keyless, como a aplicação); vai no relatório como `kind: migration` |
+
+A imagem de migração é sempre construída na execução, mesmo quando a da aplicação vem do cache
+(ADR 0029), e por isso sempre assinada de novo. A credencial do registry só vai para baixar a
+base se ela estiver no registry da org.
+
+**Mudar só a migração é versão nova.** A pasta do target entra no hash de conteúdo e na versão
+(sobe pelo menos PATCH) e seleciona o target no plano.
+
+**Promoção.** O overlay de cada ambiente tem as duas entradas em `images:`, ambas por digest:
+
+```yaml
+images:
+  - name: ghcr.io/acme/loja-api
+    digest: sha256:aaaa...
+  - name: ghcr.io/acme/loja-api-banco
+    digest: sha256:bbbb...
+```
+
+- O primeiro build com banco **cria** a entrada `<target>-banco` no primeiro ambiente; as
+  promoções seguintes copiam os dois digests. Um ambiente com a mesma aplicação e outra migração
+  é diferente: a promoção leva a migração nova.
+- A candidata (`infra/releases/candidata-<N>.yaml`), o registro de hotfix e o
+  `hermes-origem.yaml` guardam a imagem de migração em `banco: {imagem, digest}`. Arquivos
+  antigos, sem `banco`, continuam válidos.
+- Em produção, o digest da imagem de migração também precisa estar na candidata aceita (ou no
+  hotfix), senão **REL002**; e, como toda imagem de overlay, precisa da assinatura do engine
+  (**SIG002**).
+- **Rollback** volta os dois digests para os da revisão escolhida. O banco **não** volta: a
+  migração antiga roda `update` num banco que já tem os changeSets dela, e o Liquibase não faz
+  nada. Desfazer o banco é `rollback-to-tag`, num PR de hotfix.
+
+**Overlay de produção antes do primeiro digest.** Com o componente `liquibase` e sem a entrada
+em `images:`, o render roda `<target>-banco` sem digest e reprova com **CFG011**. Inclua o
+componente em produção depois que a promoção trouxer o digest (a entrada chega mesmo sem o
+componente). Nos outros ambientes, o primeiro build resolve.
 
 ## O componente `liquibase`
 

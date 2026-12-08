@@ -5,9 +5,9 @@
 #
 # Uso:
 #   ./banco.sh            sobe tudo e implanta a versão 0.1.0 (cria a tabela; o Job pos carrega)
-#   ./banco.sh quebrar    "promove" a 0.2.0 com um changeSet quebrado e uma imagem nova do app:
+#   ./banco.sh quebrar    "promove" a 0.2.0 (ou a versão dada) com um changeSet quebrado e uma imagem nova do app:
 #                         o PreSync falha, a sincronização para e o app antigo continua no ar
-#   ./banco.sh consertar  "promove" a 0.3.0 sem o changeSet quebrado: tudo volta a Synced
+#   ./banco.sh consertar  "promove" a 0.3.0 (ou a versão dada) sem o changeSet quebrado: tudo volta a Synced
 #   ./banco.sh estado     Application, Jobs, pods, imagem do app e o DATABASECHANGELOG
 #   ./banco.sh apagar     apaga a Application, o namespace e o registry local
 #
@@ -91,7 +91,8 @@ ALTER TABLE tabela_que_nao_existe ADD COLUMN x INT;
 --rollback SELECT 1;
 EOF
   fi
-  build_push "$REGISTRY/exemplo-api-banco:$versao" "$ctx" \
+  # --no-cache: o cache do buildah reaproveita o "ENV HERMES_VERSAO=${VERSAO}" de outra versão.
+  build_push "$REGISTRY/exemplo-api-banco:$versao" "$ctx" --no-cache \
     --build-arg "BASE=$REGISTRY/hermes-liquibase@$base_digest" --build-arg "VERSAO=$versao"
   rm -rf "$ctx"
 }
@@ -180,15 +181,18 @@ spec:
     namespace: $NS
   syncPolicy:
     automated: {prune: true, selfHeal: true}
+    # Sem isto, o Argo CD 3 tenta a sincronização falha mais 5 vezes, e o Job do banco roda de
+    # novo em cada uma. Migração que falhou espera um PR, não uma nova tentativa (ADR 0037).
+    retry: {limit: 0}
 EOF
   esperar "$antes"
   estado
 }
 
 quebrar() {
-  log "promovendo a 0.2.0: app novo + changeSet quebrado"
-  local digest antes
-  digest="$(migracao 0.2.0 quebrado)"
+  local versao="${1:-0.2.0}" digest antes
+  log "promovendo a $versao: app novo + changeSet quebrado"
+  digest="$(migracao "$versao" quebrado)"
   antes="$(inicio_operacao)"
   promover "$APP_V2" "$digest"
   esperar "$antes"
@@ -196,9 +200,9 @@ quebrar() {
 }
 
 consertar() {
-  log "promovendo a 0.3.0: app novo, sem o changeSet quebrado"
-  local digest antes
-  digest="$(migracao 0.3.0)"
+  local versao="${1:-0.3.0}" digest antes
+  log "promovendo a $versao: app novo, sem o changeSet quebrado"
+  digest="$(migracao "$versao")"
   antes="$(inicio_operacao)"
   promover "$APP_V2" "$digest"
   esperar "$antes"
@@ -213,8 +217,8 @@ apagar() {
 
 case "${1:-subir}" in
   subir) subir ;;
-  quebrar) quebrar ;;
-  consertar) consertar ;;
+  quebrar) quebrar "${2:-}" ;;
+  consertar) consertar "${2:-}" ;;
   estado) estado ;;
   apagar) apagar ;;
   *) echo "uso: $0 [subir|quebrar|consertar|estado|apagar]"; exit 2 ;;

@@ -108,6 +108,7 @@ say "modo $MODO; changelog $CHANGELOG; contextos '${CONTEXTOS:-todos}'; labels '
 liquibase_changelog validate || falhou validate
 
 liquibase_changelog status --verbose || falhou status
+EM_DIA=$(grep -c " is up to date" "$SAIDA")
 PENDENTES=$(sed -n 's/^\([0-9][0-9]*\) changesets* ha[sv]e* not been applied.*/\1/p' "$SAIDA" | head -n 1)
 say "${PENDENTES:-0} changeSet(s) pendente(s)."
 
@@ -117,8 +118,13 @@ if [ "$MODO" = plano ]; then
   exit 0
 fi
 
-liquibase tag-exists "--tag=$VERSAO" || falhou tag-exists
-if grep -q "already exists" "$SAIDA"; then
+# O "tag" do Liquibase marca a última linha do DATABASECHANGELOG; sem changeSet novo ela é a
+# mesma da versão anterior, e a tag nova apagaria a antiga. Por isso: só marca com algo a aplicar.
+if [ "$EM_DIA" -gt 0 ]; then
+  say "nada pendente: sem tag nova (a última tag continua valendo para esta versão)."
+elif ! liquibase tag-exists "--tag=$VERSAO"; then
+  falhou tag-exists
+elif grep -q "already exists" "$SAIDA"; then
   say "tag '$VERSAO' já existe (marcada pelo PreSync ou numa sincronização anterior): segue sem marcar de novo."
 else
   liquibase tag "--tag=$VERSAO" || falhou tag

@@ -250,14 +250,15 @@ O que o `banco.sh` faz:
    empurra as duas para o registry local.
 4. Cria a Application `exemplo-banco-dev`, que lê o overlay **deste repositório** (o hermes-engine)
    no branch `HERMES_REVISION` (padrão `main`), e troca os dois digests do overlay pelos que
-   acabou de construir, como faria um PR de promoção.
+   acabou de construir, como faria um PR de promoção. Ela tem `retry: {limit: 0}`: sem isso, o
+   Argo CD 3 repete a sincronização falha 5 vezes e o Job do banco roda em cada uma.
 
 ```bash
 cd examples/cluster-local
 ./up.sh                      # se o cluster ainda não existe
 ./banco.sh                   # versão 0.1.0: Job PreSync ok, app sobe, Job pos carrega
-./banco.sh quebrar           # versão 0.2.0 com um changeSet que falha + imagem nova do app
-./banco.sh consertar         # versão 0.3.0 sem o changeSet quebrado: volta a Synced
+./banco.sh quebrar [versão]  # padrão 0.2.0: um changeSet que falha + imagem nova do app
+./banco.sh consertar [versão] # padrão 0.3.0: sem o changeSet quebrado, volta a Synced
 ./banco.sh estado            # Application, Jobs, imagem do app e o DATABASECHANGELOG
 ./banco.sh apagar            # apaga a Application, o namespace e o registry local
 ```
@@ -267,7 +268,7 @@ O que conferir em cada passo:
 | Passo | Application | Imagem do app | `DATABASECHANGELOG` |
 |---|---|---|---|
 | `./banco.sh` | `Synced` / `Healthy`, operação `Succeeded` | `nginx-unprivileged` 1.29 | tag `0.1.0`, changeSets 1 e 2, e o 3 (`pos`) |
-| `./banco.sh quebrar` | operação `Failed`: "PreSync ... exemplo-api-banco ... failed" | **continua a 1.29** | tag `0.2.0` e nada mais: o changeSet quebrado não entra |
+| `./banco.sh quebrar` | operação `Failed`: "PreSync ... exemplo-api-banco ... failed" | **continua a 1.29** | a tag `0.2.0` marca a última linha; o changeSet quebrado não entra |
 | `./banco.sh consertar` | volta a `Succeeded` | 1.30 | tag `0.3.0` |
 
 O log do Job termina com o resumo:

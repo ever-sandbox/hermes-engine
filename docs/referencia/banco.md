@@ -74,10 +74,15 @@ Códigos de saída: `0` ok, `1` a migração falhou, `2` configuração inválid
 
 ### A tag de versão
 
-Antes do `update`, o wrapper marca o banco com a tag da versão (se ela ainda não existe). A tag
-`1.4.0` marca **como o banco estava antes da 1.4.0**: desfazer o que a 1.4.0 aplicou é
-`liquibase rollback-to-tag 1.4.0`, num PR de hotfix (ADR 0020). Sincronizar de novo a mesma
-versão não marca outra vez.
+Antes do `update`, o wrapper marca o banco com a tag da versão. A tag `1.4.0` marca **como o
+banco estava antes da 1.4.0**: desfazer o que a 1.4.0 aplicou é
+`liquibase rollback-to-tag 1.4.0`, num PR de hotfix (ADR 0020).
+
+Só marca quando há changeSet a aplicar e a tag ainda não existe. O `tag` do Liquibase escreve na
+última linha do `DATABASECHANGELOG`: numa versão sem changeSet novo, essa linha é a mesma da
+versão anterior, e a tag nova apagaria a anterior. Por isso, sincronizar de novo a mesma versão,
+ou subir uma versão sem migração, não marca nada. Uma versão cujo PreSync falhou sem aplicar
+nada tem a tag trocada pela da versão seguinte (não há o que desfazer dela).
 
 ### Modo `plano`
 
@@ -124,6 +129,19 @@ sozinho) e `activeDeadlineSeconds: 900` (15 min).
 
 O Argo CD roda os hooks **em toda sincronização**, inclusive a do `selfHeal`. Não tem problema:
 o Liquibase pula o que já foi aplicado.
+
+**Desligue a nova tentativa automática na Application.** Sem `syncPolicy.retry`, o Argo CD 3
+tenta uma sincronização falha mais 5 vezes (com espera crescente), e o Job do banco roda de novo
+em cada uma: alguns minutos de falhas repetidas antes de a operação ficar `Failed`. Migração
+que falhou espera um PR, não outra tentativa:
+
+```yaml
+syncPolicy:
+  automated: {prune: true, selfHeal: true}
+  retry: {limit: 0}
+```
+
+No ApplicationSet, isso vai no `template.spec.syncPolicy` de todas as Applications.
 
 ### No overlay do target
 

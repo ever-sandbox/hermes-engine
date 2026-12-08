@@ -1,0 +1,209 @@
+# Changelog do hermes-engine
+
+O que muda **para quem usa o Hermes** em cada versão do engine (tag `hermes/vX.Y.Z`), escrito
+para o dev do time, não para quem mantém o engine. Cada versão diz:
+
+- **O que muda para você**: o que você vai ver de diferente no PR, na entrega ou no comando;
+- **Precisa fazer algo?**: configuração nova, permissão no caller, regra nova (sempre entra em
+  `warn`, ADR 0036);
+- **Correções**: o que deixou de dar errado.
+
+A seção de cada versão vira o texto da Release do engine. Uma versão nova chega ao seu
+repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse PR.
+
+## Em desenvolvimento
+
+### O que muda para você
+
+- **Versões novas do Hermes chegam por PR, em anéis** ([ADR 0036](docs/adr/0036-ciclo-de-vida-e-operacao.md)).
+  Um robô abre no seu repositório o PR `chore(hermes): engine hermes/vA → hermes/vB` quando o
+  anel dele chega: anel 0 (sandboxes) no dia da Release, anel 1 (times voluntários) 3 dias úteis
+  depois, anel 2 (todos) 5 dias úteis depois do anel 1. O PR roda o seu CI com a versão nova e
+  só troca as linhas da versão. Para voltar atrás, reverta o PR.
+- **Migrações de banco (Liquibase) checadas no PR** ([ADR 0037](docs/adr/0037-migracoes-de-banco-no-argo.md)).
+  Se o target tem a pasta `infra/database/liquibase/<target>/`, o job `politica` revisa os
+  changelogs que o PR mudou e avisa (⚠, não reprova):
+  - **DB001**: changeSet que já existia foi alterado (o checksum muda e o Liquibase recusa);
+  - **DB002**: changeSet novo sem rollback;
+  - **DB003**: mudança destrutiva (`DROP`, `TRUNCATE`, `dropColumn`…) fora do label `pos`;
+  - **DB004**: `include`/`sqlFile` de fora da pasta do target;
+  - **DB005**: changelog que não dá para ler (XML/YAML/JSON inválido).
+- **Imagem `hermes-liquibase`**, publicada a cada versão do engine, e o componente Kustomize
+  `components/liquibase` para o Argo CD rodar as migrações antes da aplicação (Job `PreSync`).
+  Ver [docs/referencia/banco.md](docs/referencia/banco.md).
+- **Release do engine com este changelog**: cada tag `hermes/vX.Y.Z` ganha uma Release, e o PR de
+  bump aponta para ela.
+
+### Precisa fazer algo?
+
+- **Nada para continuar como está.** As regras DB entram em `warn`; o `banco.modo` padrão é
+  `plano` (mostra o que faria, não aplica).
+- Para justificar um aviso DB, use os waivers `changeset-alterado`, `sem-rollback`,
+  `destrutivo` ou `fora-da-pasta` no `.hermes/waivers.yml`.
+- **Time de plataforma**: os blocos novos do `hermes-org.yml` (`hermes:` dos anéis e `banco:`)
+  só podem ser publicados depois que **todos** os repositórios usarem um engine que os conheça
+  (o contrato é estrito: um engine antigo recusa a chave nova). Afrouxar `banco.regras` num PR
+  pede um aprovador da org (GOV010).
+
+### Correções
+
+- Nenhuma.
+
+## v0.41.0 (08/12/2026)
+
+### O que muda para você
+
+- **Trunk-based cobrado no PR** ([ADR 0035](docs/adr/0035-garantias-trunk-based.md)). Três
+  avisos novos no comentário do PR para a `main`:
+  - **TBD001** branch longa: o commit mais antigo do PR tem mais de 3 dias;
+  - **TBD002** PR grande: mais de 400 linhas mudadas (sem lockfiles e gerados);
+  - **TBD003** main vermelha: o último `Hermes CI` da `main` falhou e o seu PR não é `fix:` nem
+    `revert:`.
+- **Métricas DORA**: `hermes metricas` mostra lead time, entregas por semana, taxa de falha e
+  MTTR. O job `métricas` roda em cada push na `main`, em paralelo à entrega e sem afetar o
+  veredito.
+- O aviso de falha na `main` no Teams diz o commit e o `git revert <sha>` que destrava.
+
+### Precisa fazer algo?
+
+- **Não.** As três regras entram em `warn` (⚠, não reprovam). A org passa a bloquear quando
+  decidir (`trunk.modo: block`, `trunk.main_vermelha: block` no `hermes-org.yml`).
+- Para um caso planejado (ex.: migração grande), use os waivers `branch-longa`, `pr-grande` ou
+  `main-vermelha`.
+- O caller não muda: a permissão `statuses: write` que ele já tem cobre a leitura nova.
+
+### Correções
+
+- Nenhuma.
+
+## v0.40.0 (08/12/2026)
+
+### O que muda para você
+
+- **Promoção legível** ([ADR 0034](docs/adr/0034-promocao-legivel.md)). O seu PR de código ganha
+  um comentário com o caminho até produção (`código ✅ → dev ✅ → homolog ⏳ (#212) → candidata ○ →
+  prod ○`), a versão de cada target e quem precisa agir agora.
+- Os PRs de promoção dizem a etapa e a versão no título (`· etapa 3/5 · loja-api 1.3.2 → 1.4.0`)
+  e, no corpo, quem aprova, o que acontece depois do merge e como voltar atrás.
+- Comando novo `hermes ambientes`: em que versão cada target está em cada ambiente e que PRs
+  esperam alguém.
+
+### Precisa fazer algo?
+
+- Não.
+
+### Correções
+
+- Nenhuma.
+
+## v0.39.0 (08/12/2026)
+
+### O que muda para você
+
+- **Versão é conteúdo, imagem é digest** ([ADR 0033](docs/adr/0033-versao-e-conteudo.md)).
+  Mudou arquivo do target (até um `Dockerfile` num PR `chore:`): a versão sobe pelo menos PATCH.
+- Imagem só reconstruída (mesmo conteúdo) não gera tag nem Release nova. Conteúdo diferente com a
+  versão já usada vai para a próxima versão livre, com tag e Release próprias.
+- As tags ficam só `vX.Y.Z-rc.N` e `vX.Y.Z` para pessoas (mais `sha-…` e `hash-…` internas).
+  Saem `+build.N` (da v0.37.0), `vX.Y.Z_build.N` e `X.Y.Z-build.<run>.<sha7>`.
+- O aviso **REL003** só aparece quando o conteúdo é de fato diferente.
+
+### Precisa fazer algo?
+
+- Só se algo seu lia as etiquetas `+build`/`-build` das imagens ou das tags: passe a usar
+  `vX.Y.Z` ou o digest.
+
+### Correções
+
+- Mudança só de build (ex.: `Dockerfile` com `chore:`) não chega mais a produção com a mesma
+  versão de outro conteúdo.
+
+## v0.38.2 (08/12/2026)
+
+### O que muda para você
+
+- Nada novo; é a correção abaixo. **Use esta no lugar da v0.38.0 e da v0.38.1.**
+
+### Precisa fazer algo?
+
+- Não.
+
+### Correções
+
+- No nível `wood`, o push na `main` ficava vermelho sem entregar: `assinar` e `entrega` eram
+  pulados porque os gates desligados (SAST, SCA, SBOM) também eram.
+
+## v0.38.1 (07/12/2026)
+
+### O que muda para você
+
+- Mesmo conteúdo da v0.38.0, com a tag certa.
+
+### Precisa fazer algo?
+
+- Não use a v0.38.0. Prefira a v0.38.2.
+
+### Correções
+
+- A tag `hermes/v0.38.0` saiu anotada, e com ela todo job falhava (o `uvx` não achava o engine).
+  Esta sai como tag leve.
+
+## v0.38.0 (07/12/2026)
+
+> **Não use esta versão.** A tag saiu anotada e todo job falha. Use a v0.38.2.
+
+### O que muda para você
+
+- **Um job por gate** ([ADR 0032](docs/adr/0032-um-job-por-gate.md)): Política, Segredos, SAST,
+  Vulnerabilidades, Licenças, SBOM, Build e testes e Assinatura aparecem cada um no seu job, com
+  o log inteiro e anotações na linha do arquivo no PR.
+- O status `Hermes CI` diz o gate e a regra que falharam (`1 gate falhou: Segredos (SEC001)`).
+  Quando só falta aprovação, ele fica `pending` em vez de vermelho.
+- No PR, a imagem é construída mesmo com outro gate vermelho (sem publicar).
+- O comentário do PR separa o que é problema de infraestrutura (tente de novo; não é o seu código)
+  e mostra o tempo de cada gate.
+
+### Precisa fazer algo?
+
+- Não. O caller e o check obrigatório (`Hermes CI`) não mudam.
+
+### Correções
+
+- Nenhuma.
+
+## v0.37.0 (05/12/2026)
+
+### O que muda para você
+
+- Imagem reconstruída sem mudar a versão (só `chore:`) passou a ganhar tag `+build.N` e Release
+  própria ao chegar a produção. A v0.39.0 trocou isso por "versão é conteúdo".
+
+### Precisa fazer algo?
+
+- Não.
+
+### Correções
+
+- Reconstrução sem mudança de versão não vai mais a produção sem tag nem Release.
+
+## v0.36.0 (04/12/2026)
+
+### O que muda para você
+
+- **Aviso REL003** na candidata e no PR de produção: o target vai para produção com uma versão
+  que já foi liberada com outro conteúdo, e por isso sai sem tag nem Release. O aviso diz como
+  gerar versão nova (`fix:` ou `feat:` no próximo PR).
+- As actions dos workflows do engine rodam em Node 24.
+
+### Precisa fazer algo?
+
+- Não.
+
+### Correções
+
+- Branches `hermes/*` de PRs fechados sem merge não se acumulam mais: a entrega as apaga.
+
+## Versões anteriores
+
+Até a v0.35.0 não havia changelog: veja os ADRs em [docs/adr](docs/adr/README.md) e o histórico
+das tags `hermes/v*`.

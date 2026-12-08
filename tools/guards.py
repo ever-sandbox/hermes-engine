@@ -3,6 +3,7 @@
     python -m tools.guards size        arquivos .py acima do limite de linhas
     python -m tools.guards literals    termos proibidos (org, empresa) em qualquer arquivo
     python -m tools.guards workflows   lógica em ``run:`` e actions sem SHA fixo nos workflows
+    python -m tools.guards changelog   versão do pyproject sem seção no ``CHANGELOG.md``
 
 Os termos proibidos nunca ficam no repo: vêm de ``HERMES_FORBIDDEN_LITERALS`` (separados por
 vírgula ou quebra de linha) e/ou do arquivo local não versionado ``.hermes-forbidden``.
@@ -19,6 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from ruamel.yaml import YAML
+
+from tools.changelog import CHANGELOG, check_changelog
 
 __all__ = ["Violation", "check_literals", "check_sizes", "check_workflows", "main"]
 
@@ -143,8 +146,10 @@ def _report(violations: list[Violation]) -> int:
 def main(argv: Sequence[str] | None = None, root: Path = ROOT) -> int:
     """Roda o guard pedido e devolve 0 (ok) ou 1 (violação bloqueante)."""
     parser = argparse.ArgumentParser(prog="guards")
-    parser.add_argument("guard", choices=["size", "literals", "workflows"])
+    parser.add_argument("guard", choices=["size", "literals", "workflows", "changelog"])
     guard = parser.parse_args(argv).guard
+    if guard == "changelog":
+        return _report([Violation(CHANGELOG, m) for m in check_changelog(root)])
     config = _config(root)
     if guard == "size":
         return _report(check_sizes(root, config))

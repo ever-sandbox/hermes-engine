@@ -83,6 +83,106 @@
       "title": "Cycle",
       "type": "object"
     },
+    "DatabaseTarget": {
+      "additionalProperties": false,
+      "description": "``banco.alvos.<target>``: o que muda para um target.",
+      "properties": {
+        "changelog": {
+          "anyOf": [
+            {
+              "description": "Caminho relativo à raiz do repositório, sem '..' e sem '/' inicial.",
+              "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Changelog mestre. Padrão: infra/database/liquibase/<target>/changelog-master.xml.",
+          "title": "Changelog"
+        },
+        "contextos": {
+          "anyOf": [
+            {
+              "patternProperties": {
+                "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$": {
+                  "description": "Valor de --contexts do Liquibase.",
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                  "type": "string"
+                }
+              },
+              "propertyNames": {
+                "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api)."
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ambiente -> --contexts do Liquibase (ex.: {homolog: hml}). Ambiente fora do mapa usa o próprio nome. O nível mais específico troca só os ambientes que cita.",
+          "title": "Contextos"
+        },
+        "modo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DbMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "aplicar: o Job do Argo CD roda o liquibase update antes da aplicação; plano: só mostra no log o SQL que rodaria (updateSQL), sem tocar no banco; desligado: sem Job. Padrão: plano."
+        },
+        "segredo": {
+          "anyOf": [
+            {
+              "description": "Nome de um Secret do Kubernetes no namespace do target.",
+              "maxLength": 253,
+              "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Secret do cluster com a credencial do usuário de migração (nunca no git nem no Actions). Padrão: <target>-banco.",
+          "title": "Segredo"
+        },
+        "timeout_min": {
+          "anyOf": [
+            {
+              "maximum": 240,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Limite do Job (activeDeadlineSeconds), em minutos. Padrão: 15.",
+          "title": "Timeout Min"
+        }
+      },
+      "title": "DatabaseTarget",
+      "type": "object"
+    },
+    "DbMode": {
+      "description": "O que o Job do banco faz no cluster.",
+      "enum": [
+        "aplicar",
+        "plano",
+        "desligado"
+      ],
+      "title": "DbMode",
+      "type": "string"
+    },
     "Delivery": {
       "additionalProperties": false,
       "description": "Controles operacionais da entrega.",
@@ -336,6 +436,104 @@
       ],
       "title": "NoticeEvent",
       "type": "string"
+    },
+    "RepoDatabaseConfig": {
+      "additionalProperties": false,
+      "description": "``banco`` do ``hermes.yml``: sobrescreve a org e, por target, o repositório.",
+      "properties": {
+        "alvos": {
+          "description": "Por ID de target. Target com a pasta infra/database/liquibase/<target>/ entra sozinho; aqui só os ajustes.",
+          "patternProperties": {
+            "^[A-Za-z0-9][A-Za-z0-9._-]*$": {
+              "$ref": "#/$defs/DatabaseTarget"
+            }
+          },
+          "propertyNames": {
+            "description": "ID do target."
+          },
+          "title": "Alvos",
+          "type": "object"
+        },
+        "contextos": {
+          "anyOf": [
+            {
+              "patternProperties": {
+                "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$": {
+                  "description": "Valor de --contexts do Liquibase.",
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+                  "type": "string"
+                }
+              },
+              "propertyNames": {
+                "description": "Identificador em minúsculas com hífens (ex.: pagamentos-api)."
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ambiente -> --contexts do Liquibase (ex.: {homolog: hml}). Ambiente fora do mapa usa o próprio nome. O nível mais específico troca só os ambientes que cita.",
+          "title": "Contextos"
+        },
+        "ferramenta": {
+          "anyOf": [
+            {
+              "const": "liquibase",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ferramenta de migração. Só liquibase, por enquanto.",
+          "title": "Ferramenta"
+        },
+        "modo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DbMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "aplicar: o Job do Argo CD roda o liquibase update antes da aplicação; plano: só mostra no log o SQL que rodaria (updateSQL), sem tocar no banco; desligado: sem Job. Padrão: plano."
+        },
+        "regras": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrunkMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "DB001 a DB005 no PR (changeSet alterado, sem rollback, destrutivo, fora da pasta, ilegível): warn avisa, block reprova, desligado não avalia. Padrão: warn."
+        },
+        "timeout_min": {
+          "anyOf": [
+            {
+              "maximum": 240,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Limite do Job (activeDeadlineSeconds), em minutos. Padrão: 15.",
+          "title": "Timeout Min"
+        }
+      },
+      "title": "RepoDatabaseConfig",
+      "type": "object"
     },
     "RepoNotifications": {
       "additionalProperties": false,
@@ -693,6 +891,18 @@
         "overrides": [],
         "smoke": {}
       }
+    },
+    "banco": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RepoDatabaseConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Migrações de banco deste repo (ADR 0037): sobrescreve a org campo a campo, e 'alvos' por target. Afrouxar 'regras' num PR pede um aprovador da org (GOV010)."
     },
     "ciclo": {
       "$ref": "#/$defs/Cycle"

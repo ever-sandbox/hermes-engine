@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.repo_config import Channel, HermesRepoConfig
+from hermes.domain.database import DatabasePrefs, resolve_database
 from hermes.domain.deployments import DeployPrefs, resolve_check
 from hermes.domain.findings import Finding
 from hermes.domain.loosening import (
@@ -47,6 +48,8 @@ class LooseningCheck:
     """Padrão da org para a confirmação da implantação (ADR 0031)."""
     trunk: TrunkPrefs | None = None
     """Padrão da org para as garantias trunk-based (ADR 0035)."""
+    database: DatabasePrefs | None = None
+    """Padrão da org para as migrações de banco (ADR 0037)."""
 
 
 def _hotfix(config: HermesRepoConfig) -> HotfixView | None:
@@ -67,6 +70,7 @@ def cycle_view(
     lines: bool,
     deploy: DeployPrefs | None = None,
     trunk: TrunkPrefs | None = None,
+    database: DatabasePrefs | None = None,
 ) -> CycleView:
     """Visão efetiva do ciclo, com os padrões da org aplicados."""
     envs = {}
@@ -91,6 +95,7 @@ def cycle_view(
         {t: bool(c.contem) for t, c in config.alvos.smoke.items()},
         dev.expira if dev is not None and dev.autoaprovacao else None,
         resolve_trunk(trunk, config.trunk.prefs() if config.trunk else None),
+        resolve_database(database, config.banco.prefs() if config.banco else None),
     )
 
 
@@ -99,7 +104,9 @@ def _view(text: str | None, check: LooseningCheck) -> CycleView | None:
         config = parse_contract(text or "", "hermes.yml", HermesRepoConfig)
     except ContractError:
         return None  # CFG001/CFG002 já reprova (head) ou não há ciclo a afrouxar (base)
-    return cycle_view(config, check.approvers, check.lines, check.deploy, check.trunk)
+    return cycle_view(
+        config, check.approvers, check.lines, check.deploy, check.trunk, check.database
+    )
 
 
 def loosening_findings(prs: PullRequests, check: LooseningCheck) -> list[Finding]:

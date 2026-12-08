@@ -33,6 +33,7 @@ from hermes.domain.org_setup import REQUIRED_CHECK
 from hermes.domain.signature import SignerIdentity
 from hermes.domain.tokens import fallback_warning
 from hermes.entrypoints.actions_log import planned_gates, print_evidence
+from hermes.entrypoints.database_context import database_pr_findings
 from hermes.entrypoints.event_context import (
     brand,
     changed_files,
@@ -268,9 +269,12 @@ def _rules(
     frozen = [*_freeze_findings(args, facts, render), *_overdue_findings(args, facts)]
     governed = governance_findings(*org, slug)
     titled = (title,) if title else ()
-    # Só no job politica (ou tudo junto): é ele que tem statuses: read (ADR 0035).
+    # Só no job politica (ou tudo junto): é ele que tem statuses: read (ADR 0035); banco, 0037.
     trunk = (
-        trunk_pr_findings(args, facts, org, trusted, partial(_check_state, slug))
+        [
+            *trunk_pr_findings(args, facts, org, trusted, partial(_check_state, slug)),
+            *database_pr_findings(args, facts, org, trusted),
+        ]
         if gate in {None, POLICY_JOB}
         else []
     )

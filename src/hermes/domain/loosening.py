@@ -7,6 +7,7 @@ from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 
+from hermes.domain.database import DatabasePolicy, database_loosened
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.trunk import TrunkPolicy, trunk_loosened
 
@@ -52,6 +53,8 @@ class CycleView:
     dev_until: date | None = None
     trunk: TrunkPolicy = field(default_factory=TrunkPolicy)
     """Garantias trunk-based efetivas (org + repo, ADR 0035)."""
+    database: DatabasePolicy = field(default_factory=DatabasePolicy)
+    """Migrações de banco efetivas (org + repo, ADR 0037)."""
 
 
 def _wider(before: People, after: People) -> bool:
@@ -141,6 +144,7 @@ def loosened(base: CycleView, head: CycleView, targets: Collection[str]) -> list
         *found,
         *_dev_mode(base.dev_until, head.dev_until),
         *trunk_loosened(base.trunk, head.trunk),
+        *database_loosened(base.database, head.database),
     ]
 
 

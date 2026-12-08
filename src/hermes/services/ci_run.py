@@ -31,6 +31,7 @@ from hermes.domain.config_check import (
     overlays_to_validate,
     targets_without_base,
 )
+from hermes.domain.database_rules import DATABASE_WAIVERS
 from hermes.domain.findings import Finding, FindingClass, Severity, exit_code_for
 from hermes.domain.gate_jobs import JOB_GATES, POLICY_JOB
 from hermes.domain.kustomize import overlay_names_findings
@@ -39,8 +40,8 @@ from hermes.domain.recipes import SBOM_FILE
 from hermes.domain.source_scope import versioned_outputs
 from hermes.domain.status import CacheStatus, CheckStatus
 from hermes.domain.targets import Target, discover_targets
-from hermes.domain.trunk import waive_trunk
-from hermes.domain.waiving import waive
+from hermes.domain.trunk import TRUNK_WAIVERS
+from hermes.domain.waiving import waive, waive_named
 from hermes.services.config_validation import overlay_image_findings
 from hermes.services.execute import (
     EXECUTED_GATES,
@@ -60,6 +61,8 @@ from hermes.services.versioning import PrPreview, target_versions
 __all__ = ["SBOM_ARTIFACT", "CiContext", "LineRun", "run_ci"]
 
 SBOM_ARTIFACT = "hermes-sbom"  # nome do artefato no workflow ci.yml
+_NAMED_WAIVERS = {**TRUNK_WAIVERS, **DATABASE_WAIVERS}
+"""Waivers por nome das regras de PR (TBD, ADR 0035; DB, ADR 0037)."""
 
 
 @dataclass(frozen=True)
@@ -250,7 +253,7 @@ def run_ci(repo: GitRepo, tree: Worktree, ctx: CiContext, today: date) -> Hermes
         facts.trusted and ctx.exec_options is not None and ctx.exec_options.publish,
     )
     outcome = make_plan(repo, facts.base_sha, facts.head_sha, today, policy)
-    extra = waive_trunk(ctx.extra_findings, outcome.waivers)
+    extra = waive_named(ctx.extra_findings, outcome.waivers, _NAMED_WAIVERS)
     findings = [*validate_worktree(tree, None, today), *outcome.findings, *extra]
     enforcement = dict(outcome.security.effective_gates())
     executed: tuple[GateResult, ...] = ()

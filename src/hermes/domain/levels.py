@@ -144,7 +144,10 @@ def _weakened(field: str, requested: str, floor: str) -> Finding:
         rule_id="POL001",
         severity=Severity.BLOCK,
         finding_class=FindingClass.POLICY,
-        message=f"seguranca.{field}={requested!r} é mais fraco que o mínimo da org ({floor!r}).",
+        message=(
+            f"seguranca.{field}={str(requested)!r} é mais fraco que o mínimo da org "
+            f"({str(floor)!r})."
+        ),
         fix=f"Use seguranca.{field}: {floor} ou mais rígido; o mínimo vem do hermes-org.yml.",
         location="hermes.yml",
         waivable=False,

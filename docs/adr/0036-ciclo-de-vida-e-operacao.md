@@ -75,7 +75,8 @@ O `hermes-org.yml` não passa pelos anéis e vale em todos os repositórios no m
 
 - **CI no PR do `.github`**: schema, mais a simulação da configuração nova sobre os sandboxes e
   uma amostra de repositórios reais, com o resultado no PR ("estes 12 repositórios ficariam
-  vermelhos").
+  vermelhos"). **Em vigor** para os repositórios da org: `hermes org simular` e o workflow
+  `org-simular.yml` (o template `org-config-ci.yml.tmpl` vai para o `.github`).
 - **Afrouxar** pede um aprovador da org (GOV010, **em vigor**). **Apertar** entra em `warn`, com
   data para virar `block`.
 - **Aprovação do time de plataforma**, além da de quem propõe.

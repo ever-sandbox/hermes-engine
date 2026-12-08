@@ -9,13 +9,13 @@ import json
 import os
 import sys
 import time
-from datetime import UTC, datetime
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from typing import Any
 
 from hermes.adapters.git import GitRepo
 from hermes.adapters.github import GitHubClient, GitHubError, client_from_env
+from hermes.adapters.github_history import pr_started
 from hermes.adapters.worktree import Worktree, write_output
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.repo_config import HermesRepoConfig
@@ -66,19 +66,7 @@ def _state_reader(gh: GitHubClient, slug: str) -> Any:
 
 
 def _start_reader(gh: GitHubClient, slug: str) -> Any:
-    def read(number: int) -> int | None:
-        try:
-            commits = gh.get_all(f"/repos/{slug}/pulls/{number}/commits") or []
-        except GitHubError:
-            return None
-        dates = [
-            datetime.fromisoformat(str(c["commit"]["author"]["date"]).replace("Z", "+00:00"))
-            for c in commits
-            if (c.get("commit") or {}).get("author", {}).get("date")
-        ]
-        return int(min(dates).astimezone(UTC).timestamp()) if dates else None
-
-    return read
+    return partial(pr_started, gh, slug)
 
 
 def _run(args: argparse.Namespace) -> int:

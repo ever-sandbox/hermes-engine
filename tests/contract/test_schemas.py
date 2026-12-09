@@ -25,7 +25,13 @@ def test_schemas_are_valid_json_with_id(name: str) -> None:
 
 @pytest.mark.parametrize(
     ("example", "contract"),
-    [("hermes.yml", "repo"), ("hermes-org.yml", "org"), ("waivers.yml", "waivers")],
+    [
+        ("hermes.yml", "repo"),
+        ("hermes-org.yml", "org"),
+        ("waivers.yml", "waivers"),
+        ("novo/single.json", "novo"),
+        ("novo/monorepo.json", "novo"),
+    ],
 )
 def test_examples_follow_contract(example: str, contract: str) -> None:
     out = io.StringIO()

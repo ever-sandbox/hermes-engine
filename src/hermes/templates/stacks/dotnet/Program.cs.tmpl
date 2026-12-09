@@ -1,0 +1,18 @@
+// @@ALVO@@: serviço HTTP mínimo com /health (probes e smoke do Hermes).
+using @@NS@@.Api;
+
+if (args.Contains("--saude"))
+{
+    // HEALTHCHECK do contêiner: a imagem não tem curl, então o próprio app consulta /health.
+    return await Saude.ConsultarAsync();
+}
+
+var app = WebApplication.CreateBuilder(args).Build();
+app.MapGet("/health", (HttpResponse response) =>
+{
+    response.Headers.CacheControl = "no-store";
+    return Results.Ok(new { status = "ok" });
+});
+app.MapGet("/", () => Results.Ok(new { servico = "@@ALVO@@", mensagem = Saudacao.Para(null) }));
+await app.RunAsync();
+return 0;

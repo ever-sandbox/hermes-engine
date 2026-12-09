@@ -10,6 +10,7 @@ from types import MappingProxyType
 
 from pydantic import BaseModel
 
+from hermes.contracts.new_repo import NewRepoSpec
 from hermes.contracts.org_config import HermesOrgConfig
 from hermes.contracts.quarantine import QuarantineRelease
 from hermes.contracts.repo_config import HermesRepoConfig
@@ -27,6 +28,7 @@ CONTRACTS: Mapping[str, type[BaseModel]] = MappingProxyType(
         "hermes-waivers.schema.json": WaiversFile,
         "hermes-quarentena.schema.json": QuarantineRelease,
         "hermes-report.schema.json": HermesReport,
+        "hermes-novo.schema.json": NewRepoSpec,
     }
 )
 """Nome do arquivo publicado → modelo que o gera."""

@@ -4,6 +4,7 @@ hermes validate            contratos da cópia de trabalho
 hermes plan --base REV     o que roda e por quê (--why, --json)
 hermes init                prepara o repositório (não sobrescreve nada)
 hermes doctor              diagnóstico local
+hermes novo --spec F       repositório novo pronto para o Hermes (ADR 0038)
 """
 
 import argparse
@@ -32,6 +33,7 @@ from hermes.entrypoints import (
     delivery_commands,
     env_commands,
     metrics_commands,
+    new_repo_commands,
     notify_commands,
     org_commands,
     platform_commands,
@@ -168,6 +170,7 @@ def _parser() -> argparse.ArgumentParser:
     report_commands.register(sub)
     org_commands.register(sub)
     break_glass_commands.register(sub)
+    new_repo_commands.register(sub)
     return parser
 
 

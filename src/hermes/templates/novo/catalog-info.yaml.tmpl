@@ -1,0 +1,11 @@
+# Catálogo (Backstage): o mesmo ID do target no diretório, na imagem e no Kubernetes.
+apiVersion: backstage.io/v1alpha1
+kind: @@KIND@@
+metadata:
+  name: @@REPO@@
+  title: @@REPO@@
+  description: @@DESCRICAO@@
+  annotations:
+    github.com/project-slug: @@ORG@@/@@REPO@@
+spec:
+@@SPEC@@

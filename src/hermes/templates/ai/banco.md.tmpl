@@ -1,0 +1,13 @@
+## Banco de dados (Liquibase, ADR 0037 do Hermes)
+
+- Cada target com banco tem `infra/database/liquibase/<ID>/changelog-master.xml`. O Hermes
+  constrói a imagem de migração `<registry>/<ID>-banco` e o Argo CD roda o `liquibase update`
+  num Job **antes** da versão nova da aplicação (os changeSets com `labels="pos"` rodam depois).
+- **Expandir e contrair**: toda migração precisa funcionar com a versão anterior da aplicação.
+  Primeiro acrescente (coluna que aceita nulo, tabela nova); apague o que ficou velho só na versão
+  seguinte, com `labels="pos"`.
+- O Hermes confere no PR: changeSet já publicado não muda (DB001), todo changeSet tem rollback
+  quando o Liquibase não sabe desfazer (DB002), nada destrutivo fora do `pos` (DB003), só
+  arquivos da pasta do target (DB004), changelog legível (DB005).
+- IDs de changeSet `NNNN-descricao` em kebab-case; tabelas e colunas em `snake_case`.
+- A credencial é o Secret `<ID>-banco` do cluster (chaves `url`, `usuario`, `senha`), nunca o git.

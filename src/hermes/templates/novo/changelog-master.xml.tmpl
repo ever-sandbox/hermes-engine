@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Changelog do target @@ALVO@@ (ADR 0037 do Hermes). O Argo CD roda estes changeSets num Job
+     PreSync, antes da versão nova da aplicação subir; changeSets com labels="pos" rodam num Job
+     PostSync, depois que ela está saudável.
+
+     Regras (o Hermes confere no PR, DB001 a DB005):
+     - um changeSet que já está na main não muda mais: a correção é um changeSet novo (DB001);
+     - todo changeSet tem rollback, a menos que o Liquibase saiba desfazer sozinho (DB002);
+     - expandir e contrair: primeiro acrescente (coluna que aceita nulo, tabela nova), publique a
+       aplicação que usa as duas formas e só na versão seguinte apague o que ficou velho, com
+       labels="pos" (DB003);
+     - só arquivos desta pasta (DB004).
+
+     Exemplo de changeSet (id único, autor e rollback):
+
+     <changeSet id="0001-criar-pedido" author="squad">
+       <createTable tableName="pedido">
+         <column name="id" type="bigint" autoIncrement="true">
+           <constraints primaryKey="true" nullable="false"/>
+         </column>
+       </createTable>
+       <rollback><dropTable tableName="pedido"/></rollback>
+     </changeSet>
+-->
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+</databaseChangeLog>

@@ -1,0 +1,58 @@
+# Antes da aplicação: changeSets sem o label "pos". Falhou = a sincronização para e a versão
+# antiga da aplicação continua no ar. Os valores "alvo" e "hermes-banco" são trocados pelo
+# ConfigMap hermes-banco do overlay (veja kustomization.yaml).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: alvo-banco
+  labels:
+    hermes/banco: pre
+    app.kubernetes.io/name: hermes-banco
+    app.kubernetes.io/instance: alvo
+    app.kubernetes.io/managed-by: hermes
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    # Apaga o Job anterior só quando a próxima sincronização cria o novo: o log fica visível.
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 0                # falhou, parou: nada de tentar sozinho
+  activeDeadlineSeconds: 900     # 15 min (banco.timeout_min); trocar com um patch no overlay
+  template:
+    metadata:
+      labels:
+        hermes/banco: pre
+        app.kubernetes.io/name: hermes-banco
+        app.kubernetes.io/instance: alvo
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: liquibase
+          image: hermes-banco
+          env:
+            - {name: HERMES_BANCO_MODO, value: aplicar}
+            - {name: HERMES_BANCO_CONTEXTOS, value: ""}
+            - {name: HERMES_BANCO_LABELS, value: "!pos"}
+            # HERMES_BANCO_CHANGELOG e HERMES_VERSAO vêm da imagem de migração do target.
+            - name: HERMES_BANCO_URL
+              valueFrom: {secretKeyRef: {name: alvo-banco, key: url}}
+            - name: HERMES_BANCO_USUARIO
+              valueFrom: {secretKeyRef: {name: alvo-banco, key: usuario}}
+            - name: HERMES_BANCO_SENHA
+              valueFrom: {secretKeyRef: {name: alvo-banco, key: senha}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}

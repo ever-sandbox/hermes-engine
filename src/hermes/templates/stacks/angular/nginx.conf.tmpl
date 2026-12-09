@@ -1,0 +1,13 @@
+# Serve o build estático na porta @@PORTA@@ (usuário não root), com /health para as probes e o smoke.
+server {
+  listen @@PORTA@@;
+  root /usr/share/nginx/html;
+  server_tokens off;
+  location = /health {
+    default_type application/json;
+    return 200 '{"status":"ok"}';
+  }
+  location / {
+    try_files $uri $uri/ /index.html;
+  }
+}

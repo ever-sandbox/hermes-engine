@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "tipo": "single",
+  "nome": "acme-pedidos",
+  "produto": "pedidos",
+  "descricao": "Serviço de pedidos (exemplo de single repo com banco).",
+  "visibilidade": "private",
+  "alvos": [
+    {"stack": "dotnet", "banco": true, "porta": 8080}
+  ],
+  "seguranca": {"nivel": "bronze", "modo": "warn"},
+  "pedido_por": "exemplo-dev"
+}

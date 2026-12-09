@@ -1,0 +1,255 @@
+{
+  "$defs": {
+    "NewRepoSecurity": {
+      "additionalProperties": false,
+      "description": "Nível e modo de segurança iniciais. Os padrões são os seguros para começar.",
+      "properties": {
+        "modo": {
+          "default": "warn",
+          "description": "warn avisa nos gates de segurança; block reprova. Segredos sempre bloqueiam.",
+          "enum": [
+            "warn",
+            "block"
+          ],
+          "title": "Modo",
+          "type": "string"
+        },
+        "nivel": {
+          "default": "bronze",
+          "description": "Nível de segurança do hermes.yml (nomes do engine: bronze, silver, gold; wood não é oferecido para repositório novo).",
+          "enum": [
+            "bronze",
+            "silver",
+            "gold"
+          ],
+          "title": "Nivel",
+          "type": "string"
+        }
+      },
+      "title": "NewRepoSecurity",
+      "type": "object"
+    },
+    "NewRepoTarget": {
+      "additionalProperties": false,
+      "description": "Um target do repositório novo.",
+      "properties": {
+        "banco": {
+          "default": false,
+          "description": "Migrações Liquibase (ADR 0037) em infra/database/liquibase/<ID>/.",
+          "title": "Banco",
+          "type": "boolean"
+        },
+        "bc": {
+          "anyOf": [
+            {
+              "description": "Nome em kebab-case (minúsculas, dígitos e hífens; começa com letra).",
+              "maxLength": 40,
+              "minLength": 2,
+              "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Bounded context: agrupa subtargets em apps/<categoria>/<bc>/<nome>/ (ID <bc>-<nome>). Ignorado no single repo.",
+          "title": "Bc"
+        },
+        "categoria": {
+          "default": "backend",
+          "description": "Pasta em apps/. Ignorada no single repo.",
+          "enum": [
+            "backend",
+            "frontend",
+            "services"
+          ],
+          "title": "Categoria",
+          "type": "string"
+        },
+        "nome": {
+          "default": "app",
+          "description": "Nome do target (ou do subtarget). Ignorado no single repo.",
+          "maxLength": 40,
+          "minLength": 2,
+          "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$",
+          "title": "Nome",
+          "type": "string"
+        },
+        "porta": {
+          "default": 8080,
+          "description": "Porta HTTP do contêiner.",
+          "maximum": 65535,
+          "minimum": 1024,
+          "title": "Porta",
+          "type": "integer"
+        },
+        "stack": {
+          "$ref": "#/$defs/Stack"
+        }
+      },
+      "required": [
+        "stack"
+      ],
+      "title": "NewRepoTarget",
+      "type": "object"
+    },
+    "NewRepoTeams": {
+      "additionalProperties": false,
+      "description": "Times do produto. Vazio usa o padrão do monorepo a partir do produto.",
+      "properties": {
+        "lead": {
+          "anyOf": [
+            {
+              "description": "Slug de um time do GitHub na org (sem o prefixo da org).",
+              "maxLength": 100,
+              "pattern": "^[a-z0-9][a-z0-9_-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Padrão: squad-<produto>-lead.",
+          "title": "Lead"
+        },
+        "release_manager": {
+          "anyOf": [
+            {
+              "description": "Slug de um time do GitHub na org (sem o prefixo da org).",
+              "maxLength": 100,
+              "pattern": "^[a-z0-9][a-z0-9_-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Padrão: squad-<produto>-release-manager.",
+          "title": "Release Manager"
+        },
+        "squad": {
+          "anyOf": [
+            {
+              "description": "Slug de um time do GitHub na org (sem o prefixo da org).",
+              "maxLength": 100,
+              "pattern": "^[a-z0-9][a-z0-9_-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Padrão: squad-<produto>.",
+          "title": "Squad"
+        }
+      },
+      "title": "NewRepoTeams",
+      "type": "object"
+    },
+    "Stack": {
+      "description": "Stacks com suporte no MVP. Adicionar uma é mudança de contrato (ADR).",
+      "enum": [
+        "dotnet",
+        "java",
+        "angular"
+      ],
+      "title": "Stack",
+      "type": "string"
+    }
+  },
+  "$id": "https://hermes.schemas/hermes-novo.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Pedido de repositório novo, como o portal o envia.",
+  "properties": {
+    "alvos": {
+      "items": {
+        "$ref": "#/$defs/NewRepoTarget"
+      },
+      "maxItems": 20,
+      "minItems": 1,
+      "title": "Alvos",
+      "type": "array"
+    },
+    "descricao": {
+      "default": "",
+      "description": "Uma linha sobre o produto.",
+      "maxLength": 200,
+      "title": "Descricao",
+      "type": "string"
+    },
+    "nome": {
+      "description": "Nome do repositório em kebab-case, 3 a 63 caracteres. No monorepo, o padrão recomendado é <bu>-<vertical>-<produto>.",
+      "maxLength": 63,
+      "minLength": 3,
+      "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$",
+      "title": "Nome",
+      "type": "string"
+    },
+    "pedido_por": {
+      "description": "Quem pediu (login do GitHub).",
+      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$",
+      "title": "Pedido Por",
+      "type": "string"
+    },
+    "produto": {
+      "description": "Nome em kebab-case (minúsculas, dígitos e hífens; começa com letra).",
+      "maxLength": 40,
+      "minLength": 2,
+      "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$",
+      "title": "Produto",
+      "type": "string"
+    },
+    "seguranca": {
+      "$ref": "#/$defs/NewRepoSecurity",
+      "default": {
+        "modo": "warn",
+        "nivel": "bronze"
+      }
+    },
+    "times": {
+      "$ref": "#/$defs/NewRepoTeams",
+      "default": {
+        "lead": null,
+        "release_manager": null,
+        "squad": null
+      }
+    },
+    "tipo": {
+      "enum": [
+        "monorepo",
+        "single"
+      ],
+      "title": "Tipo",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "visibilidade": {
+      "default": "private",
+      "enum": [
+        "private",
+        "internal"
+      ],
+      "title": "Visibilidade",
+      "type": "string"
+    }
+  },
+  "required": [
+    "version",
+    "tipo",
+    "nome",
+    "produto",
+    "alvos",
+    "pedido_por"
+  ],
+  "title": "Pedido de repositório novo (hermes novo)",
+  "type": "object"
+}

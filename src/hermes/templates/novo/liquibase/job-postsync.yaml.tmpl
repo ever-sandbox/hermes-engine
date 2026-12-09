@@ -1,0 +1,55 @@
+# Depois da aplicação nova saudável: changeSets com o label "pos" (cargas longas e a fase
+# "contrair"). Falhar aqui marca a sincronização como falha, mas a aplicação nova já está no ar.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: alvo-banco-pos
+  labels:
+    hermes/banco: pos
+    app.kubernetes.io/name: hermes-banco
+    app.kubernetes.io/instance: alvo
+    app.kubernetes.io/managed-by: hermes
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        hermes/banco: pos
+        app.kubernetes.io/name: hermes-banco
+        app.kubernetes.io/instance: alvo
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: liquibase
+          image: hermes-banco
+          env:
+            - {name: HERMES_BANCO_MODO, value: aplicar}
+            - {name: HERMES_BANCO_CONTEXTOS, value: ""}
+            - {name: HERMES_BANCO_LABELS, value: pos}
+            - name: HERMES_BANCO_URL
+              valueFrom: {secretKeyRef: {name: alvo-banco, key: url}}
+            - name: HERMES_BANCO_USUARIO
+              valueFrom: {secretKeyRef: {name: alvo-banco, key: usuario}}
+            - name: HERMES_BANCO_SENHA
+              valueFrom: {secretKeyRef: {name: alvo-banco, key: senha}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}

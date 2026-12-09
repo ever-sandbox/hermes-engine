@@ -1,0 +1,5 @@
+- Kustomize por target: `base/` (Deployment, Service, probes em `/health`, recursos, usuário não
+  root) e `overlays/<ambiente>/`.
+- Overlays só aceitam imagem por `digest: sha256:...`, e quem grava o digest é a promoção do
+  Hermes (CFG011). Não edite `images:`, `hermes-origem.yaml` nem `infra/releases/`.
+- Mudança de infraestrutura entra num PR próprio, pequeno, com o target no escopo do título.

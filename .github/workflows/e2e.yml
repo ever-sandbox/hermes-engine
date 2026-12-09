@@ -15,7 +15,6 @@ concurrency:
   group: e2e-${{ github.ref }}-${{ github.event.label.name }}
   cancel-in-progress: true
 
-# Roda nos runners hospedados (ubuntu-latest), como o self-ci (docs/referencia/runners.md).
 jobs:
   # O E2E é portão da tag, não do PR (ADR 0036). Disparo manual na main e agendado: sempre.
   # PR: só com a etiqueta e2e ou mudando workflow reutilizável ou images/ (tools/e2e_scope.py).

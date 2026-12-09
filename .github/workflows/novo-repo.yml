@@ -29,12 +29,6 @@ on:
 permissions:
   contents: read
 
-# Engine do Dagger externo, opcional (docs/referencia/runners.md): com a variável
-# HERMES_DAGGER_HOST (org ou repo), o hermes aponta o Dagger para ela em vez de subir um engine
-# no runner (ex.: runners do ARC sem docker).
-env:
-  HERMES_DAGGER_HOST: ${{ vars.HERMES_DAGGER_HOST }}
-
 jobs:
   validar:
     name: validar pedido

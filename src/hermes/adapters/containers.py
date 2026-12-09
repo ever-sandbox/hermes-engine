@@ -7,12 +7,11 @@ receita roda isolada; caches de pacote são volumes nomeados do Dagger.
 import asyncio
 import base64
 import json
-import os
 import posixpath
 import re
 import sys
 import time
-from collections.abc import AsyncIterator, MutableMapping, Sequence
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -395,25 +394,9 @@ async def _exec_tool(ctr: dagger.Container, args: Sequence[str]) -> RunResult:
     return RunResult(True, 0, _tail(out), time.monotonic() - started)
 
 
-DAGGER_HOST_ENV = "HERMES_DAGGER_HOST"
-RUNNER_HOST_ENV = "_EXPERIMENTAL_DAGGER_RUNNER_HOST"
-
-
-def use_external_engine(env: MutableMapping[str, str] = os.environ) -> None:
-    """Engine do Dagger externo (ex.: compartilhado no cluster): ``HERMES_DAGGER_HOST`` vira o
-    ``_EXPERIMENTAL_DAGGER_RUNNER_HOST`` do CLI. Um ``_EXPERIMENTAL_DAGGER_RUNNER_HOST`` já
-    definido prevalece; vazio é apagado (o CLI trata variável vazia como definida e não sobe o
-    engine local)."""
-    if not env.get(RUNNER_HOST_ENV, "").strip():
-        env.pop(RUNNER_HOST_ENV, None)
-        if host := env.get(DAGGER_HOST_ENV, "").strip():
-            env[RUNNER_HOST_ENV] = host
-
-
 @asynccontextmanager
 async def session(root: Path, versioned: Sequence[str] = ()) -> AsyncIterator[ContainerRunner]:
     """Abre a sessão do Dagger (provisiona o engine se preciso) e entrega o runner."""
-    use_external_engine()
     try:
         async with dagger.connection(dagger.Config(log_output=sys.stderr)):
             yield ContainerRunner(root, tuple(versioned))

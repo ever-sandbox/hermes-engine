@@ -15,6 +15,7 @@ nav:
       - Migrações de banco: referencia/banco.md
       - Quebra-vidro: referencia/quebra-vidro.md
       - Repositório novo: referencia/novo.md
+      - Runners (Kubernetes/ARC): referencia/runners.md
   - ADRs:
       - Índice: adr/README.md
       - 0001 Orquestrador fino: adr/0001-orquestrador-fino.md

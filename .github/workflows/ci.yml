@@ -30,6 +30,12 @@ on:
 permissions:
   contents: read
 
+# Engine do Dagger externo, opcional (docs/referencia/runners.md): com a variável
+# HERMES_DAGGER_HOST (org ou repo), o hermes aponta o Dagger para ela em vez de subir um engine
+# no runner (ex.: runners do ARC sem docker).
+env:
+  HERMES_DAGGER_HOST: ${{ vars.HERMES_DAGGER_HOST }}
+
 jobs:
   # Um job por gate (ADR 0032). Política avalia as regras em segundos e diz quais gates rodam;
   # cada gate roda no seu job, com resumo, log inteiro e anotações próprios; o Relatório junta.
@@ -244,7 +250,8 @@ jobs:
     name: Relatório
     needs: [politica, segredos, sast, vulnerabilidades, licencas, sbom, testes, assinatura, build]
     if: always()
-    runs-on: ubuntu-latest
+    # Jobs leves (sem Dagger nem código do PR): HERMES_RUNNER_LEVE opcional, senão HERMES_RUNNER.
+    runs-on: ${{ vars.HERMES_RUNNER_LEVE || vars.HERMES_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
     outputs:
@@ -308,7 +315,7 @@ jobs:
     name: comentário no PR
     needs: [relatorio]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HERMES_RUNNER_LEVE || vars.HERMES_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
       pull-requests: write
@@ -548,7 +555,7 @@ jobs:
     name: Hermes CI
     if: always()
     needs: [politica, relatorio, assinar, entrega]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HERMES_RUNNER_LEVE || vars.HERMES_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
       statuses: write

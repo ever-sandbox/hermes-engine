@@ -11,6 +11,29 @@ para o dev do time, não para quem mantém o engine. Cada versão diz:
 A seção de cada versão vira o texto da Release do engine. Uma versão nova chega ao seu
 repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse PR.
 
+## v0.45.1 (09/12/2026)
+
+### O que muda para você
+
+- **Runners auto-hospedados em todos os jobs.** Os jobs `Relatório`, `Comentário` e `Hermes CI`
+  do `hermes-ci` deixam de fixar `ubuntu-latest` e seguem a variável `HERMES_RUNNER` (o `runner:`
+  do `hermes-org.yml`). Numa org sem runners hospedados pelo GitHub (ex.: ARC no Kubernetes), o
+  PR não fica mais parado esperando runner nesses jobs. O mesmo vale para os workflows `release`
+  e `hermes-liquibase` do engine.
+- **`HERMES_RUNNER_LEVE` (opcional, org ou repo):** manda os três jobs leves para outro runner;
+  sem ela, vale o `HERMES_RUNNER`.
+- **`HERMES_DAGGER_HOST` (opcional, org ou repo):** aponta o Dagger para um engine externo (ex.:
+  compartilhado no cluster, com cache persistente) em vez de subir um engine no runner. Vira o
+  `_EXPERIMENTAL_DAGGER_RUNNER_HOST` do CLI do Dagger em todo job que roda Dagger.
+- Referência nova: `docs/referencia/runners.md` (ARC, dind, engine externo, egress, imagens).
+
+### Precisa fazer algo?
+
+Nada, se a org usa runners hospedados. Para runners no Kubernetes: `runner:` no `hermes-org.yml`
+com o nome do scale set, o runner group com acesso aos repositórios (e aos workflows do engine,
+se o grupo restringir workflows) e, sem dind, a variável `HERMES_DAGGER_HOST`. Um repositório
+pode criar a variável `HERMES_RUNNER` própria para sobrescrever a da org.
+
 ## v0.45.0 (09/12/2026)
 
 ### O que muda para você

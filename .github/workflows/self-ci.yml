@@ -14,6 +14,8 @@ concurrency:
   group: self-ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Roda nos runners hospedados (ubuntu-latest): é o CI do próprio engine, não do produto. Numa org
+# sem runners hospedados, troque os runs-on pelo label do runner (docs/referencia/runners.md).
 jobs:
   lint:
     runs-on: ubuntu-latest

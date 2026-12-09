@@ -401,3 +401,24 @@ def test_job_context_only_in_steps() -> None:
             env = job.get("env") or {}
             bad = [k for k, v in env.items() if "job." in str(v)]
             assert not bad, f"{path.name}:{name}: {bad}"
+
+
+ENGINE_ONLY = ("self-ci", "e2e")
+"""CI do próprio engine: fica nos runners hospedados (docs/referencia/runners.md)."""
+_RUNNERS = (
+    "${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}",
+    "${{ vars.HERMES_RUNNER_LEVE || vars.HERMES_RUNNER || 'ubuntu-latest' }}",
+)
+_PRODUCT = sorted(p.stem for p in WORKFLOWS.glob("*.yml") if p.stem not in ENGINE_ONLY)
+
+
+@pytest.mark.parametrize("name", _PRODUCT)
+def test_no_product_job_hardcodes_the_runner(name: str) -> None:
+    """Org sem runners hospedados (ARC no Kubernetes): todo job segue a variável HERMES_RUNNER."""
+    jobs = _load(name)["jobs"]
+    assert {n: j["runs-on"] for n, j in jobs.items() if j["runs-on"] not in _RUNNERS} == {}
+
+
+@pytest.mark.parametrize("name", [*REUSABLE, *WITHOUT_KEY, "novo-repo", "org-simular"])
+def test_every_reusable_workflow_passes_the_external_dagger_engine(name: str) -> None:
+    assert _load(name)["env"]["HERMES_DAGGER_HOST"] == "${{ vars.HERMES_DAGGER_HOST }}"

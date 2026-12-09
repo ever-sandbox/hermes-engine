@@ -516,7 +516,15 @@ jobs:
           private-key: ${{ secrets.HERMES_GOVERNANCA_CHAVE }}
           owner: ${{ github.repository_owner }}
       - uses: astral-sh/setup-uv@<sha> # vX.Y.Z
-      - run: uvx --from "git+https://github.com/<org>/hermes-engine@hermes/vX.Y.Z" hermes bump --org "$HERMES_ORG"
+      # Checkout do engine: funciona com ele privado ou interno (o token da App lê o engine).
+      - uses: actions/checkout@<sha> # vX.Y.Z
+        with:
+          repository: <org>/hermes-engine
+          ref: hermes/vX.Y.Z
+          path: .hermes-engine
+          token: ${{ steps.app.outputs.token || github.token }}
+          persist-credentials: false
+      - run: uvx --from ./.hermes-engine hermes bump --org "$HERMES_ORG"
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           GITHUB_TOKEN: ${{ github.token }}

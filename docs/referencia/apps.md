@@ -28,7 +28,7 @@ só com o `HERMES_PAT`, com um aviso `⚠` em cada entrega.
 | Organization secrets: read | `GET /orgs/{org}/actions/secrets/{s}` (só o nome) |
 | Metadata: read | `GET /repos/{r}/rules/branches/{b}` |
 
-### Hermes Leitura (só no `.github`)
+### Hermes Leitura (no `.github` e no engine)
 
 Opcional com o `.github` público e sem aprovador por time. **Obrigatória com o `.github` privado**: sem
 ela, os jobs não leem o `hermes-org.yml` e param (código 4, com a explicação).
@@ -41,7 +41,28 @@ ela, os jobs não leem o `hermes-org.yml` e param (código 4, com a explicação
 | Permissão | Para quê (endpoint) |
 |---|---|
 | Members (org): read | `GET /orgs/{org}/teams/{time}/members`: aprovador por time (só no plano) |
-| Contents: read | `hermes-org.yml` com o `.github` privado |
+| Contents: read | `hermes-org.yml` com o `.github` privado; código do `hermes-engine` privado ou interno |
+
+### Engine privado ou interno
+
+Todo job do Hermes faz checkout do engine, no commit do workflow reutilizável, na pasta
+`.hermes-engine` (o Hermes ignora essa pasta nos gates), e roda `uvx --from ./.hermes-engine hermes`.
+O checkout usa o token da Leitura (só Contents: read do engine) quando a App está configurada; se
+ela não está, ou não está instalada no engine, usa o `GITHUB_TOKEN`, que basta para o engine
+público. Nenhum passo que roda comando recebe esse token, só o checkout do engine
+(`persist-credentials: false`). Com o engine privado ou interno, configure:
+
+1. A App Leitura instalada no `hermes-engine` também (`hermes apps conferir` avisa se faltar).
+2. `HERMES_LEITURA_CLIENT_ID` e `HERMES_LEITURA_CHAVE` na org, visíveis a todos os repositórios
+   que usam o Hermes e ao `.github`.
+3. Os callers repassando `HERMES_LEITURA_CHAVE`, inclusive o `hermes-governanca` do `.github`
+   (copie a linha dos templates).
+4. No `hermes-engine`: *Settings → Actions → General → Access: Accessible from repositories in
+   the organization* (sem isso, nenhum repositório alcança os workflows reutilizáveis).
+5. Ícone dos PRs: o GitHub não mostra imagem de repositório privado. Use `identidade.icone` com
+   uma URL acessível ou `icone: ""` (sem ícone).
+6. Devs, no `make` dos repositórios criados pelo `hermes novo`: o `uvx` baixa o engine com as
+   credenciais do git de quem roda; uma vez, `gh auth login && gh auth setup-git`.
 
 ## Secrets e variables
 
@@ -57,8 +78,9 @@ ela, os jobs não leem o `hermes-org.yml` e param (código 4, com a explicação
 | `HERMES_LEITURA_CLIENT_ID` | variable da org | pessoa |
 | `HERMES_PAT` | secret (reserva) | opcional |
 
-Com o `.github` privado, os callers `hermes-promover` e `hermes-rollback` também repassam
-`HERMES_LEITURA_CHAVE` (copie a linha dos templates). Com ele público, nada muda.
+Com o `.github` privado ou o engine privado/interno, os callers `hermes-promover`,
+`hermes-rollback` e `hermes-governanca` também repassam `HERMES_LEITURA_CHAVE` (copie a linha dos
+templates). Com os dois públicos, nada muda.
 
 ## Migração, na ordem
 

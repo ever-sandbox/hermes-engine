@@ -331,7 +331,7 @@ def test_workflow_writes_only_issues_and_reads_the_issue_from_the_event_file() -
             run = str(step.get("run", ""))
             assert "${{" not in run
             if "hermes" in run:
-                assert "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" in run
+                assert run.startswith("uvx --from ./.hermes-engine hermes ")
     for field in ("issue.body", "issue.title }}", "comment.body }}"):
         assert field not in text.split("jobs:", 1)[1].replace("startsWith(github.event.", "")
 

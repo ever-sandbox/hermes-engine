@@ -2,10 +2,12 @@
 
 from collections.abc import Iterable
 
-__all__ = ["EXCLUDED", "versioned_outputs"]
+__all__ = ["ENGINE_DIR", "EXCLUDED", "versioned_outputs"]
 
 _ANYWHERE = ("node_modules", "bin", "obj", "target", "dist")
-_AT_ROOT = (".venv",)
+ENGINE_DIR = ".hermes-engine"
+"""Onde os workflows do engine põem o código dele, dentro da cópia do repositório: não é do repo."""
+_AT_ROOT = (".venv", ENGINE_DIR)
 EXCLUDED = (".git", *(f"**/{name}" for name in _ANYWHERE), *_AT_ROOT)
 """O que não é montado nas receitas: saída de build e dependências baixadas."""
 

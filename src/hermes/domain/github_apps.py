@@ -60,7 +60,7 @@ APPS: tuple[AppSpec, ...] = (
     AppSpec(
         "leitura",
         "Leitura",
-        "Le os times da org e o hermes-org.yml no CI.",
+        "Le os times da org, o hermes-org.yml e o codigo do engine no CI.",
         {"contents": "read", "members": "read", "metadata": "read"},
     ),
 )
@@ -91,7 +91,7 @@ def app_specs(
     repos = {
         "entrega": tuple(sorted(set(chosen) - blocked)),
         "governanca": tuple(sorted({*governed, ".github"})),
-        "leitura": (".github",),
+        "leitura": tuple(sorted({".github", engine})),  # o engine: privado ou interno também
     }
     custom = names or {}
     return tuple(

@@ -55,7 +55,7 @@ def test_invalid_names(name: str) -> None:
 def test_delivery_never_reaches_engine_or_org_repo() -> None:
     assert _spec().repos == ("loja", "pagamentos")
     assert _spec(delivery=[".github", "hermes-engine", "loja"]).repos == ("loja",)
-    assert _spec("leitura").repos == (".github",)
+    assert _spec("leitura").repos == (".github", "hermes-engine")  # engine privado ou interno
     assert "administration" not in _spec().permissions
 
 

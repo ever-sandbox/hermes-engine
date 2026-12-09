@@ -253,7 +253,7 @@ def brand(org: str | None, source: str, slug: str) -> Brand:
         icon += ICON_PATH
     return Brand(
         org=identity.nome or slug.split("/", 1)[0],
-        icon=identity.icone or icon,
+        icon=icon if identity.icone is None else identity.icone,
         docs=identity.documentacao,
         version=f"v{__version__}",
         run_url=run_url(),

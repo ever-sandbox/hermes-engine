@@ -237,6 +237,8 @@ class Runner:
     def _action(self, step: Json, scope: Scope, work: Path) -> tuple[bool, dict[str, str]]:
         name = str(step["uses"]).split("@")[0]
         given = {k: scope.fill(v) for k, v in step.get("with", {}).items()}
+        if name == "actions/checkout" and given.get("repository"):
+            return True, {}  # o engine: aqui é esta árvore (ver _command)
         if name == "actions/checkout":
             self.platform.checkout(work, self.run, given.get("fetch-depth") == "0")
             return True, {}

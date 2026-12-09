@@ -56,8 +56,26 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: .github
           permission-contents: read
+      # Engine privado ou interno: token da App Leitura só para ler o hermes-engine (ver o ci.yml).
+      - id: engine
+        if: env.HERMES_TEM_LEITURA == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.HERMES_LEITURA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_LEITURA_CHAVE }}
+          repositories: ${{ job.workflow_repository }}
+          permission-contents: read
+      # O código do engine, no commit deste workflow (depois do checkout do repositório).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .hermes-engine
+          token: ${{ steps.engine.outputs.token || github.token }}
+          persist-credentials: false
       - continue-on-error: true   # auditoria que falha vira aviso; rode o job de novo
-        run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes quebra-vidro
+        run: uvx --from ./.hermes-engine hermes quebra-vidro
         env:
           HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}

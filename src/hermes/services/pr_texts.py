@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 
 from hermes.domain.branding import Alert, Brand, alert, cell, details, document, table
 from hermes.domain.promotion import EnvSpec
-from hermes.domain.release import Acceptance, Candidate
+from hermes.domain.release import Acceptance, Candidate, rc_tags
 from hermes.domain.reviewers import mentions
 from hermes.domain.trail import Stage, StageKind, StageState, path_line, stage_of, step_label
 
@@ -238,6 +238,15 @@ def candidate_rows(candidate: Candidate) -> list[ImageRow]:
     ]
 
 
+def candidate_tags(candidate: Candidate) -> str:
+    """Etiqueta da candidata nas imagens: ``v0.4.0-rc.10`` (``rc.10`` sem versão). Com targets
+    de versões diferentes, cada imagem leva a sua (as versões estão na tabela Imagens)."""
+    tags = {rc_tags(candidate.number, candidate.versions.get(t))[0] for t in candidate.digests}
+    if len(tags) > 1:
+        return f"`v<versão>-rc.{candidate.number}` em cada imagem (versões em Imagens)"
+    return f"`{next(iter(tags), f'rc.{candidate.number}')}`"
+
+
 def candidate_body(
     brand: Brand,
     candidate: Candidate,
@@ -258,7 +267,7 @@ def candidate_body(
         [
             ("Candidata", f"**{number}**"),
             ("Caminho", f"`{source}` → `{target}`"),
-            ("Etiqueta", f"`vX.Y.Z-rc.{number}` (o deploy segue por digest)"),
+            ("Etiqueta", f"{candidate_tags(candidate)} (o deploy segue por digest)"),
             ("Commit", f"`{sha[:7]}`"),
         ]
     )

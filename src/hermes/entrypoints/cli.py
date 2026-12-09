@@ -34,6 +34,7 @@ from hermes.entrypoints import (
     env_commands,
     metrics_commands,
     new_repo_commands,
+    new_repo_request_commands,
     notify_commands,
     org_commands,
     platform_commands,
@@ -171,6 +172,7 @@ def _parser() -> argparse.ArgumentParser:
     org_commands.register(sub)
     break_glass_commands.register(sub)
     new_repo_commands.register(sub)
+    new_repo_request_commands.register(sub)
     return parser
 
 

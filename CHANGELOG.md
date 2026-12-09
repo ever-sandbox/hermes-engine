@@ -11,6 +11,22 @@ para o dev do time, não para quem mantém o engine. Cada versão diz:
 A seção de cada versão vira o texto da Release do engine. Uma versão nova chega ao seu
 repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse PR.
 
+## v0.46.1 (09/12/2026)
+
+### Correções
+
+- **`hermes novo --apply` não move mais a `main` com `force`.** O repositório novo é criado com
+  auto-init (o GitHub grava o `Initial commit`) e o conteúdo gerado entra num commit normal por
+  cima dele, com a árvore inteira (o `README.md` do auto-init dá lugar ao do Hermes). Antes, o
+  Hermes gravava um commit provisório e trocava a `main` à força; numa org que proíbe force push,
+  ficavam dois commits e um aviso. Rodar de novo continua sem duplicar o commit (ADR 0038, adendo
+  de 09/12/2026).
+
+### Precisa fazer algo?
+
+Nada. O histórico de um repositório novo passa a ter dois commits (`Initial commit` e
+`chore: repositório criado pelo Hermes`).
+
 ## v0.46.0 (09/12/2026)
 
 ### O que muda para você

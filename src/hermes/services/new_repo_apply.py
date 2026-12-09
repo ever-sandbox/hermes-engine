@@ -2,16 +2,19 @@
 
 Ordem (ADR 0038):
 
-1. cria o repositório (privado ou interno, sem auto-init) com merge só por squash;
-2. grava o primeiro commit, único, na ``main``;
+1. cria o repositório (privado ou interno, com auto-init) com merge só por squash;
+2. grava a árvore gerada num commit normal por cima do commit inicial do GitHub, na ``main``
+   (fast-forward, sem ``force``);
 3. liga secret scanning com push protection, alertas do Dependabot e correções automáticas;
 4. abre o PR no ``.github`` que acrescenta o repositório a ``governanca.repositorios``: o merge
    desse PR é o aceite, e a governança diária aplica ruleset, fila de merge e environments.
 
-Pode rodar de novo depois de uma falha no meio: repositório vazio recebe o commit; repositório
-com o commit do Hermes não é tocado; repositório com outro conteúdo é erro (nunca sobrescreve).
+Pode rodar de novo depois de uma falha no meio: repositório só com o commit inicial (ou vazio)
+recebe o commit; repositório com o commit do Hermes não é tocado; repositório com outro conteúdo
+é erro (nunca sobrescreve).
 """
 
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -32,6 +35,7 @@ from hermes.services.org_setup import (
 __all__ = [
     "BOOTSTRAP_MESSAGE",
     "COMMIT_MESSAGE",
+    "INITIAL_MESSAGE",
     "Applied",
     "apply_new_repo",
     "governance_branch",
@@ -39,9 +43,15 @@ __all__ = [
 ]
 
 COMMIT_MESSAGE = "chore: repositório criado pelo Hermes"
+INITIAL_MESSAGE = "Initial commit"
+"""Mensagem do commit que o GitHub grava com ``auto_init``."""
 BOOTSTRAP_MESSAGE = "chore: repositório criado pelo Hermes (inicializando)"
-"""Commit provisório: a Git Data API não escreve em repositório vazio. O commit definitivo, sem
-pai, substitui este na ``main`` (o histórico fica com um commit só)."""
+"""Commit inicial que o Hermes grava quando acha o repositório vazio (criado sem auto-init por
+uma versão anterior, ou o auto-init ainda não apareceu): a Git Data API não escreve em
+repositório vazio."""
+INITIAL_MESSAGES = (INITIAL_MESSAGE, BOOTSTRAP_MESSAGE)
+HEAD_WAIT = (1.0, 2.0, 4.0)
+"""Esperas (s) pela ``main`` do auto-init logo depois de criar o repositório."""
 PLATFORM_TEAMS = ("devops", "sre", "banco-de-dados")
 
 
@@ -65,8 +75,15 @@ def governance_branch(spec: NewRepoSpec) -> str:
     return f"hermes/novo-{spec.nome}"
 
 
-def _head(gh: GitHubClient, slug: str, branch: str) -> tuple[str, str] | None:
-    """(SHA, mensagem) do último commit da branch padrão; ``None`` se o repositório está vazio."""
+@dataclass(frozen=True)
+class _Head:
+    sha: str
+    message: str
+    parents: int
+
+
+def _head(gh: GitHubClient, slug: str, branch: str) -> _Head | None:
+    """Último commit da branch padrão; ``None`` se o repositório está vazio."""
     try:
         ref = gh.get(f"/repos/{slug}/git/ref/heads/{branch}")
     except GitHubError as exc:
@@ -77,7 +94,20 @@ def _head(gh: GitHubClient, slug: str, branch: str) -> tuple[str, str] | None:
         return None
     sha = str(ref["object"]["sha"])
     commit = gh.call("GET", f"/repos/{slug}/git/commits/{sha}")
-    return sha, str(commit.get("message", ""))
+    return _Head(sha, str(commit.get("message", "")), len(commit.get("parents") or []))
+
+
+def _wait_head(
+    gh: GitHubClient, slug: str, branch: str, sleep: Callable[[float], None]
+) -> _Head | None:
+    """A ``main`` do auto-init pode levar um instante para aparecer depois da criação."""
+    head = _head(gh, slug, branch)
+    for pause in HEAD_WAIT:
+        if head is not None:
+            break
+        sleep(pause)
+        head = _head(gh, slug, branch)
+    return head
 
 
 def _create(gh: GitHubClient, spec: NewRepoSpec, org: str, out: Applied) -> dict[str, object]:
@@ -90,7 +120,7 @@ def _create(gh: GitHubClient, spec: NewRepoSpec, org: str, out: Applied) -> dict
         "name": spec.nome,
         "description": spec.descricao,
         "visibility": spec.visibilidade,
-        "auto_init": False,
+        "auto_init": True,
         "has_wiki": False,
         "has_projects": False,
         **MERGE_SETTINGS,
@@ -100,13 +130,24 @@ def _create(gh: GitHubClient, spec: NewRepoSpec, org: str, out: Applied) -> dict
     return dict(created)
 
 
-def _push(gh: GitHubClient, slug: str, branch: str, tree: Mapping[str, str], out: Applied) -> None:
-    head = _head(gh, slug, branch)
-    message = head[1] if head else None
-    if message is not None and message.startswith(COMMIT_MESSAGE) and message != BOOTSTRAP_MESSAGE:
+def _push(
+    gh: GitHubClient,
+    slug: str,
+    branch: str,
+    tree: Mapping[str, str],
+    out: Applied,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """Commit normal com a árvore gerada, filho do commit inicial; a ``main`` anda sem ``force``.
+
+    A árvore é completa (sem ``base_tree``): o ``README.md`` do auto-init dá lugar ao nosso.
+    """
+    head = _wait_head(gh, slug, branch, sleep)
+    ours = head is not None and head.message.startswith(COMMIT_MESSAGE)
+    if ours and head is not None and head.message != BOOTSTRAP_MESSAGE:
         out.log(f"primeiro commit do Hermes já está na {branch}: nada a gravar")
         return
-    if message is not None and message != BOOTSTRAP_MESSAGE:
+    if head is not None and (head.message not in INITIAL_MESSAGES or head.parents):
         msg = (
             f"{slug} já tem conteúdo que não foi criado pelo Hermes: nada foi sobrescrito. "
             "Escolha outro nome ou apague o repositório."
@@ -116,19 +157,13 @@ def _push(gh: GitHubClient, slug: str, branch: str, tree: Mapping[str, str], out
         first = min(tree)
         gh.write_file(slug, first, tree[first], BOOTSTRAP_MESSAGE)
         head = _head(gh, slug, branch)
-    sha = root_commit(gh, slug, tree, COMMIT_MESSAGE)
-    ref = f"/repos/{slug}/git/refs/heads/{branch}"
-    try:
-        gh.call("PATCH", ref, {"sha": sha, "force": True})
-    except GitHubError as exc:
         if head is None:
-            raise
-        # Regra da org que proíbe force: o commit definitivo entra por cima do provisório.
-        sha = root_commit(gh, slug, tree, COMMIT_MESSAGE, (head[0],))
-        gh.call("PATCH", ref, {"sha": sha, "force": False})
-        out.warnings.append(f"histórico com 2 commits (troca recusada: {exc})")
+            msg = f"{slug}: a branch {branch} não apareceu depois do commit inicial"
+            raise GitHubError(msg)
+    sha = root_commit(gh, slug, tree, COMMIT_MESSAGE, (head.sha,))
+    gh.call("PATCH", f"/repos/{slug}/git/refs/heads/{branch}", {"sha": sha, "force": False})
     out.commit = sha
-    out.log(f"primeiro commit {sha[:7]} na {branch} ({len(tree)} arquivos)")
+    out.log(f"primeiro commit {sha[:7]} na {branch} ({len(tree)} arquivos), sobre o inicial")
 
 
 def _secure(gh: GitHubClient, slug: str, out: Applied, info: Mapping[str, object]) -> None:
@@ -201,6 +236,7 @@ def apply_new_repo(
     org: str,
     tree: Mapping[str, str],
     pr_body: Callable[[Sequence[str]], str],
+    sleep: Callable[[float], None] = time.sleep,
 ) -> Applied:
     """Cria (ou termina de criar) o repositório e abre o PR de governança. ``pr_body`` recebe
     os times que faltam na org."""
@@ -208,7 +244,7 @@ def apply_new_repo(
     slug = f"{org}/{spec.nome}"
     info = _create(gh, spec, org, out)
     out.repo_url = str(info.get("html_url") or f"https://github.com/{slug}")
-    _push(gh, slug, str(info.get("default_branch") or "main"), tree, out)
+    _push(gh, slug, str(info.get("default_branch") or "main"), tree, out, sleep)
     _secure(gh, slug, out, info)
     if rulesets_blocked_by_plan(gh, slug, info):
         out.warnings.append(PRIVATE_PLAN_DETAIL)

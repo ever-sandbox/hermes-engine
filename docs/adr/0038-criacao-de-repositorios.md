@@ -46,11 +46,9 @@ antes de existir.
 
 **Seguro desde o primeiro commit.** O `--apply` liga, na criação e sem esperar o aceite: merge
 só por squash, secret scanning com push protection, alertas e correções do Dependabot. O
-repositório é privado ou interno (público não é oferecido) e nasce com um commit só, feito pela
-App Hermes Governança. Como a Git Data API não escreve em repositório vazio, o Hermes grava um
-arquivo provisório e troca a branch pelo commit definitivo, sem pai; é a única troca não
-fast-forward que o Hermes faz, num repositório que ele acabou de criar e que ninguém mais usou.
-Se uma regra da org a proibir, o commit definitivo entra por cima do provisório.
+repositório é privado ou interno (público não é oferecido) e o conteúdo entra num commit só,
+feito pela App Hermes Governança, por cima do commit inicial do GitHub (auto-init), sem `force`
+(adendo de 09/12/2026).
 
 **Idempotente.** Rodar de novo continua de onde parou e nunca sobrescreve o que o Hermes não
 criou.
@@ -111,3 +109,29 @@ para repositórios que já existem é uma decisão à parte: o `hermes bump` pod
 - Até o merge do PR de governança, o repositório não tem ruleset: no intervalo valem o push
   protection, o squash-only e a permissão-base da org. Por isso o PR de governança é o passo
   seguinte do mesmo aceite, não uma tarefa para depois.
+
+## Adendo (09/12/2026): auto-init e primeiro commit normal
+
+**Contexto.** O `--apply` criava o repositório sem auto-init. Como a Git Data API não escreve em
+repositório vazio, o Hermes gravava um arquivo provisório e trocava a `main` pelo commit
+definitivo, sem pai, com `force`. Era a única troca não fast-forward do Hermes: contrariava a
+regra "nunca force-push", abria uma janela em que a `main` apontava para um commit provisório e
+falhava onde uma regra da org proíbe `force` (aí ficavam dois commits e um aviso).
+
+**Decisão.**
+
+- O repositório é criado com `auto_init: true`: o GitHub grava o commit inicial (`Initial
+  commit`, só com um `README.md`) e a `main` existe desde a criação.
+- A árvore gerada entra num **commit normal**, filho do commit inicial: árvore completa (sem
+  `base_tree`), então o `README.md` do auto-init dá lugar ao do Hermes no mesmo commit. A `main`
+  anda com `force: false` (fast-forward).
+- Logo depois da criação, a `main` do auto-init pode levar um instante para aparecer: o Hermes
+  espera um pouco (1 s, 2 s e 4 s) antes de concluir que o repositório está vazio.
+- **Idempotente como antes.** `main` com o commit do Hermes: nada a gravar (não duplica).
+  `main` só com o commit inicial: recebe o commit. Repositório vazio (criado por uma versão
+  anterior): o Hermes grava um commit inicial pela API de conteúdo e segue igual. Qualquer outro
+  conteúdo, inclusive commits por cima do inicial: erro, nada é sobrescrito.
+
+**Consequências.** O histórico do repositório novo tem dois commits (`Initial commit` e
+`chore: repositório criado pelo Hermes`). O Hermes não move mais nenhuma branch com `force`, e o
+`--apply` funciona igual numa org que proíbe force push.

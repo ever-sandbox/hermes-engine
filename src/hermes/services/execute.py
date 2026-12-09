@@ -56,10 +56,12 @@ _FIX = {
         "positivo: waiver da regra num PR só com `.hermes/waivers.yml`."
     ),
     Gate.SAST: (
-        "Corrija o trecho apontado pelo Semgrep. Falso positivo: waiver com validade num PR só "
-        "com `.hermes/waivers.yml`."
+        "Corrija o trecho apontado pela ferramenta de análise (veja o log do job). Falso "
+        "positivo: waiver com validade num PR só com `.hermes/waivers.yml`."
     ),
-    Gate.VULNERABILITY: "Atualize a dependência para a versão corrigida que o Trivy indica.",
+    Gate.VULNERABILITY: (
+        "Atualize a dependência para a versão corrigida indicada nos achados (veja o log do job)."
+    ),
     Gate.SCA: (
         "Troque a dependência por uma de licença permitida. Sem alternativa: peça exceção ao "
         "time jurídico, conforme a política de licenças da org."

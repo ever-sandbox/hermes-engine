@@ -1,9 +1,18 @@
 """Fase C: etapas do ciclo, título e corpo dos PRs de promoção."""
 
-from hermes.domain.branding import DEFAULT_BRAND
+from hermes.domain.branding import DEFAULT_BRAND, Brand
 from hermes.domain.promotion import EnvSpec
-from hermes.domain.trail import StageKind, code_pr_number, stages, step_label
-from hermes.services.pr_texts import Extras, ImageRow, promotion_body, title_suffix
+from hermes.domain.release import Candidate
+from hermes.domain.trail import StageKind, StageState, code_pr_number, stages, step_label
+from hermes.services.pr_texts import (
+    Extras,
+    ImageRow,
+    candidate_body,
+    promotion_body,
+    rollback_body,
+    title_suffix,
+)
+from hermes.services.trail import Trail, trail_comment
 
 DEV = EnvSpec("dev", None, automatic=True, production=False, approvers=())
 HOMOLOG = EnvSpec("homolog", "dev", automatic=False, production=False, approvers=(), smoke=True)
@@ -46,5 +55,33 @@ def test_promotion_body_says_where_it_is_who_approves_and_how_to_go_back() -> No
     assert "o smoke roda e o Hermes abre a próxima etapa (**candidata**)" in body
     assert "**hermes-rollback** para `homolog`" in body
     prod = promotion_body(DEFAULT_BRAND, PROD, "homolog", "b" * 40, rows, Extras(path=PATH))
-    assert "@ana (nunca o autor do PR)" in prod
+    assert "@ana, exceto quem abriu o PR" in prod
     assert "grava a tag de versão e o Release" in prod
+
+
+def test_trail_comment_kicker_has_commit_as_code_and_update_time() -> None:
+    trail = Trail(214, "7d2b9ad" + "0" * 33, {"api": "1.2.0"}, (StageState.DONE,) * len(PATH))
+    text = trail_comment(DEFAULT_BRAND, PATH, trail, "09/12 14:05 UTC")
+    assert "commit <code>7d2b9ad</code> · atualizado em 09/12 14:05 UTC" in text
+    assert "PR #214" not in text
+    assert "**Chegou à produção.** ✅" in text
+
+
+def test_rollback_points_to_the_quarantine_guide() -> None:
+    text = rollback_body(Brand(docs="https://docs.test/"), DEV, "smoke falhou", {"a.yaml": "x"})
+    assert "[guia Liberar da quarentena](https://docs.test/guias/liberar-quarentena/)" in text
+    assert "hermes quarentena" not in text
+
+
+def test_candidate_body_names_the_destination_and_mentions_approvers_once() -> None:
+    prod = EnvSpec("prod", "homolog", False, True, ("ana",), acceptors=("bia",))
+    cand = Candidate(10, "homolog", "prod", "c" * 40)
+    text = candidate_body(
+        DEFAULT_BRAND,
+        cand,
+        "quem pode: veja em **O que acontece**",
+        Extras(path=PATH, target=prod),
+    )
+    assert "imagens fixadas para prod: nada muda até o aceite" in text
+    assert text.count("@bia") == 1
+    assert "@bia, exceto quem abriu o PR" in text

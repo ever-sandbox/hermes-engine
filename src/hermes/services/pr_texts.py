@@ -147,7 +147,7 @@ def _guide(path: Sequence[Stage], kind: StageKind, env: EnvSpec) -> str:
     after = path[index + 1] if index is not None and index + 1 < len(path) else None
     nxt = f" e o Hermes abre a próxima etapa (**{after.label}**)" if after else ""
     if kind is StageKind.CANDIDATE:
-        who = f"{mentions(env.acceptance_approvers)} (o autor não conta)"
+        who = f"{mentions(env.acceptance_approvers)}, exceto quem abriu o PR"
         then = f"o Hermes abre a promoção para `{env.name}`, que pede a aprovação de produção"
         back = f"feche o PR para reprovar: nada muda em `{env.name}`"
     else:
@@ -155,7 +155,7 @@ def _guide(path: Sequence[Stage], kind: StageKind, env: EnvSpec) -> str:
         then = f"`{env.name}` passa a usar estes digests{smoke}{nxt}"
         back = f"rode o workflow **hermes-rollback** para `{env.name}` (volta ao digest anterior)"
         if env.production:
-            who = f"{mentions(env.approvers)} (nunca o autor do PR)"
+            who = f"{mentions(env.approvers)}, exceto quem abriu o PR"
             then += "; o Hermes grava a tag de versão e o Release de cada target"
         elif env.automatic:
             who = "ninguém: entra sozinho com o `Hermes CI` verde"
@@ -293,7 +293,7 @@ def candidate_body(
                 else []
             ),
         ],
-        kicker="foto congelada do que vai para produção",
+        kicker=f"imagens fixadas para {target}: nada muda até o aceite",
         note=_DO_NOT_EDIT,
     )
 
@@ -339,6 +339,13 @@ def production_body(
     )
 
 
+def _quarantine_guide(brand: Brand) -> str:
+    """Link do guia de liberar da quarentena (sem documentação configurada, o nome dele)."""
+    if not brand.docs:
+        return 'guia "Liberar da quarentena" da documentação'
+    return f"[guia Liberar da quarentena]({brand.docs.rstrip('/')}/guias/liberar-quarentena/)"
+
+
 def rollback_body(brand: Brand, env: EnvSpec, reason: str, files: Mapping[str, str | None]) -> str:
     """PR de rollback: volta o ambiente ao digest anterior."""
     how = "entra sozinho quando o `Hermes CI` passar" if env.automatic else "faça o merge"
@@ -348,7 +355,7 @@ def rollback_body(brand: Brand, env: EnvSpec, reason: str, files: Mapping[str, s
         Alert.WARNING,
         f"**Rollback de {env.name}.** Volta para um digest que o ambiente já usou; {how}. "
         "Depois do merge, a cadeia para até o próximo build e o digest que sai fica em quarentena: "
-        "só volta a este ambiente com liberação por PR (`hermes quarentena`).",
+        f"só volta a este ambiente com liberação por PR ({_quarantine_guide(brand)}).",
     )
     rows = [
         [f"`{p}`", "removido (descrevia o digest que sai)" if files[p] is None else "restaurado"]

@@ -29,7 +29,6 @@ from hermes.domain.release import (
     next_candidate_number,
     parse_candidate_path,
 )
-from hermes.domain.reviewers import mentions
 from hermes.domain.trail import Stage, StageKind
 from hermes.services.approvals import dev_hint
 from hermes.services.four_eyes import Eyes
@@ -201,8 +200,8 @@ def _candidate_pr(
 ) -> HermesPr:
     number, sha = candidate.number, candidate.commit
     rows = with_before(candidate_rows(candidate), before)
-    who = mentions(target.acceptance_approvers)
-    acceptance = f"{who}; o autor não conta{dev_hint(ctx.dev_mode)}"
+    dev = dev_hint(ctx.dev_mode).strip().removeprefix("(").removesuffix(")")
+    acceptance = "quem pode: veja em **O que acontece**" + (f"; {dev}" if dev else "")
     return HermesPr(
         branch=candidate_branch(target.name, sha),
         from_sha=ctx.from_sha,

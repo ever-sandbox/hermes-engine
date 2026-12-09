@@ -23,7 +23,12 @@ from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.kustomize import structure_finding
 from hermes.domain.logs import summarize_log
 from hermes.domain.promotion import parse_overlay_path
-from hermes.domain.rendered import image_finding, pinned, rendered_images
+from hermes.domain.rendered import (
+    image_finding,
+    migration_marker_finding,
+    pinned,
+    rendered_images,
+)
 from hermes.services.infra import infra_finding
 from hermes.services.render_scope import OverlayScope, Revision
 
@@ -167,15 +172,18 @@ def _judge(
     """Achados e imagens novas de um overlay de produção cujo render mudou."""
     where = overlay.directory
     try:
-        now = _images(after.report, where)
+        docs = load_all_yaml(after.report or "", where)
     except ContractError as exc:
         return RenderOutcome(findings=(structure_finding(where, f"render ilegível: {exc}"),))
+    now = rendered_images(docs)
     try:
         old = set(_images(before.report, where)) if before is not None and before.ok else set()
     except ContractError:
         old = set()
     problems = {i: image_finding(where, i, request.registry) for i in now}
     findings = [f for f in problems.values() if f is not None]
+    marker = migration_marker_finding(where, docs)
+    findings += [marker] if marker is not None else []
     # Imagem já recusada não segue: nada é consultado num registry que o PR escolheu.
     refs = [
         RenderedRef(overlay.target, overlay.env, *found)

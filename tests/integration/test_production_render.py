@@ -444,3 +444,29 @@ def test_findings_and_images_of_the_render_reach_the_report_and_the_signature(
     (opts,) = seen
     assert ("api", f"ghcr.io/acme/y@{D3}") in opts.verify
     assert (opts.signature, opts.recorded) == (Enforcement.BLOCK, recorded)
+
+
+_JOB = "kind: Job\nmetadata: {name: api-banco, labels: {hermes/banco: pre}}\n"
+_MARKER = "kind: PodTemplate\nmetadata: {name: api-banco-versao, labels: {hermes/banco: versao}}\n"
+
+
+@pytest.mark.parametrize(("files", "expected"), [((_JOB,), ["DB007"]), ((_JOB, _MARKER), [])])
+def test_migration_jobs_without_the_tracked_marker_warn_db007(
+    repo: Path, files: tuple[str, ...], expected: list[str]
+) -> None:
+    """Sem o marcador, uma promoção que só troca o digest de migração não sincroniza (os Jobs
+    são hooks, fora da comparação do Argo CD)."""
+    names = [f"banco{i}.yaml" for i in range(len(files))]
+
+    def change(root: Path) -> None:
+        for name, text in zip(names, files, strict=True):
+            write(root, f"{ROOT}/base/{name}", text)
+        write(
+            root,
+            f"{ROOT}/base/kustomization.yaml",
+            f"resources: [deployment.yaml, {', '.join(names)}]\n",
+        )
+
+    outcome, _ = _render(repo, change)
+    assert _rules(outcome) == expected
+    assert all(f.severity.value == "warn" for f in outcome.findings)

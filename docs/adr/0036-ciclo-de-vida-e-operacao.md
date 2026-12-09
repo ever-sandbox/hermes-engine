@@ -36,8 +36,8 @@ ADR 0035).
 
 O Hermes segue o que cobra:
 
-- **Trunk-based no engine**: PRs curtos, `Hermes CI` e o E2E hermético como portão da tag
-  (**em vigor**; veja o adendo "E2E é portão da tag, não do PR").
+- **Trunk-based no engine**: PRs curtos e `Hermes CI`; a versão é validada no ciclo real do
+  anel 0 (**em vigor**; veja os adendos sobre o E2E).
 - **Tags imutáveis**: ruleset `hermes-tags` em `hermes/v*` contra apagar, mover e reescrever (**em vigor**). Tags leves, nunca anotadas
   (a v0.38.0 ficou inutilizável por isso).
 - **Org sandbox como homologação**: toda versão passa pelos sandboxes (single, monorepo,
@@ -140,3 +140,16 @@ travava o ciclo curto que o trunk-based pede.
 **Consequências.** O PR do engine fica verde em poucos minutos. Um defeito que só o E2E pega
 aparece no agendado da noite ou no disparo antes da tag, não no PR que o causou; quem muda algo
 arriscado na entrega põe a etiqueta `e2e` no PR.
+
+## Adendo (09/12/2026): E2E só por disparo manual
+
+**Contexto.** Mesmo só como portão da tag, o E2E levava cerca de 40 minutos a cada versão e
+atrasava a entrega das correções.
+
+**Decisão.** O E2E não roda mais em PR, à noite nem antes da tag, e o workflow `release` não
+confere E2E. O workflow fica só por disparo manual, para investigar defeitos. A versão nova é
+validada no ciclo real dos sandboxes do anel 0 (PR, entrega até prod, migração, rollback)
+antes de chegar ao anel 2.
+
+**Consequências.** A tag sai logo depois do merge. Um defeito da entrega aparece no anel 0,
+não antes da tag; os anéis (espera do anel 2) seguram o impacto nos times.

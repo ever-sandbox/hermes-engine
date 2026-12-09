@@ -24,10 +24,9 @@ uv run python -m tools.guards literals
 uv run python -m tools.guards changelog
 ```
 
-O E2E (Dagger, registry, git e cosign de verdade) é **portão da tag, não do PR**: no PR ele só
-roda com a etiqueta `e2e` ou se você muda um workflow reutilizável (`ci`, `promote`, `rollback`,
-`quebra-vidro`) ou `images/`. Antes de criar a tag de uma versão, dispare-o na `main` e espere
-verde; a Release não sai sem isso. Veja [docs/referencia/e2e.md](docs/referencia/e2e.md).
+O E2E (Dagger, registry, git e cosign de verdade) **não roda sozinho**: nem no PR, nem antes da
+tag. A versão é validada no ciclo real dos sandboxes do anel 0. Ele fica só para disparo manual
+quando você investiga um defeito da entrega. Veja [docs/referencia/e2e.md](docs/referencia/e2e.md).
 
 ```bash
 uv run --group e2e pytest -m e2e tests/e2e

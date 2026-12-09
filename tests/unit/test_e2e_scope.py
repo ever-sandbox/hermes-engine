@@ -55,7 +55,7 @@ def test_the_tag_gate_can_run_it_on_main() -> None:
     text = (ROOT / ".github/workflows/e2e.yml").read_text(encoding="utf-8")
     workflow = YAML(typ="safe").load(text)
     triggers = workflow.get("on", workflow.get(True))
-    assert "workflow_dispatch" in triggers
+    assert list(triggers) == ["workflow_dispatch"]  # nunca em PR, na noite nem na tag
 
 
 def test_the_workflow_has_no_secret_and_only_reads() -> None:

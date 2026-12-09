@@ -1,7 +1,10 @@
 """Decide se o E2E roda neste evento (job ``escopo`` do ``e2e.yml``).
 
-Agendado e disparo manual: sempre. PR: com a etiqueta ``e2e`` ou quando ele muda o que a entrega
-executa. O resultado vai para o ``GITHUB_OUTPUT`` (``rodar=true|false``).
+O E2E é o portão da tag, não do PR (ADR 0036): agendado e disparo manual na ``main`` (antes da
+tag) rodam sempre. Num PR, só com a etiqueta ``e2e`` ou quando ele muda um workflow reutilizável
+que os callers chamam ou uma imagem de ``images/``; mudança só em ``src/`` não dispara (o
+``Hermes CI`` cobre e o E2E roda antes da tag). O resultado vai para o ``GITHUB_OUTPUT``
+(``rodar=true|false``).
 """
 
 import json
@@ -16,15 +19,8 @@ from typing import Any
 __all__ = ["main", "should_run"]
 
 LABEL = "e2e"
-_CRITICAL = re.compile(
-    r"^(src/hermes/|tests/e2e/|\.github/workflows/(ci|promote|rollback|e2e)\.yml$"
-    r"|pyproject\.toml$|uv\.lock$|tools/e2e_scope\.py$)"
-)
-# Comandos da plataforma que os cenários não executam.
-_OUTSIDE = re.compile(
-    r"^src/hermes/[a-z]+/(app_setup|apps|apps_commands|doctor|github_org_state"
-    r"|github_workflow_uses|opa|org_proposal|org_setup|politicas|politicas_commands)\.py$"
-)
+# Workflows reutilizáveis que os callers dos times chamam, e as imagens que a entrega usa.
+_CRITICAL = re.compile(r"^(\.github/workflows/(ci|promote|rollback|quebra-vidro)\.yml$|images/)")
 
 
 def should_run(event: str, payload: Mapping[str, Any], changed: Iterable[str]) -> bool:
@@ -34,7 +30,7 @@ def should_run(event: str, payload: Mapping[str, Any], changed: Iterable[str]) -
     if payload.get("action") == "labeled":
         return (payload.get("label") or {}).get("name") == LABEL
     labels = {found.get("name") for found in payload["pull_request"].get("labels") or []}
-    return LABEL in labels or any(_CRITICAL.match(p) and not _OUTSIDE.match(p) for p in changed)
+    return LABEL in labels or any(_CRITICAL.match(path) for path in changed)
 
 
 def _changed(payload: Mapping[str, Any]) -> list[str]:

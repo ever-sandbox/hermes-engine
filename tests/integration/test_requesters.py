@@ -35,6 +35,7 @@ def _note(world: World) -> None:
     world.push("docs: nota")
 
 
+@pytest.mark.lento
 def test_replacing_adds_up_everyone_who_asked(world: World) -> None:
     _two_waiting_for_homolog(world)
     world.dispatch("homolog", "loja", by="maria")
@@ -43,6 +44,7 @@ def test_replacing_adds_up_everyone_who_asked(world: World) -> None:
     assert _asked(world, HOMOLOG) == {"maria", "joao"}
 
 
+@pytest.mark.lento
 def test_the_chain_keeps_who_asked_for_the_pr_it_replaces(world: World) -> None:
     _two_waiting_for_homolog(world)
     world.dispatch("homolog", "loja", by="maria")
@@ -72,6 +74,7 @@ def test_asking_for_a_closed_pr_again_records_who_asks_now(world: World) -> None
     assert _asked(world, HOMOLOG) == {"maria", "joao"}
 
 
+@pytest.mark.lento
 def test_open_pr_is_not_kept_if_it_would_hide_who_asked(world: World) -> None:
     _two_waiting_for_homolog(world)
     world.dispatch("homolog", by="maria")
@@ -97,6 +100,7 @@ def test_candidate_keeps_who_asked_for_the_open_one_and_for_the_open_production(
     assert _asked(world, CANDIDATE) == {"maria", "joao"}
 
 
+@pytest.mark.lento
 def test_production_keeps_who_asked_for_the_one_it_replaces(world: World) -> None:
     _note(world)
     world.dispatch("prod", by="maria")
@@ -130,6 +134,7 @@ def test_unreadable_people_stop_the_replacement_of_a_candidate(
     assert [p.number for p in world.open(CANDIDATE)] == [old.number]
 
 
+@pytest.mark.lento
 def test_rebuilt_promotion_and_rollback_keep_who_asked(world: World) -> None:
     world.run(world.push("fix: web", web="v2"))
     world.deliver("dev")
@@ -144,6 +149,7 @@ def test_rebuilt_promotion_and_rollback_keep_who_asked(world: World) -> None:
     assert _asked(world, HOMOLOG) == {"maria"}
 
 
+@pytest.mark.lento
 def test_trimmed_rollback_keeps_who_asked(world: World) -> None:
     world.run(world.push("fix: tudo", loja="v2", web="v2"))
     world.merge(world.promotion("dev").number)
@@ -161,6 +167,7 @@ def test_second_rollback_request_adds_the_second_person(world: World) -> None:
     assert _asked(world, "hermes/rollback-dev-") == {"maria", "joao"}
 
 
+@pytest.mark.lento
 def test_crash_at_any_write_never_loses_who_asked(world: World) -> None:
     _two_waiting_for_homolog(world)
     world.dispatch("homolog", "loja", by="maria")

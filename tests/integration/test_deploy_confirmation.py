@@ -139,6 +139,7 @@ def test_descendant_on_main_counts(world: World, cd: Cd) -> None:
     assert world.promotion("homolog").targets == {"loja"}
 
 
+@pytest.mark.lento
 def test_every_target_needs_its_own_confirmation(world: World, cd: Cd) -> None:
     world.run(world.push("fix: loja e web", loja="v2", web="v2"))
     merged = world.merge(world.promotion("dev").number)

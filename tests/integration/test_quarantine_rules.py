@@ -73,6 +73,7 @@ def test_pr_that_reintroduces_the_digest_is_blocked(world: World) -> None:
     assert [f.rule_id for f in _check(world, {path: bad}, rollback=True)] == ["QUA001"]
 
 
+@pytest.mark.lento
 def test_candidate_pr_with_a_rejected_digest_is_blocked(world: World) -> None:
     bad = _rejected_in_prod(world)
     doc = {"para": "prod", "alvos": {"loja": {"imagem": "i", "digest": bad}}}
@@ -109,6 +110,7 @@ def _freed(world: World) -> str:
     return commit(world.root, "chore: libera loja")
 
 
+@pytest.mark.lento
 def test_release_resumes_the_target_in_a_later_environment(world: World) -> None:
     """O digest já está no ambiente anterior: nenhum build novo o levaria."""
     world.run(world.push("fix: loja", loja="v2"))
@@ -126,6 +128,7 @@ def test_release_resumes_the_target_in_a_later_environment(world: World) -> None
     assert world.deployed("homolog")["loja"] == bad
 
 
+@pytest.mark.lento
 def test_release_in_production_opens_the_candidate_again(world: World) -> None:
     _rejected_in_prod(world)
     assert not world.open("hermes/candidata-prod-")
@@ -134,6 +137,7 @@ def test_release_in_production_opens_the_candidate_again(world: World) -> None:
     assert candidate.targets == {"loja"}
 
 
+@pytest.mark.lento
 def test_release_respects_a_frozen_production(world: World) -> None:
     _rejected_in_prod(world)
     path = world.root / "hermes.yml"
@@ -146,6 +150,7 @@ def test_release_respects_a_frozen_production(world: World) -> None:
     assert not world.open("hermes/candidata-prod-")
 
 
+@pytest.mark.lento
 def test_release_of_another_rollback_resumes_nothing(world: World) -> None:
     _rejected_in_prod(world)
     path, text = _release(_active(world)[0], rollback="0" * 40)
@@ -193,6 +198,7 @@ def test_pr_without_environment_changes_does_not_read_the_history(
     assert _check(world, {"apps/backend/loja/src.java": "x"}) == []
 
 
+@pytest.mark.lento
 def test_pr_that_keeps_the_digest_already_there_is_not_blocked(world: World) -> None:
     """dev rejeitou o digest que homolog já roda: mexer no overlay de homolog continua livre."""
     world.run(world.push("fix: loja", loja="v2"))
@@ -213,6 +219,7 @@ def test_existing_release_file_is_never_rewritten(world: World) -> None:
     assert [f.rule_id for f in _check(world, {path: text})] == ["QUA002"]
 
 
+@pytest.mark.lento
 def test_rejected_digest_does_not_enter_the_next_environment(world: World) -> None:
     """O PR de homolog aberto com o digest que dev rejeitou é barrado, e o pedido também."""
     world.run(world.push("fix: loja", loja="v2"))

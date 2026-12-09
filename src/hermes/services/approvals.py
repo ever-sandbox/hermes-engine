@@ -140,7 +140,7 @@ def production_findings(
                 "PRD001",
                 Severity.BLOCK,
                 FindingClass.POLICY,
-                f"mudança em {env_name} aguardando aprovação ({who}); o autor não conta."
+                f"mudança em {env_name} aguardando aprovação ({who}, exceto quem abriu o PR)."
                 + state.note,
                 f"Peça revisão a um aprovador{dev_hint(dev_mode)}; o CI reavalia sozinho.",
                 location=f"PR #{pr_number}",

@@ -5,7 +5,7 @@ def test_mentions_notify_people_and_teams() -> None:
     assert mention("lia") == "@lia"
     assert mention("acme*lideres") == "@acme/lideres"
     assert mentions(["lia", "acme*lideres"]) == "@lia, @acme/lideres"
-    assert mentions([]) == "qualquer revisor"
+    assert mentions([]) == "qualquer aprovador"
 
 
 def test_review_request_splits_people_and_teams_of_the_org() -> None:

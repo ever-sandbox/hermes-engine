@@ -1,5 +1,5 @@
 """Quebra-vidro (ADR 0036, seção 6): o time de emergência passa por cima do ruleset quando o
-próprio Hermes não responde, e cada uso vira uma issue de pós-morte.
+próprio Hermes não responde, e cada uso vira uma issue de pós-mortem.
 
 Puro: recebe o que foi lido do GitHub (commit, PR, estado do ``Hermes CI`` no head do PR) e
 decide se o commit entrou pelo quebra-vidro, o título e o corpo da issue e o bypass do ruleset.
@@ -22,11 +22,11 @@ __all__ = [
 ]
 
 LABEL = "hermes:quebra-vidro"
-"""Etiqueta das issues de pós-morte (o portal lista por ela)."""
+"""Etiqueta das issues de pós-mortem (o portal lista por ela)."""
 RESTORE_HOURS = 4
 """Prazo para a branch padrão voltar ao normal (PR com ``Hermes CI`` verde)."""
 POSTMORTEM_HOURS = 48
-"""Prazo para o pós-morte preenchido."""
+"""Prazo para o pós-mortem preenchido."""
 _GREEN = "success"
 _MAX_TITLE = 80
 
@@ -73,14 +73,14 @@ def _when(at: datetime, hours: int) -> str:
 
 
 def issue_body(entry: Entry, at: datetime, run_url: str | None) -> str:
-    """Corpo da issue: o que se sabe e o roteiro do pós-morte (pt-BR)."""
+    """Corpo da issue: o que se sabe e o roteiro do pós-mortem (pt-BR)."""
     reason = bypass_reason(entry) or "entrou sem o Hermes CI verde"
     pr = f"#{entry.pr}" if entry.pr is not None else "nenhum (push direto)"
     run = f"\n- **Execução que detectou:** {run_url}" if run_url else ""
     return f"""{marker(entry.sha)}
 O commit `{entry.sha[:7]}` entrou na branch padrão **sem passar pelo Hermes**: {reason}.
 Isso só acontece pelo **quebra-vidro** (bypass do ruleset, ADR 0036). Ele existe para quando o
-próprio Hermes não responde, e cada uso precisa de um pós-morte.
+próprio Hermes não responde, e cada uso precisa de um pós-mortem.
 
 - **Commit:** {entry.sha}
 - **PR:** {pr}
@@ -90,10 +90,10 @@ próprio Hermes não responde, e cada uso precisa de um pós-morte.
 
 - [ ] **Voltar ao normal até {_when(at, RESTORE_HOURS)}** ({RESTORE_HOURS} horas): o próximo
   PR entra com o `Hermes CI` verde, sem bypass.
-- [ ] **Pós-morte preenchido até {_when(at, POSTMORTEM_HOURS)}** ({POSTMORTEM_HOURS} horas):
+- [ ] **Pós-mortem preenchido até {_when(at, POSTMORTEM_HOURS)}** ({POSTMORTEM_HOURS} horas):
   responda às perguntas abaixo nesta issue e feche-a.
 
-## Pós-morte
+## Pós-mortem
 
 ### O que aconteceu?
 

@@ -2,7 +2,7 @@
 
 Para cada commit do push: achou o PR que o gerou e o ``Hermes CI`` estava verde no head dele?
 Entrou pelo caminho normal. Sem PR, ou com o check vermelho, pendente ou ausente, o commit
-entrou pelo bypass do ruleset: abre uma issue de pós-morte (uma por commit, idempotente),
+entrou pelo bypass do ruleset: abre uma issue de pós-mortem (uma por commit, idempotente),
 para quem fez o merge ou o push, e registra o aviso no Teams. Nunca muda o veredito da entrega.
 """
 
@@ -31,7 +31,7 @@ __all__ = ["MAX_COMMITS", "AuditInput", "Audited", "PushedCommit", "audit"]
 MAX_COMMITS = 20
 """Teto de commits por push (os mais recentes): squash e fila trazem um por vez."""
 _LABEL_COLOR = "b60205"
-_LABEL_TEXT = "Commit que entrou sem o Hermes (quebra-vidro): pós-morte obrigatório"
+_LABEL_TEXT = "Commit que entrou sem o Hermes (quebra-vidro): pós-mortem obrigatório"
 
 
 @dataclass(frozen=True)
@@ -89,7 +89,7 @@ def _assignees(actor: str) -> list[str]:
 
 
 def audit(gh: GitHubClient, slug: str, data: AuditInput, outbox: Outbox) -> list[Audited]:
-    """Abre a issue de pós-morte de cada commit que entrou pelo quebra-vidro."""
+    """Abre a issue de pós-mortem de cada commit que entrou pelo quebra-vidro."""
     issues = Issues(gh, slug)
     found: list[Audited] = []
     labeled = False

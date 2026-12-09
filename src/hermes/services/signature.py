@@ -85,7 +85,7 @@ def promoted_refs(
 def _judge(job: SignatureJob, target: str, result: RunResult, rule: str, what: str) -> Judged:
     ok = result.ok
     if result.infra:
-        doing = f"{what} do alvo {target}"
+        doing = f"{what} do target {target}"
         return infra_judged(Gate.SIGNATURE, job.enforcement, doing, result.log, target)
     gate = GateResult(
         gate=Gate.SIGNATURE,
@@ -99,7 +99,7 @@ def _judge(job: SignatureJob, target: str, result: RunResult, rule: str, what: s
     hint = _NO_OIDC if job.access.oidc is None and rule == "SIG001" else _UNSIGNED
     if rule == "SIG001" and target in job.reused:
         hint = _REUSED
-    message = f"{what} do alvo {target} falhou (exit {result.exit_code}):\n"
+    message = f"{what} do target {target} falhou (o comando terminou com erro):\n"
     detail = message + summarize_log(result.log)
     finding = Finding(rule, severity, FindingClass.VALIDATION, detail, hint, target, waivable=False)
     return gate, finding

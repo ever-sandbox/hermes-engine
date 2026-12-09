@@ -102,11 +102,11 @@ def _awaiting_acceptance(prs: PullRequests, check: ReleaseCheck) -> list[Finding
         state = approval_state(prs, check.pr_number, acceptors, check.dev_mode, eyes)
         if state.valid:
             continue
-        who = ", ".join(acceptors) or "qualquer revisor"
+        who = ", ".join(acceptors) or "qualquer aprovador"
         findings.append(
             _block(
                 "ACE001",
-                f"candidata {number} aguardando aceite (UAT) de {who}; o autor não conta."
+                f"candidata {number} aguardando aceite (UAT) de {who}, exceto quem abriu o PR."
                 + state.note,
                 f"Valide no ambiente e aprove o PR{dev_hint(check.dev_mode)}; fechar = reprovar.",
                 f"PR #{check.pr_number}",

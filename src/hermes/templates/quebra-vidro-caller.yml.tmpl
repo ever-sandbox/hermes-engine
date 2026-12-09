@@ -1,5 +1,5 @@
 # Quebra-vidro (ADR 0036): no push da main, commit que entrou sem o Hermes CI verde abre uma
-# issue de pós-morte. Só age com governanca.quebra_vidro no hermes-org.yml. Não mexe na entrega.
+# issue de pós-mortem. Só age com governanca.quebra_vidro no hermes-org.yml. Não mexe na entrega.
 name: hermes-quebra-vidro
 
 on:
@@ -10,7 +10,7 @@ permissions:
   contents: read
   pull-requests: read
   statuses: read
-  issues: write   # issue de pós-morte
+  issues: write   # issue de pós-mortem
 
 jobs:
   quebra-vidro:

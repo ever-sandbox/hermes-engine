@@ -19,7 +19,7 @@ def build_waves(
     while pending:
         ready = tuple(sorted(t for t, deps in pending.items() if not deps))
         if not ready:
-            msg = f"ciclo de dependência entre alvos: {sorted(pending)}"
+            msg = f"ciclo de dependência entre targets: {sorted(pending)}"
             raise ValueError(msg)
         waves.append(ready)
         for target in ready:

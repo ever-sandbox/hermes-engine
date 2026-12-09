@@ -146,7 +146,7 @@ class LineGate:
         if new is None:
             return [f"{line.name.branch} não tem correção a liberar neste commit"]
         if set(record.targets) != {line.target.id}:
-            return [f"o registro precisa ter só o alvo {line.target.id}"]
+            return [f"o registro precisa ter só o target {line.target.id}"]
         problems: list[str] = []
         ref = record.targets[line.target.id]
         if ref.version != str(new):

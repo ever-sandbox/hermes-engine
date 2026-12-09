@@ -32,7 +32,7 @@ def test_ci_local_writes_valid_report(
     assert report.run.event == "local"
     assert [t.id for t in report.plan.targets if t.selected] == ["apps-api"]
     assert report.gates[0].gate == "compliance"
-    assert "Hermes · ✅ CI aprovado" in capsys.readouterr().out
+    assert "Hermes · ✅ CI verde" in capsys.readouterr().out
 
 
 def test_ci_with_root_target(

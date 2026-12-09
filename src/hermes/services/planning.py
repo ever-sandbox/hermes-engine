@@ -83,7 +83,7 @@ def _target_plans(
             path=t.path or ".",
             stack=t.stack.value,
             selected=t.id in reasons,
-            reasons=reasons.get(t.id, ("nenhum arquivo do alvo ou dependência alterado",)),
+            reasons=reasons.get(t.id, ("nenhum arquivo do target ou dependência alterado",)),
             content_hash=hashes.get(t.id),
             resumed=t.id in resumed,
         )

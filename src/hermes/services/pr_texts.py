@@ -201,7 +201,7 @@ def promotion_body(
         gate = alert(
             Alert.IMPORTANT,
             "**Produção.** O `Hermes CI` só passa com a aprovação de um aprovador permitido "
-            f"({mentions(env.approvers)}) que não seja o autor deste PR.",
+            f"({mentions(env.approvers)}), exceto quem abriu o PR.",
         )
     elif env.automatic:
         gate = alert(
@@ -311,7 +311,7 @@ def production_body(
     gate = alert(
         Alert.IMPORTANT,
         "**Produção.** O `Hermes CI` só passa com a aprovação de um aprovador permitido "
-        f"({mentions(target.approvers)}) que não seja o autor. Depois do merge, o Hermes grava "
+        f"({mentions(target.approvers)}), exceto quem abriu o PR. Depois do merge, o Hermes grava "
         "as tags de versão e o Release.",
     )
     facts = _facts(

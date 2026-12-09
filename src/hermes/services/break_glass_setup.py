@@ -31,8 +31,8 @@ def emergency_team(
 
 
 def audit_caller(gh: GitHubClient, repo: str) -> list[Step]:
-    """Sem o caller do quebra-vidro, o bypass passa sem issue de pós-morte."""
+    """Sem o caller do quebra-vidro, o bypass passa sem issue de pós-mortem."""
     if gh.read_file(repo, BREAK_GLASS_CALLER_FILE) is not None:
         return []
-    how = f"sem {BREAK_GLASS_CALLER_FILE}: o bypass não abre pós-morte; rode hermes init no repo"
+    how = f"sem {BREAK_GLASS_CALLER_FILE}: o bypass não abre pós-mortem; rode hermes init no repo"
     return [Step("pendente", f"{repo} quebra-vidro", how)]

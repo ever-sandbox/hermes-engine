@@ -157,7 +157,7 @@ def loosening_finding(
         Severity.BLOCK,
         FindingClass.POLICY,
         f"o PR afrouxa o ciclo de entrega: {'; '.join(changes)}. Aguarda a aprovação de um "
-        f"aprovador da org ({who}); o autor não conta.{note}",
+        f"aprovador da org ({who}), exceto quem abriu o PR.{note}",
         f"Peça a revisão de um aprovador da org{hint} ou desfaça a mudança. O modo dev do próprio "
         "repositório não vale aqui.",
         location=f"PR #{number}",

@@ -4,7 +4,7 @@ Na branch padrão, todo merge passa pelo `Hermes CI` (ruleset `hermes-main`). Se
 Hermes** cair (engine quebrado, runner fora, GitHub Actions parado) e uma correção não puder
 esperar, um time pequeno da org pode **passar por cima do ruleset**. Isso é o quebra-vidro
 (ADR 0036, seção 6). Ele é um caminho de emergência, não um atalho: cada uso abre uma issue de
-pós-morte, com prazo.
+pós-mortem, com prazo.
 
 ```mermaid
 flowchart LR
@@ -13,7 +13,7 @@ flowchart LR
     C --> D[workflow hermes-quebra-vidro]
     D --> E[issue quebra-vidro: sha7 título<br/>etiqueta hermes:quebra-vidro]
     D --> F[aviso no Teams]
-    E --> G[4 horas: voltar ao normal<br/>48 horas: pós-morte]
+    E --> G[4 horas: voltar ao normal<br/>48 horas: pós-mortem]
 ```
 
 ## O que acontece em cada uso
@@ -23,8 +23,8 @@ No push da branch padrão, o workflow `hermes-quebra-vidro` olha cada commit que
 | Como o commit entrou | Resultado |
 |---|---|
 | PR com o `Hermes CI` **verde** no último commit | nada (caminho normal) |
-| PR com o `Hermes CI` vermelho, pendente ou ausente | issue de pós-morte |
-| Sem PR (push direto) | issue de pós-morte |
+| PR com o `Hermes CI` vermelho, pendente ou ausente | issue de pós-mortem |
+| Sem PR (push direto) | issue de pós-mortem |
 
 A issue:
 
@@ -32,8 +32,8 @@ A issue:
 - fica com **quem fez o merge** (ou o push). Bot, ou pessoa sem acesso, não recebe issue: ela
   abre sem responsável e cita a pessoa no texto;
 - traz os prazos: **4 horas** para voltar ao normal (o próximo PR entra com o `Hermes CI` verde)
-  e **48 horas** para o pós-morte;
-- traz as perguntas do pós-morte: o que aconteceu, por que o Hermes não serviu, o que foi feito e
+  e **48 horas** para o pós-mortem;
+- traz as perguntas do pós-mortem: o que aconteceu, por que o Hermes não serviu, o que foi feito e
   o que muda para não precisar de novo;
 - é **uma por commit**: rodar o workflow de novo acha a issue que já existe (aberta ou fechada) e
   não abre outra.
@@ -85,7 +85,7 @@ O plano mostra:
 - `pendente time hermes-emergencia`: o time não existe. O ruleset fica **sem** bypass até você
   criar o time e rodar de novo;
 - `pendente <repo> quebra-vidro`: falta o caller `.github/workflows/hermes-quebra-vidro.yml`
-  no repositório. Sem ele, o bypass passa **sem** issue de pós-morte.
+  no repositório. Sem ele, o bypass passa **sem** issue de pós-mortem.
 
 ### 4. Ponha o caller em cada repositório
 
@@ -101,7 +101,7 @@ permissions:
   contents: read
   pull-requests: read
   statuses: read
-  issues: write   # issue de pós-morte
+  issues: write   # issue de pós-mortem
 jobs:
   quebra-vidro:
     uses: <org>/hermes-engine/.github/workflows/quebra-vidro.yml@hermes/vX.Y.Z
@@ -123,7 +123,7 @@ O robô de bump troca a versão deste caller junto com os outros.
    "tente de novo" (ADR 0032). Tente de novo primeiro.
 2. Faça o merge com bypass só do que não pode esperar.
 3. Abra a issue `quebra-vidro: ...` que chegou para você e cumpra os prazos: em até 4 horas a
-   main volta ao caminho normal; em até 48 horas o pós-morte está respondido e a issue fechada.
+   main volta ao caminho normal; em até 48 horas o pós-mortem está respondido e a issue fechada.
 
 ## Limites
 

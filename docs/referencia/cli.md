@@ -6,9 +6,9 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | Comando | O que faz | Precisa de Docker? |
 |---|---|---|
 | `hermes validate` | Valida `hermes.yml`, `.hermes/waivers.yml` e o piso da org | não |
-| `hermes plan --base REV [--head REV] [--why] [--json]` | Diz quais alvos rodam, em que ordem e por quê | não |
+| `hermes plan --base REV [--head REV] [--why] [--json]` | Diz quais targets rodam, em que ordem e por quê | não |
 | `hermes init [--produto X] [--engine-repo O/R] [--engine-ref hermes/vX.Y.Z] [--registry R] [--nivel N] [--modo M] [--dry-run]` | Cria `hermes.yml`, `waivers.yml`, os callers (inclusive o do [quebra-vidro](quebra-vidro.md)) e, com registry (flag ou `--org`), a base do Kustomize (Deployment) de cada target com Dockerfile. O produto vem do `hermes.yml` existente. Nunca sobrescreve | não |
-| `hermes doctor` | Checklist: git, contratos, caller alinhado ao engine, caller da promoção sob demanda (aviso), secrets do Teams nos callers (aviso), alvos | não |
+| `hermes doctor` | Checklist: git, contratos, caller alinhado ao engine, caller da promoção sob demanda (aviso), secrets do Teams nos callers (aviso), targets | não |
 | `hermes novo --spec F --org ORG [--config hermes-org.yml] [--apply] [--issue N --issue-repo O/R] [--saida-md F] [--materializar DIR]` | Cria um repositório (monorepo ou single) pronto para o Hermes e seguro desde o primeiro commit: `hermes.yml`, callers, CODEOWNERS, app mínimo e `Dockerfile` por stack, Kustomize, banco, `Makefile`, Dev Container e skills de IA. Sem `--apply`, só mostra o plano; com ele, cria o repositório, liga push protection e Dependabot e abre o PR de governança no `.github` (ADR 0038). Veja [novo](novo.md). `--apply` requer `GH_TOKEN` | não |
 | `hermes novo-pedido validar\|decidir\|extrair\|concluir` | Pedido de repositório por issue no `.github`, a partir do evento do Actions (workflow `novo-repo.yml`): plano ou erro na issue, `/aprovar` e `/recusar <motivo>` de um admin (quatro olhos), o pedido para o `--apply` e as etiquetas do resultado (ADR 0038, §3). Veja [novo](novo.md#pedido-por-issue-hermes-novo-pedido) | não |
 | `hermes ci [--report F] [--engine-ref R] [--execute] [--gate G]` | No CI: lê o evento (`GITHUB_*`), valida, planeja, grava `hermes-report.json` e o resumo do job. Local: `--base/--head`. Com `--gate politica`, avalia só as regras e grava a saída `gates` (os jobs de gate que rodam). Com `--gate secrets\|sast\|vulnerability\|sca\|sbom\|test\|signature\|build`, roda só esse gate, com o log inteiro em grupos e anotações na linha (ADR 0032) | com `--execute` |
@@ -31,7 +31,7 @@ define os pisos de segurança, os limites de waiver e o engine da org.
 | `hermes setup org ORG --config hermes-org.yml [--apply] [--sem-pat-mesmo-assim]` | Aplica arquivo da org, variables, rulesets e Environments (inclui os das Apps). Sem `--apply`, só mostra o plano. Requer `GH_TOKEN` | não |
 | `hermes politicas auditar --org ORG --catalogo catalogo.yml --regras policy/ --saida DIR [--historico DIR] [--apenas-coletar] [--opa container\|local]` | Coleta o estado da org (só leitura) e avalia as políticas no OPA (ADR 0023). Sai com 0 mesmo com regras não conformes. Requer `GH_TOKEN` | não |
 | `hermes notificar teste [--org F] [--repositorio O/R] [--canal C \| --target ID [--hermes-yml F]]` | Manda um card de exemplo a um canal do Teams para validar a configuração (ADR 0024/0025): `padrao` (`HERMES_TEAMS_WEBHOOK`), o canal `--canal` (`HERMES_TEAMS_CANAIS`) ou o canal que o target `--target` usa pelo `hermes.yml`. Canal sem webhook sai com 2; falha no envio sai com 4 | não |
-| `hermes quebra-vidro [--repo DIR]` | No push da branch padrão (workflow `hermes-quebra-vidro`): abre a issue de pós-morte `quebra-vidro: <sha7> <título>` de cada commit que entrou sem PR ou sem o `Hermes CI` verde no PR, e avisa no Teams. Só age com `governanca.quebra_vidro` no repositório governado; nunca reprova a entrega. Veja [quebra-vidro](quebra-vidro.md) | não |
+| `hermes quebra-vidro [--repo DIR]` | No push da branch padrão (workflow `hermes-quebra-vidro`): abre a issue de pós-mortem `quebra-vidro: <sha7> <título>` de cada commit que entrou sem PR ou sem o `Hermes CI` verde no PR, e avisa no Teams. Só age com `governanca.quebra_vidro` no repositório governado; nunca reprova a entrega. Veja [quebra-vidro](quebra-vidro.md) | não |
 | `hermes-schemas export\|check\|validate` | Gera, confere e valida os contratos | não |
 
 ## `hermes plan`
@@ -44,13 +44,13 @@ Como cada arquivo alterado é classificado:
 
 | Arquivo alterado | Efeito |
 |---|---|
-| `hermes.yml`, `.hermes/*`, `.github/*`, `global.json`, `Directory.*.props`, `nuget.config` | todos os alvos |
-| dentro de um alvo | esse alvo (o mais profundo) e todos os seus dependentes |
+| `hermes.yml`, `.hermes/*`, `.github/*`, `global.json`, `Directory.*.props`, `nuget.config` | todos os targets |
+| dentro de um target | esse target (o mais profundo) e todos os seus dependentes |
 | raiz de bounded context (`apps/<categoria>/<bc>/`, fora dos subtargets) | todos os subtargets do contexto |
 | `docs/*`, `*.md`, `LICENSE`, `infra/*`, `observability/*` | nenhum target |
-| qualquer outro (não mapeado) | todos os alvos (conservador) |
+| qualquer outro (não mapeado) | todos os targets (conservador) |
 
-Os alvos são descobertos pelos marcadores de cada stack:
+Os targets são descobertos pelos marcadores de cada stack:
 
 IDs seguem o padrão de monorepo:
 

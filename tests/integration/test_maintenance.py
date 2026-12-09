@@ -359,6 +359,6 @@ def test_gate_refuses_a_forged_record(repo: Repo) -> None:
     swapped = replace(record.targets["api"], digest=D3)
     assert any("não bate" in p for p in _gate(repo, replace(record, targets={"api": swapped})))
     two = {**record.targets, "web": record.targets["api"]}
-    assert any("só o alvo api" in p for p in _gate(repo, replace(record, targets=two)))
+    assert any("só o target api" in p for p in _gate(repo, replace(record, targets=two)))
     git(repo.root, "update-ref", f"refs/remotes/origin/{BRANCH}", repo.born)
     assert any("não está em" in p for p in _gate(repo, record))

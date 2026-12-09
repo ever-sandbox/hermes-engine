@@ -274,14 +274,14 @@ def released(env: str, releases: Sequence[tuple[str, str, str]]) -> Notice:
 
 
 def break_glass_used(commit: str, actor: str, reason: str, issue_url: str) -> Notice:
-    """Commit que entrou pelo quebra-vidro (ADR 0036): a issue de pós-morte já está aberta."""
+    """Commit que entrou pelo quebra-vidro (ADR 0036): a issue de pós-mortem já está aberta."""
     return Notice(
         NoticeEvent.BREAK_GLASS,
         "Quebra-vidro usado",
         "Um commit entrou na branch padrão sem passar pelo Hermes. Voltar ao normal em até "
-        f"{RESTORE_HOURS} horas; pós-morte em até {POSTMORTEM_HOURS} horas.",
+        f"{RESTORE_HOURS} horas; pós-mortem em até {POSTMORTEM_HOURS} horas.",
         _facts(("Commit", commit), ("Quem", actor), ("Motivo", reason)),
-        links=(("Pós-morte", issue_url),),
+        links=(("Pós-mortem", issue_url),),
     )
 
 

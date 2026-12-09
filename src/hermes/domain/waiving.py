@@ -15,7 +15,7 @@ from hermes.domain.findings import Finding, Severity
 from hermes.domain.governance import WaiverEntry
 from hermes.domain.levels import Gate
 
-__all__ = ["GATE_RULE", "gate_of", "waive", "waive_named"]
+__all__ = ["GATE_RULE", "gate_of", "waive", "waive_named", "waiver_hint"]
 
 GATE_RULE: Mapping[Gate, tuple[str, ...]] = {
     Gate.TEST: ("TST001",),
@@ -28,6 +28,15 @@ GATE_RULE: Mapping[Gate, tuple[str, ...]] = {
     Gate.SIGNATURE: ("SIG001", "SIG002"),
 }
 """Regras dos achados de cada gate executado (a primeira é a do resultado do gate)."""
+
+
+def waiver_hint(name: str, lead: str = "Planejado?") -> str:
+    """Como pedir o waiver ``name``: a quem (PR próprio) e com o quê (dono, motivo, validade)."""
+    return (
+        f"{lead} Abra um PR só com o `.hermes/waivers.yml` (regra `{name}`, com dono, motivo "
+        'e validade); o guia "Pedir um waiver" da documentação mostra o formato.'
+    )
+
 
 _GATE_BY_RULE = {rule: gate for gate, rules in GATE_RULE.items() for rule in rules}
 

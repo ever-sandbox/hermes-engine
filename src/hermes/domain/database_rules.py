@@ -22,6 +22,7 @@ from hermes.domain.changelog import Changelog, ChangeSet
 from hermes.domain.database import LIQUIBASE_ROOT, folder_owner
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.trunk import TrunkMode
+from hermes.domain.waiving import waiver_hint
 
 __all__ = [
     "AUTO_ROLLBACK",
@@ -129,8 +130,8 @@ def _changed(mode: TrunkMode, cs: ChangeSet, why: str = "") -> Finding:
     )
     fix = (
         "Desfaça a alteração e escreva a correção num changeSet novo (id novo). Script que deve "
-        'rodar de novo quando muda (view, procedure)? Use runOnChange="true". Planejado? Peça o '
-        "waiver 'changeset-alterado'."
+        'rodar de novo quando muda (view, procedure)? Use runOnChange="true". '
+        + waiver_hint("changeset-alterado")
     )
     return _finding("DB001", mode, message, fix, f"{cs.path} ({cs.id})")
 
@@ -145,8 +146,8 @@ def _no_rollback(mode: TrunkMode, cs: ChangeSet) -> Finding | None:
     )
     fix = (
         "Escreva como desfazer: <rollback> no XML, 'rollback:' no YAML ou '--rollback' no SQL "
-        "formatado. Não há o que desfazer? Declare o rollback vazio (<rollback/>). Excepcional? "
-        "Peça o waiver 'sem-rollback'."
+        "formatado. Não há o que desfazer? Declare o rollback vazio (<rollback/>). "
+        + waiver_hint("sem-rollback", "Excepcional?")
     )
     return _finding("DB002", mode, message, fix, f"{cs.path} ({cs.id})")
 
@@ -170,7 +171,7 @@ def _destructive(mode: TrunkMode, cs: ChangeSet, sql_texts: Mapping[str, str]) -
     fix = (
         "Expandir e contrair: nesta versão, só acrescente; apague na versão seguinte, num "
         f'changeSet com labels="{POST_LABEL}" (roda depois que a aplicação nova está no ar). '
-        "Com a aprovação do time de banco, peça o waiver 'destrutivo'."
+        + waiver_hint("destrutivo", "Aprovado pelo time de banco?")
     )
     return _finding("DB003", mode, message, fix, f"{cs.path} ({cs.id})")
 
@@ -191,7 +192,7 @@ def _outside(mode: TrunkMode, log: Changelog) -> Iterator[Finding]:
         )
         fix = (
             f"Traga o arquivo para {folder} (com changeSets de id novo) ou faça a mudança no "
-            "target dono dela. Planejado? Peça o waiver 'fora-da-pasta'."
+            "target dono dela. " + waiver_hint("fora-da-pasta")
         )
         yield _finding("DB004", mode, message, fix, log.path)
 
@@ -266,16 +267,12 @@ def missing_base_image(targets: Iterable[str]) -> list[Finding]:
     names = sorted(targets)
     if not names:
         return []
-    message = (
-        f"target(s) com migrações em {LIQUIBASE_ROOT} sem imagem de migração: "
-        f"{', '.join(names)}. Falta banco.imagem_base: sem ela, o build não constrói "
-        "<registry>/<target>-banco e a promoção leva só a aplicação (o Job do banco fica com a "
-        "imagem antiga, ou sem imagem)."
-    )
+    listed = ", ".join(f"`{n}`" for n in names)
+    verb = "tem migrações mas não tem" if len(names) == 1 else "têm migrações mas não têm"
+    message = f"{listed} {verb} imagem de migração: as migrações não vão rodar."
     fix = (
-        "Defina banco.imagem_base no hermes-org.yml (vale para todos os repositórios) ou no "
-        "hermes.yml, com a hermes-liquibase publicada pelo Hermes ou um espelho que o cluster "
-        "alcança, por exemplo `imagem_base: ghcr.io/acme/hermes-liquibase:0.42.0`. Target que "
-        "não deve rodar migração: banco.alvos.<target>.modo: desligado."
+        "Defina `banco.imagem_base` no hermes.yml (ou no hermes-org.yml, para todos os "
+        "repositórios), por exemplo `imagem_base: ghcr.io/acme/hermes-liquibase:0.42.0`. Target "
+        "que não deve rodar migração: `banco.alvos.<target>.modo: desligado`."
     )
     return [Finding("DB006", Severity.WARN, FindingClass.POLICY, message, fix, "hermes.yml")]

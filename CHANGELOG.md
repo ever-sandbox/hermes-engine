@@ -15,7 +15,24 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 
 ### O que muda para você
 
-- Nada ainda.
+- Textos mais diretos onde havia atrito:
+  - **waiver**: as regras TBD e DB dizem como pedir ("abra um PR só com o
+    `.hermes/waivers.yml`, com dono, motivo e validade"), não só "peça o waiver";
+  - **CFG010**: o comando a rodar já vem com a pasta (`kustomize build <pasta>`), sem "exit N",
+    e lembra de não editar à mão o overlay gerado pelo Hermes;
+  - **DB006**: uma frase ("`root` tem migrações mas não tem imagem de migração: as migrações
+    não vão rodar") e o exemplo de `banco.imagem_base`;
+  - **GOV001**: "Primeiro hermes.yml do repositório: este PR usa a versão dele mesmo".
+- Teams: a promoção manual avisa **"Merge pendente: <ambiente>"** (quem faz: qualquer pessoa com
+  escrita); "Aprovação pendente" fica para produção e candidata. O rodapé do card não mostra mais
+  o nome interno do evento, e "o autor não conta" virou "qualquer aprovador, exceto quem abriu o
+  PR".
+- CLI em português: `hermes --ajuda` (ou `-h`/`--help`) descreve todos os comandos, e os erros
+  de argumento saem traduzidos. Fora de um clone, `✗ config: esta pasta não é um repositório
+  git` (em vez do erro cru do git), e todo erro diz onde ler o código de saída.
+- `hermes doctor` não marca mais ✓ no que não tem o que conferir: `· teams: pulado (sem
+  caller)`, `· padrão: pulado (sem targets para conferir)`. `hermes ambientes` sem `hermes.yml`
+  diz `CFG002` e o que fazer.
 
 ### Precisa fazer algo?
 

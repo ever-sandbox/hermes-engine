@@ -217,6 +217,10 @@ def test_without_base_image_nothing_is_built_and_db006_warns() -> None:
     assert (builds, missing) == ({}, ("api", "web"))
     (finding,) = missing_base_image(missing)
     assert (finding.rule_id, finding.severity) == ("DB006", Severity.WARN)
-    assert "api, web" in finding.message
+    assert finding.message == (
+        "`api`, `web` têm migrações mas não têm imagem de migração: as migrações não vão rodar."
+    )
     assert "imagem_base" in finding.fix
     assert missing_base_image(()) == []
+    (one,) = missing_base_image(("root",))
+    assert one.message.startswith("`root` tem migrações mas não tem imagem de migração")

@@ -41,9 +41,10 @@ async def validate_overlays(runner: ContainerRunner, overlays: Sequence[str]) ->
             "CFG010",
             Severity.BLOCK,
             FindingClass.VALIDATION,
-            f"{directory}: overlay inválido (exit {result.exit_code}):\n"
+            f"{directory}: overlay inválido (`kustomize build` ou kubeconform recusou):\n"
             + summarize_log(result.log),
-            "Rode `kustomize build` no diretório e corrija o recurso apontado pelo kubeconform.",
+            f"Rode `kustomize build {directory}` localmente; o trecho do log diz o recurso "
+            "inválido. Overlay gerado pelo Hermes? Não edite à mão: rode a promoção de novo.",
             directory,
             waivable=False,
         )

@@ -46,7 +46,9 @@ def _show(args: argparse.Namespace) -> int:
     tree = Worktree(args.repo)
     text = tree.read("hermes.yml")
     if text is None:
-        sys.stderr.write("✗ hermes.yml não encontrado\n")
+        sys.stderr.write(
+            "✗ CFG002 hermes.yml não encontrado. Rode `hermes init` ou use --repo <pasta>.\n"
+        )
         return ExitCode.CONFIG_ERROR
     try:
         config = parse_contract(text, "hermes.yml", HermesRepoConfig)

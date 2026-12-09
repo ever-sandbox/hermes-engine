@@ -55,6 +55,8 @@ def test_invalid_overlay_is_cfg010() -> None:
     findings = asyncio.run(validate_overlays(FakeRunner(dirs[1]), dirs))  # type: ignore[arg-type]
     assert [(f.rule_id, f.location) for f in findings] == [("CFG010", dirs[1])]
     assert "spec.replicas" in findings[0].message
+    assert "exit" not in findings[0].message
+    assert f"Rode `kustomize build {dirs[1]}` localmente" in findings[0].fix
 
 
 def test_deployable_target_needs_a_kustomize_base() -> None:

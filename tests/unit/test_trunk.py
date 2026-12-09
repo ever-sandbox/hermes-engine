@@ -176,3 +176,11 @@ def test_loosening_trunk_is_listed() -> None:
 def test_loosening_trunk_reaches_gov010() -> None:
     base = CycleView(trunk=TrunkPolicy(mode=TrunkMode.BLOCK))
     assert loosened(base, CycleView(), ()) == ["trunk.modo de block para warn"]
+
+
+def test_waiver_hint_says_how_and_where() -> None:
+    found = trunk_findings(TrunkPolicy(), _pr(age_days=5, lines=900))
+    fixes = {f.rule_id: f.fix for f in found}
+    assert "Abra um PR só com o `.hermes/waivers.yml` (regra `branch-longa`" in fixes["TBD001"]
+    assert "(regra `pr-grande`, com dono, motivo e validade)" in fixes["TBD002"]
+    assert "Peça o waiver" not in " ".join(fixes.values())

@@ -45,6 +45,7 @@ from hermes.entrypoints import (
     report_commands,
     signing_commands,
 )
+from hermes.entrypoints.argparse_pt import HermesParser
 from hermes.entrypoints.tokens import engine_identity_problem
 from hermes.services.doctor import run_doctor
 from hermes.services.planning import PlanPolicy, make_plan
@@ -119,17 +120,21 @@ def _doctor(args: argparse.Namespace) -> int:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="hermes", description="Hermes CI/CD")
-    parser.add_argument("--version", action="version", version=f"hermes {__version__}")
-    sub = parser.add_subparsers(dest="command", required=True)
-    commands: dict[str, Callable[[argparse.Namespace], int]] = {
-        "validate": _validate,
-        "plan": _plan,
-        "init": _init,
-        "doctor": _doctor,
+    parser = HermesParser(prog="hermes", description="Hermes CI/CD: gates, entrega e promoção.")
+    parser.add_argument(
+        "--version", action="version", version=f"hermes {__version__}", help="mostra a versão"
+    )
+    sub = parser.add_subparsers(
+        dest="command", required=True, title="comandos", metavar="<comando>"
+    )
+    commands: dict[str, tuple[Callable[[argparse.Namespace], int], str]] = {
+        "validate": (_validate, "confere hermes.yml e contratos da cópia de trabalho"),
+        "plan": (_plan, "o que roda neste PR e por quê (--why, --json)"),
+        "init": (_init, "prepara o repositório para o Hermes (não sobrescreve nada)"),
+        "doctor": (_doctor, "diagnóstico local: configuração, workflow, Apps e Teams"),
     }
-    for name, handler in commands.items():
-        cmd = sub.add_parser(name)
+    for name, (handler, text) in commands.items():
+        cmd = sub.add_parser(name, help=text, description=text)
         cmd.set_defaults(handler=handler)
         cmd.add_argument("--repo", type=Path, default=Path())
         cmd.add_argument("--org", help="caminho do hermes-org.yml (pisos e engine da org)")
@@ -176,6 +181,17 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+_NOT_GIT = "not a git repository"
+_NOT_GIT_TEXT = "esta pasta não é um repositório git; rode dentro do clone ou use --repo <pasta>"
+_EXIT_CODES = 'códigos de saída: veja "Códigos de saída" na referência da documentação'
+
+
+def _fail(kind: str, text: str, code: ExitCode) -> int:
+    """``✗ <tipo>: <o que houve>`` e, abaixo, onde ler o significado do código de saída."""
+    sys.stderr.write(f"✗ {kind}: {text}\n  saída {int(code)}; {_EXIT_CODES}\n")
+    return code
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Executa o comando; erros viram o código de saída documentado."""
     args = _parser().parse_args(argv)
@@ -186,11 +202,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         code: int = args.handler(args)
     except (GitError, GitHubError, ContainerInfraError) as exc:
-        sys.stderr.write(f"✗ infraestrutura: {exc}\n")
-        return ExitCode.INFRASTRUCTURE_ERROR
-    except (ContractError, FileNotFoundError, ValueError) as exc:
-        sys.stderr.write(f"✗ config: {exc}\n")
-        return ExitCode.CONFIG_ERROR
+        if _NOT_GIT in str(exc):
+            return _fail("config", _NOT_GIT_TEXT, ExitCode.CONFIG_ERROR)
+        return _fail("infraestrutura", str(exc), ExitCode.INFRASTRUCTURE_ERROR)
+    except FileNotFoundError as exc:
+        text = f"arquivo não encontrado: {exc.filename}" if exc.filename else str(exc)
+        return _fail("config", text, ExitCode.CONFIG_ERROR)
+    except (ContractError, ValueError) as exc:
+        return _fail("config", str(exc), ExitCode.CONFIG_ERROR)
     return code
 
 

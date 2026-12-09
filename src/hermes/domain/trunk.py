@@ -21,7 +21,7 @@ from hermes.domain.commits import HERMES_BRANCH_PREFIX
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.governance import WaiverEntry
 from hermes.domain.hotfix import HOTFIX_BRANCH_PREFIX
-from hermes.domain.waiving import waive_named
+from hermes.domain.waiving import waive_named, waiver_hint
 
 __all__ = [
     "DEFAULT_IGNORE",
@@ -198,7 +198,7 @@ def _long_branch(policy: TrunkPolicy, pr: PrShape) -> Finding | None:
     fix = (
         "Integre na main em pedaços menores, pelo menos a cada "
         f"{policy.max_days} dia(s): o que não está pronto vai escondido atrás de uma feature "
-        "flag. Planejado (ex.: migração grande)? Peça o waiver 'branch-longa'."
+        "flag. " + waiver_hint("branch-longa", "Planejado (ex.: migração grande)?")
     )
     message = f"branch com {pr.age_days} dias; o limite é {policy.max_days}"
     return _finding("TBD001", policy.mode, message, fix, f"branch {pr.branch}")
@@ -210,7 +210,7 @@ def _big_pr(policy: TrunkPolicy, pr: PrShape) -> Finding | None:
     fix = (
         "Divida o PR em partes que entram sozinhas (refatoração antes, comportamento depois) ou "
         "entregue atrás de uma feature flag. Arquivo gerado? Liste em 'trunk.ignorar'. "
-        "Planejado? Peça o waiver 'pr-grande'."
+        + waiver_hint("pr-grande")
     )
     message = f"PR com {pr.lines} linhas alteradas; o limite é {policy.max_lines}"
     return _finding("TBD002", policy.mode, message, fix, "PR")

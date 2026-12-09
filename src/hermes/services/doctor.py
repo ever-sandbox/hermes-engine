@@ -38,6 +38,16 @@ class Check:
     ok: bool
     detail: str
     blocking: bool = True
+    skipped: bool = False
+
+
+def _skip(name: str, why: str) -> Check:
+    """Nada a conferir (sem caller, sem targets): nem ✓ nem ✗."""
+    return Check(name, True, f"pulado ({why})", blocking=False, skipped=True)
+
+
+def _no_callers(tree: Worktree) -> bool:
+    return all(tree.read(path) is None for path in CALLER_FILES)
 
 
 def _git(repo: GitRepo) -> Check:
@@ -100,6 +110,8 @@ def _promote_caller(tree: Worktree) -> Check:
 
 def _teams(tree: Worktree) -> Check:
     """Callers que não repassam os secrets do Teams. Não bloqueia: os avisos são opcionais."""
+    if _no_callers(tree):
+        return _skip("teams", "sem caller")
     missing = [
         f"{path} ({', '.join(found)})"
         for path in CALLER_FILES
@@ -113,6 +125,8 @@ def _teams(tree: Worktree) -> Check:
 
 def _app(tree: Worktree) -> Check:
     """Callers que não repassam a chave da App Hermes Entrega. Não bloqueia: há o PAT."""
+    if _no_callers(tree):
+        return _skip("app", "sem caller")
     missing = [
         path
         for path in CALLER_FILES
@@ -128,11 +142,11 @@ def _targets(tree: Worktree) -> Check:
     try:
         targets = discover_targets(tree.list_files())
     except ValueError as exc:
-        return Check("alvos", False, str(exc))
+        return Check("targets", False, str(exc))
     if not targets:
-        detail = "nenhum alvo encontrado (.csproj, pom.xml, build.gradle, angular.json)"
-        return Check("alvos", False, detail, blocking=False)
-    return Check("alvos", True, ", ".join(f"{t.id} ({t.stack})" for t in targets))
+        detail = "nenhum target encontrado (.csproj, pom.xml, build.gradle, angular.json)"
+        return Check("targets", False, detail, blocking=False)
+    return Check("targets", True, ", ".join(f"{t.id} ({t.stack})" for t in targets))
 
 
 _STANDARD_ROOTS = ("apps/", "shared/libraries/")
@@ -143,6 +157,8 @@ def _layout(tree: Worktree) -> Check:
         targets = discover_targets(tree.list_files())
     except ValueError as exc:
         return Check("padrão", False, str(exc))
+    if not targets:
+        return _skip("padrão", "sem targets para conferir")
     outside = [t.path or "." for t in targets if not t.path.startswith(_STANDARD_ROOTS)]
     if outside:
         detail = f"targets fora de apps/<categoria>/ ou shared/libraries/: {', '.join(outside)}"
@@ -156,6 +172,8 @@ def _bases(tree: Worktree) -> Check:
         targets = discover_targets(files)
     except ValueError as exc:
         return Check("kustomize", False, str(exc))
+    if not targets:
+        return _skip("kustomize", "sem targets para conferir")
     present = set(files)
     missing = targets_without_base([t.id for t in targets if t.dockerfile in present], files)
     if missing:

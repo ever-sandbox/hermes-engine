@@ -91,7 +91,7 @@ def test_card_for_every_event(notice: Notice) -> None:
     titles = [a["title"] for a in card["actions"]]
     assert "Abrir PR" in titles
     assert titles[-1] == "Ver execução"
-    assert notice.event in card["body"][-1]["text"]
+    assert "evento" not in card["body"][-1]["text"]  # o enum cru não aparece para o leitor
 
 
 def test_card_facts_skip_empty_and_cut_long_values() -> None:

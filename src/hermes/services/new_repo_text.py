@@ -18,7 +18,7 @@ __all__ = [
 ]
 
 SECURITY_PLAN = (
-    "repositório {visibilidade}, sem auto-init, com um commit só na main",
+    "repositório {visibilidade}, com auto-init e o conteúdo num commit normal por cima, sem force",
     "merge só por squash (título e corpo do PR), auto-merge e apagar a branch no merge",
     "secret scanning com push protection",
     "alertas do Dependabot e correções automáticas de segurança",

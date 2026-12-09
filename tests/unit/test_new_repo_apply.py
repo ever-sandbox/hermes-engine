@@ -13,7 +13,12 @@ from hermes.contracts.new_repo import NewRepoSpec
 from hermes.entrypoints import new_repo_commands
 from hermes.entrypoints.cli import main
 from hermes.services.new_repo import build_tree
-from hermes.services.new_repo_apply import BOOTSTRAP_MESSAGE, COMMIT_MESSAGE, apply_new_repo
+from hermes.services.new_repo_apply import (
+    BOOTSTRAP_MESSAGE,
+    COMMIT_MESSAGE,
+    INITIAL_MESSAGE,
+    apply_new_repo,
+)
 from hermes.services.new_repo_context import NewRepoContext
 from hermes.services.org_setup import PRIVATE_PLAN_DETAIL
 
@@ -44,7 +49,8 @@ class FakeGitHub(GitHubClient):
             comments=[],
             teams=set(teams),
             writes=[],
-            refuse_force=False,
+            moves=[],
+            hidden_reads=0,
         )
 
     # ------------------------------------------------------------------ leitura
@@ -64,7 +70,11 @@ class FakeGitHub(GitHubClient):
             return self._ref(slug, repo, "/".join(rest[3:]))
         if rest[:2] == ["git", "commits"]:
             commit = self.commits[rest[2]]
-            return {"message": commit["message"], "tree": {"sha": "t-" + rest[2]}}
+            return {
+                "message": commit["message"],
+                "tree": {"sha": "t-" + rest[2]},
+                "parents": [{"sha": p} for p in commit["parents"]],
+            }
         if rest[0] == "contents":
             text = repo["files"].get("/".join(rest[1:])) if repo["head"] else None
             return None if text is None else {"sha": "s", "content": _b64(text)}
@@ -76,6 +86,10 @@ class FakeGitHub(GitHubClient):
 
     def _ref(self, slug: str, repo: dict[str, Any], branch: str) -> Any:
         if branch == "main":
+            if self.hidden_reads:  # auto-init ainda não apareceu
+                self.hidden_reads -= 1
+                msg = "HTTP 409 Git Repository is empty."
+                raise GitHubError(msg, 409)
             if repo["head"] is None:
                 msg = "HTTP 409 Git Repository is empty."
                 raise GitHubError(msg, 409)
@@ -92,7 +106,7 @@ class FakeGitHub(GitHubClient):
         parts = path.strip("/").split("/")
         if parts[:3] == ["orgs", "acme", "repos"]:
             slug = f"acme/{data['name']}"
-            self.repos[slug] = {"files": {}, "head": None, "msg": None, "created": data}
+            self._create_repo(slug, data)
             return {"html_url": f"https://github.com/{slug}", "default_branch": "main"}
         slug, rest = "/".join(parts[1:3]), parts[3:]
         repo = self.repos[slug]
@@ -139,15 +153,24 @@ class FakeGitHub(GitHubClient):
             return {}
         return {}
 
+    def _create_repo(self, slug: str, data: dict[str, Any]) -> None:
+        self.repos[slug] = {"files": {}, "head": None, "msg": None, "created": data}
+        if data.get("auto_init"):  # o GitHub grava o README num commit sem pai
+            sha = f"c{len(self.commits)}"
+            files = {"README.md": f"# {data['name']}\n"}
+            self.commits[sha] = {"files": files, "message": INITIAL_MESSAGE, "parents": []}
+            self.repos[slug].update(head=sha, files=files)
+
     def _move(self, slug: str, repo: dict[str, Any], branch: str, data: dict[str, Any]) -> Any:
         if branch != "main":
             self.refs[(slug, branch)] = data["sha"]
             return {}
-        if data["force"] and self.refuse_force:
+        self.moves.append(data)
+        if data["force"]:
             msg = "HTTP 422 force push bloqueado por regra da org"
             raise GitHubError(msg, 422)
         new = self.commits[data["sha"]]
-        assert data["force"] or new["parents"] == [repo["head"]]
+        assert new["parents"] == [repo["head"]], "não é fast-forward"
         repo.update(head=data["sha"], files=new["files"])
         return {}
 
@@ -176,8 +199,10 @@ SPEC = NewRepoSpec.model_validate(
 TREE = build_tree(SPEC, NewRepoContext("acme", "acme/hermes-engine", "0.43.0", "ghcr.io/acme"))
 
 
-def _apply(gh: FakeGitHub) -> Any:
-    return apply_new_repo(gh, SPEC, "acme", TREE, lambda missing: f"faltam {list(missing)}")
+def _apply(gh: FakeGitHub, sleeps: list[float] | None = None) -> Any:
+    pauses = [] if sleeps is None else sleeps
+    body = lambda missing: f"faltam {list(missing)}"  # noqa: E731
+    return apply_new_repo(gh, SPEC, "acme", TREE, body, pauses.append)
 
 
 def test_creates_secure_repo_with_one_commit_and_governance_pr() -> None:
@@ -185,10 +210,13 @@ def test_creates_secure_repo_with_one_commit_and_governance_pr() -> None:
     applied = _apply(gh)
     repo = gh.repos["acme/acme-pedidos"]
     assert repo["created"]["visibility"] == "private"
-    assert repo["created"]["auto_init"] is False
+    assert repo["created"]["auto_init"] is True
     assert repo["created"]["allow_merge_commit"] is False
-    assert repo["files"] == TREE
-    assert gh.history("acme/acme-pedidos") == [COMMIT_MESSAGE]
+    assert repo["files"] == TREE  # a árvore inteira: o README do auto-init dá lugar ao nosso
+    assert repo["files"]["README.md"] != "# acme-pedidos\n"
+    assert gh.history("acme/acme-pedidos") == [COMMIT_MESSAGE, INITIAL_MESSAGE]
+    assert [m["force"] for m in gh.moves] == [False]
+    assert applied.commit == repo["head"]
     writes = {(m, p.split("/acme-pedidos", 1)[-1]) for m, p in gh.writes}
     assert ("PUT", "/vulnerability-alerts") in writes
     assert ("PUT", "/automated-security-fixes") in writes
@@ -211,13 +239,46 @@ def test_rerun_continues_without_touching_what_is_done() -> None:
     assert not any(p.endswith("/repos") or "/git/" in p for _, p in gh.writes[writes:])
 
 
-def test_rerun_after_failure_mid_bootstrap_finishes_the_commit() -> None:
+def test_rerun_after_failure_before_the_commit_finishes_it() -> None:
+    gh = FakeGitHub()
+    gh.call("POST", "/orgs/acme/repos", {"name": "acme-pedidos", "auto_init": True})  # caiu aqui
+    _apply(gh)
+    assert gh.repos["acme/acme-pedidos"]["files"] == TREE
+    assert gh.history("acme/acme-pedidos") == [COMMIT_MESSAGE, INITIAL_MESSAGE]
+
+
+def test_rerun_after_the_commit_does_not_duplicate_it() -> None:
+    gh = FakeGitHub()
+    _apply(gh)
+    _apply(gh)
+    assert gh.history("acme/acme-pedidos") == [COMMIT_MESSAGE, INITIAL_MESSAGE]
+    assert len(gh.moves) == 1
+
+
+def test_waits_for_the_auto_init_branch() -> None:
+    gh, sleeps = FakeGitHub(), []
+    gh.hidden_reads = 2
+    _apply(gh, sleeps)
+    assert sleeps == [1.0, 2.0]
+    assert gh.history("acme/acme-pedidos") == [COMMIT_MESSAGE, INITIAL_MESSAGE]
+
+
+def test_empty_repo_from_an_older_version_gets_an_initial_commit_first() -> None:
+    gh = FakeGitHub()
+    gh.repos["acme/acme-pedidos"] = {"files": {}, "head": None, "msg": None, "created": {}}
+    _apply(gh)
+    assert gh.repos["acme/acme-pedidos"]["files"] == TREE
+    assert gh.history("acme/acme-pedidos") == [COMMIT_MESSAGE, BOOTSTRAP_MESSAGE]
+    assert [m["force"] for m in gh.moves] == [False]
+
+
+def test_rerun_after_older_bootstrap_finishes_the_commit() -> None:
     gh = FakeGitHub()
     gh.repos["acme/acme-pedidos"] = {"files": {}, "head": None, "msg": None, "created": {}}
     gh.write_file("acme/acme-pedidos", "README.md", "x", BOOTSTRAP_MESSAGE)  # caiu depois disso
     _apply(gh)
     assert gh.repos["acme/acme-pedidos"]["files"] == TREE
-    assert gh.history("acme/acme-pedidos") == [COMMIT_MESSAGE]
+    assert gh.history("acme/acme-pedidos") == [COMMIT_MESSAGE, BOOTSTRAP_MESSAGE]
 
 
 def test_never_overwrites_a_repo_with_other_content() -> None:
@@ -227,15 +288,18 @@ def test_never_overwrites_a_repo_with_other_content() -> None:
     with pytest.raises(ValueError, match="não foi criado pelo Hermes"):
         _apply(gh)
     assert gh.repos["acme/acme-pedidos"]["files"] == {"README.md": "meu"}
+    assert gh.moves == []
 
 
-def test_org_rule_against_force_keeps_both_commits() -> None:
+def test_never_overwrites_work_on_top_of_the_initial_commit() -> None:
     gh = FakeGitHub()
-    gh.refuse_force = True
-    applied = _apply(gh)
-    assert gh.repos["acme/acme-pedidos"]["files"] == TREE
-    assert gh.history("acme/acme-pedidos") == [COMMIT_MESSAGE, BOOTSTRAP_MESSAGE]
-    assert any("2 commits" in w for w in applied.warnings)
+    gh.call("POST", "/orgs/acme/repos", {"name": "acme-pedidos", "auto_init": True})
+    init = gh.repos["acme/acme-pedidos"]["head"]
+    gh.commits["cx"] = {"files": {"a.txt": "x"}, "message": INITIAL_MESSAGE, "parents": [init]}
+    gh.repos["acme/acme-pedidos"].update(head="cx", files={"a.txt": "x"})
+    with pytest.raises(ValueError, match="não foi criado pelo Hermes"):
+        _apply(gh)
+    assert gh.moves == []
 
 
 def test_repo_already_in_governance_opens_no_pr() -> None:

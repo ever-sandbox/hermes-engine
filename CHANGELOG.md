@@ -15,7 +15,7 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 
 ### O que muda para você
 
-Nada nos repositórios de produto: a mudança é no próprio engine.
+Nada nos repositórios de produto. No próprio engine:
 
 - **O engine audita o próprio quebra-vidro.** O caller `hermes-quebra-vidro` do engine chama o
   workflow `quebra-vidro.yml` deste repositório por caminho relativo (`uses: ./…`). Nesse caso o
@@ -24,9 +24,19 @@ Nada nos repositórios de produto: a mudança é no próprio engine.
   `Hermes CI` no head do PR: é o que a auditoria do quebra-vidro lê. Sem ele, todo merge do engine
   abriria uma issue de pós-mortem.
 
+### Correções
+
+- **`hermes novo --apply` não move mais a `main` com `force`.** O repositório novo é criado com
+  auto-init (o GitHub grava o `Initial commit`) e o conteúdo gerado entra num commit normal por
+  cima dele, com a árvore inteira (o `README.md` do auto-init dá lugar ao do Hermes). Antes, o
+  Hermes gravava um commit provisório e trocava a `main` à força; numa org que proíbe force push,
+  ficavam dois commits e um aviso. Rodar de novo continua sem duplicar o commit (ADR 0038, adendo
+  de 09/12/2026).
+
 ### Precisa fazer algo?
 
-Nada.
+Nada. O histórico de um repositório novo passa a ter dois commits (`Initial commit` e
+`chore: repositório criado pelo Hermes`).
 
 ## v0.46.0 (09/12/2026)
 

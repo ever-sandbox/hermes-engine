@@ -23,7 +23,10 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 
 ### Correções
 
-- Nada ainda.
+- O comentário do Hermes no PR grande demais para o GitHub não sai mais quebrado: o corte é
+  feito por bloco (nunca no meio de um trecho de log recolhido, de uma tabela ou de um bloco de
+  código). Saem primeiro as partes recolhidas, do fim para o começo, e um aviso aponta o
+  relatório completo no job.
 
 ## v0.43.1 (09/12/2026)
 

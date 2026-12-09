@@ -9,6 +9,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
+from hermes.domain.markdown_fit import fit_blocks, split_blocks
+
 __all__ = [
     "BODY_LIMIT",
     "DEFAULT_BRAND",
@@ -115,11 +117,30 @@ def document(
     kicker: str | None = None,
     note: str | None = None,
 ) -> str:
-    """Cabeçalho + seções + rodapé, dentro do limite de tamanho do GitHub."""
-    parts = [header(brand, title, kicker), *(s.strip() for s in sections if s.strip())]
-    text = "\n\n".join([*parts, footer(brand, note)]) + "\n"
+    """Cabeçalho + seções + rodapé, dentro do limite de tamanho do GitHub.
+
+    Se passar do limite, sai bloco inteiro (nunca o meio de um ``<details>``, de uma tabela ou
+    de um bloco de código), primeiro os recolhidos, e um aviso aponta o relatório completo.
+    """
+    head, tail = header(brand, title, kicker), footer(brand, note)
+    blocks = [b for s in sections if s.strip() for b in split_blocks(s)]
+    text = "\n\n".join([head, *blocks, tail]) + "\n"
     if len(text) <= BODY_LIMIT:
         return text
-    cut = "\n\n_(conteúdo truncado: veja o relatório completo na execução)_\n\n"
-    tail = footer(brand, note) + "\n"
-    return text[: BODY_LIMIT - len(cut) - len(tail)] + cut + tail
+    cut = _cut_notice(brand, 999)
+    budget = BODY_LIMIT - len(head) - len(tail) - len(cut) - 8
+    kept, dropped = fit_blocks(blocks, budget)
+    return "\n\n".join([head, *kept, _cut_notice(brand, dropped), tail]) + "\n"
+
+
+def _cut_notice(brand: Brand, dropped: int) -> str:
+    where = (
+        f"[relatório completo no job]({brand.run_url})"
+        if brand.run_url
+        else ("relatório completo no job da execução")
+    )
+    return alert(
+        Alert.NOTE,
+        f"**Texto encurtado:** o GitHub aceita até 65.536 caracteres e {dropped} parte(s) "
+        f"ficaram de fora (primeiro as recolhidas). Veja o {where}.",
+    )

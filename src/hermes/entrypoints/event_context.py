@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes import __version__
-from hermes.adapters.git import GitRepo
+from hermes.adapters.git import GitError, GitRepo
 from hermes.adapters.github import GitHubError, client_from_env
 from hermes.adapters.yaml_loader import ContractError, load_contract, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig, Identity
@@ -67,7 +67,20 @@ def event_facts(args: argparse.Namespace) -> EventFacts:
     facts = facts_from_event(name, payload, os.environ["GITHUB_SHA"])
     if facts.event == "merge_group" and facts.pr_number is not None:
         return _with_queued_pr(facts)
+    if facts.event == "push" and facts.base_sha and not _known(args, facts.base_sha):
+        # O "before" sumiu do histórico (ex.: o commit provisório que o ``hermes novo`` troca
+        # pelo commit único da main): vale como primeiro push, com todos os targets.
+        return replace(facts, base_sha=None)
     return facts
+
+
+def _known(args: argparse.Namespace, sha: str) -> bool:
+    """O commit existe no clone? (``before`` de push pode não existir mais)"""
+    try:
+        GitRepo(args.repo).resolve(sha)
+    except GitError:
+        return False
+    return True
 
 
 def _with_queued_pr(facts: EventFacts) -> EventFacts:

@@ -4,7 +4,7 @@
 apps/<categoria>/<target>/          target direto            → ID <target>
 apps/<categoria>/<bc>/<subtarget>/  subtarget de um contexto → ID <bc>-<subtarget>
 shared/libraries/<lib>/             biblioteca compartilhada → ID <lib>
-infra/kubernetes/kustomize/<ID>/    base/ e overlays/{dev,homolog,prod}/ de cada target
+infra/kubernetes/kustomize/<ID>/    base/ e overlays/<ambiente>/ (prod nasce na 1ª promoção)
 infra/database/liquibase/<ID>/      migrações do target (quando tem banco)
 ```
 

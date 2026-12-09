@@ -1,3 +1,7 @@
+import argparse
+import json
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -10,6 +14,7 @@ from hermes.domain.ci_event import (
     queue_pr_number,
 )
 from hermes.domain.org_setup import GovernanceSpec, contains, desired_ruleset
+from hermes.entrypoints.event_context import event_facts
 
 A, B = "a" * 40, "b" * 40
 
@@ -135,3 +140,25 @@ def test_fork_branch_never_looks_like_a_hermes_branch() -> None:
     assert branch(name, None) == f"fork:{name}"  # fork apagado
     # A declaração de hotfix tem regras próprias (HOT001 a HOT005) e continua valendo em fork.
     assert branch("hotfix/login", fork) == "hotfix/login"
+
+
+def test_push_whose_before_left_the_history_is_a_first_push(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """O commit provisório do ``hermes novo`` some da main: o primeiro push roda tudo."""
+
+    def git(*args: str) -> str:
+        done = subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
+        return done.stdout.decode().strip()
+
+    git("init", "-q")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "a")
+    head = git("rev-parse", "HEAD")
+    event = tmp_path.parent / "event.json"
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_SHA", head)
+    args = argparse.Namespace(repo=tmp_path)
+    for before, expected in ((A, None), (head, head)):
+        event.write_text(json.dumps({"before": before, "ref": "refs/heads/main"}))
+        assert event_facts(args).base_sha == expected

@@ -5,13 +5,13 @@ Idempotente: rodar de novo só mostra "ok". Valores de secrets nunca passam por 
 """
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from functools import partial
 from typing import Any
 
-from hermes.adapters.github import GitHubClient
+from hermes.adapters.github import GitHubClient, GitHubError
 from hermes.adapters.worktree import read_template
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig
@@ -48,10 +48,12 @@ from hermes.services.setup_step import Step
 __all__ = [
     "MERGE_SETTINGS",
     "ORG_FILE",
+    "PRIVATE_PLAN_DETAIL",
     "SECURITY_FEATURES",
     "Step",
     "apply_steps",
     "plan_setup",
+    "rulesets_blocked_by_plan",
 ]
 
 ORG_FILE = "hermes-org.yml"
@@ -344,6 +346,24 @@ class _Plan:
             self.not_ready.append(repo)
 
 
+PRIVATE_PLAN_DETAIL = (
+    "repositório privado num plano sem rulesets (GitHub Free): ruleset hermes-main, fila de "
+    "merge, environments e secret scanning não se aplicam; torne o repositório público ou "
+    "use GitHub Team/Enterprise"
+)
+
+
+def rulesets_blocked_by_plan(gh: GitHubClient, repo: str, info: Mapping[str, Any]) -> bool:
+    """Repositório privado cujo plano da org não tem rulesets (o GitHub responde 403)."""
+    if not info.get("private"):
+        return False
+    try:
+        gh.get(f"/repos/{repo}/rulesets")
+    except GitHubError as exc:
+        return exc.status == 403 and "public" in str(exc)
+    return False
+
+
 def _repo_steps(gh: GitHubClient, repo: str, gov: _Gov, plan: _Plan) -> None:
     info = gh.get(f"/repos/{repo}")
     if info is None:
@@ -352,6 +372,10 @@ def _repo_steps(gh: GitHubClient, repo: str, gov: _Gov, plan: _Plan) -> None:
     if not gh.get(f"/repos/{repo}/branches"):
         detail = "repositório vazio; rode de novo depois do primeiro push"
         plan.steps.append(Step("pular", repo, detail))
+        return
+    if rulesets_blocked_by_plan(gh, repo, info):
+        # Um repo nessas condições não derruba a governança dos outros (exit 4 antes).
+        plan.steps += [_merge_settings(gh, repo, info), Step("pendente", repo, PRIVATE_PLAN_DETAIL)]
         return
     config = _repo_config(gh, repo)
     spec, note = _repo_spec(gh, repo, gov, config)

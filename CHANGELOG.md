@@ -11,6 +11,31 @@ para o dev do time, não para quem mantém o engine. Cada versão diz:
 A seção de cada versão vira o texto da Release do engine. Uma versão nova chega ao seu
 repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse PR.
 
+## v0.43.3 (09/12/2026)
+
+### O que muda para você
+
+- **Registry padrão vem da org.** Sem a variable `HERMES_REGISTRY`, o `hermes ci` usa o
+  `registry` do `hermes-org.yml` e, sem ele, `ghcr.io/<dono do repositório>` (em minúsculas).
+  Antes, sem a variable, a imagem era construída mas não publicada, e a entrega não saía.
+- **`hermes novo` usa o espelho da org para o banco.** Se o `hermes-org.yml` define
+  `banco.imagem_base`, o `hermes.yml` do repositório criado (e o `compose.yaml`) usa esse valor;
+  sem ele, continua a `ghcr.io/<dono do engine>/hermes-liquibase:<versão>`.
+- **Secret scanning em repositório privado ou interno com GitHub Advanced Security.** O
+  `hermes setup org` e o `hermes novo --apply` ligam também a Advanced Security do repositório
+  quando a org tem a licença (a API traz o campo `advanced_security`) e ela está desligada: sem
+  ela, o GitHub não liga a varredura de segredos nem o bloqueio no push. Em org que usa só o
+  Secret Protection, tenta de novo sem o campo. Em plano sem rulesets nem GHAS (GitHub Free), o
+  repositório privado continua `pendente`, como na v0.43.2.
+
+### Precisa fazer algo?
+
+- Nada. Numa org nova, confira o `registry` e o `banco.imagem_base` do `hermes-org.yml`.
+
+### Correções
+
+- Repositório de org sem a variable `HERMES_REGISTRY` não fica mais sem publicar imagem.
+
 ## v0.43.2 (09/12/2026)
 
 ### O que muda para você

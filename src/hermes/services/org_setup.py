@@ -52,6 +52,7 @@ __all__ = [
     "SECURITY_FEATURES",
     "Step",
     "apply_steps",
+    "enable_security",
     "plan_setup",
     "rulesets_blocked_by_plan",
 ]
@@ -307,6 +308,25 @@ def _line_ruleset(
 
 
 SECURITY_FEATURES = ("secret_scanning", "secret_scanning_push_protection")
+GHAS = "advanced_security"
+
+
+def enable_security(gh: GitHubClient, repo: str, info: Mapping[str, Any]) -> None:
+    """Liga secret scanning + push protection. Repositório privado ou interno de org com GitHub
+    Advanced Security traz o campo ``advanced_security`` (público e planos sem GHAS, não): ele
+    vai junto, desligado não deixa ligar a varredura. Se a org usa só o Secret Protection (que
+    recusa o campo), tenta de novo sem ele."""
+    wanted = {k: {"status": "enabled"} for k in SECURITY_FEATURES}
+    current = info.get("security_and_analysis") or {}
+    if GHAS in current and (current.get(GHAS) or {}).get("status") != "enabled":
+        try:
+            body = {"security_and_analysis": {GHAS: {"status": "enabled"}, **wanted}}
+            gh.call("PATCH", f"/repos/{repo}", body)
+        except GitHubError:
+            pass
+        else:
+            return
+    gh.call("PATCH", f"/repos/{repo}", {"security_and_analysis": wanted})
 
 
 def _security(gh: GitHubClient, repo: str, info: dict[str, Any]) -> Step:
@@ -315,12 +335,11 @@ def _security(gh: GitHubClient, repo: str, info: dict[str, Any]) -> Step:
     off = [k for k in SECURITY_FEATURES if (current.get(k) or {}).get("status") != "enabled"]
     if not off:
         return Step("ok", f"{repo} segredos", "secret scanning + push protection")
-    body = {"security_and_analysis": {k: {"status": "enabled"} for k in SECURITY_FEATURES}}
     return Step(
         "atualizar",
         f"{repo} segredos",
         f"ligar {', '.join(off)}",
-        partial(gh.call, "PATCH", f"/repos/{repo}", body),
+        partial(enable_security, gh, repo, info),
     )
 
 

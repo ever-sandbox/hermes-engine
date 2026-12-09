@@ -18,6 +18,8 @@ class NewRepoContext:
     """Versão do engine sem o ``v`` (``0.43.0``): fixa o ``engine.ref`` e a ``hermes-liquibase``."""
     registry: str
     docs_url: str = ""
+    liquibase_base: str = ""
+    """``banco.imagem_base`` do ``hermes-org.yml`` (espelho da org); vazio = a do engine."""
 
     @property
     def engine_ref(self) -> str:
@@ -26,7 +28,10 @@ class NewRepoContext:
 
     @property
     def liquibase_image(self) -> str:
-        """``banco.imagem_base``: a ``hermes-liquibase`` publicada com esta versão do engine."""
+        """``banco.imagem_base``: a da org, se o ``hermes-org.yml`` define; senão a
+        ``hermes-liquibase`` publicada com esta versão do engine, no GHCR do dono do engine."""
+        if self.liquibase_base:
+            return self.liquibase_base
         owner = self.engine_repo.split("/", 1)[0].lower()
         return f"ghcr.io/{owner}/hermes-liquibase:{self.engine_version}"
 

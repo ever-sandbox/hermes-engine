@@ -445,7 +445,11 @@ def register(sub: Any) -> None:
     ci.add_argument("--engine-ref", default="local")
     ci.add_argument("--org", help="caminho do hermes-org.yml")
     ci.add_argument("--execute", action="store_true", help="roda testes e scans em contêiner")
-    ci.add_argument("--registry", help="prefixo de imagens; publica só em push no branch padrão")
+    ci.add_argument(
+        "--registry",
+        help="prefixo de imagens (padrão: o do hermes-org.yml ou ghcr.io/<dono do repositório>); "
+        "publica só em push no branch padrão",
+    )
     ci.add_argument(
         "--gate",
         choices=[POLICY_JOB, *(g.value for g in JOB_GATES)],

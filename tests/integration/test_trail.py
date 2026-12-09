@@ -63,7 +63,7 @@ def test_the_code_pr_shows_where_its_change_is_at_every_step(world: World) -> No
     world.deliver("prod")
     _refresh(world)
     assert "prod ✅" in _trail(world)
-    assert "Chegou a produção" in _trail(world)
+    assert "Chegou à produção" in _trail(world)
     assert len(world.hub.comments(PR)) == 1  # um comentário só, atualizado
 
 

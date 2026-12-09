@@ -75,8 +75,7 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 - **Doc de migrações de banco** ([docs/referencia/banco.md](docs/referencia/banco.md)): um
   PreSync que falhou roda de novo a cada commit na `main` (a Application fica `OutOfSync` e cada
   commit é uma revisão nova), segurando a sincronização até o prazo do Job a cada vez; como
-  mitigar. E por que o PR que liga o banco ainda mostra DB006, e por que incluir o componente
-  em produção pede uma sincronização manual.
+  mitigar. E por que o PR que liga o banco ainda mostra DB006.
 
 - **Pedido de repositório por issue no `.github`**
   ([ADR 0038, §3](docs/adr/0038-criacao-de-repositorios.md), [referência](docs/referencia/novo.md#pedido-por-issue-hermes-novo-pedido)).
@@ -88,18 +87,29 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 
 ### Precisa fazer algo?
 
-- Nada para os repositórios existentes. O `hermes novo --apply` usa como `GH_TOKEN` o token da
-  App Hermes Governança, que já tem `administration: write`; o PAT só como reserva, se a org
-  permitir (`governanca.permitir_pat`).
+- **`hermes novo`**: nada a fazer nos repositórios existentes. O `hermes novo --apply` usa
+  como `GH_TOKEN` o token da App Hermes Governança, que já tem `administration: write`; o PAT só
+  como reserva, se a org permitir (`governanca.permitir_pat`).
 - **Admins da org:** para ligar o pedido por issue, rode o `hermes setup org` com o `engine.ref`
   nesta versão (ou a governança diária faz isso): ele instala o caller
   `.github/workflows/hermes-novo-repo.yml` no `.github` e cria as etiquetas `hermes-novo-repo`,
   `aprovado`, `criando`, `pronto`, `recusado` e `invalido`. Confira `administradores` no
   `hermes-org.yml` (quem aprova) e o environment `hermes-governanca` com a chave da App.
+- **Quem usa migrações de banco**: copie de novo `components/liquibase/` do engine para
+  `infra/kubernetes/components/liquibase/` (entra o `versao.yaml`). Com a cópia antiga, o render
+  de produção avisa com **DB007** (`warn`). Ver [docs/referencia/banco.md](docs/referencia/banco.md).
 
 ### Correções
 
-- Nada nesta versão.
+- **A migração roda mesmo quando só ela muda.** O Argo CD só sincroniza quando um recurso
+  acompanhado muda, e os Jobs de migração são hooks, fora da comparação: uma promoção que só
+  trocava o digest de `<target>-banco` (a aplicação igual, como num revert com a imagem do
+  cache) e o PR que incluía o componente num overlay deixavam a Application `Synced`, e a
+  migração não rodava sem uma sincronização manual. O componente `liquibase` agora traz o
+  marcador `<target>-banco-versao`, um `PodTemplate` inerte com o digest da migração: digest
+  novo, ou o componente recém-incluído, deixa a Application `OutOfSync` e a sincronização roda os
+  Jobs, sem reiniciar a aplicação. Promoção, candidata, hotfix e rollback não mudam, e o
+  `hermes novo` já gera o componente com o marcador.
 
 ## v0.42.1 (08/12/2026)
 

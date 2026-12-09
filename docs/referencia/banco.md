@@ -191,22 +191,21 @@ images:
 **Overlay de produção antes do primeiro digest.** Com o componente `liquibase` e sem a entrada
 em `images:`, o render roda `<target>-banco` sem digest e reprova com **CFG011**. Inclua o
 componente em produção depois que a promoção trouxer o digest (a entrada chega mesmo sem o
-componente). **Ao incluir o componente, o Job não roda sozinho**: o PR só acrescenta hooks, e
-o Argo CD não vê diferença nos recursos acompanhados (a Application continua `Synced`). Peça
-uma sincronização manual da Application de produção depois do merge (ou espere a próxima
-promoção da aplicação). Nos outros ambientes, o primeiro build resolve: o Job só roda quando a Application
-sincroniza, e incluir só o componente (hooks) não muda nenhum recurso acompanhado. Se a aplicação
-mudar antes de a promoção trazer o digest de `<target>-banco`, o PreSync roda sem imagem
-(`ImagePullBackOff`) até o prazo, e a aplicação antiga continua no ar.
+componente). O merge que inclui o componente já roda o Job: o marcador `<target>-banco-versao`
+é um recurso novo, a Application fica `OutOfSync` e a sincronização roda o PreSync (veja
+"O marcador", em [O componente `liquibase`](#o-componente-liquibase)). Se a aplicação mudar antes de a promoção trazer
+o digest de `<target>-banco`, o PreSync roda sem imagem (`ImagePullBackOff`) até o prazo, e a
+aplicação antiga continua no ar.
 
 ## O componente `liquibase`
 
-Cria dois Jobs por target:
+Cria dois Jobs por target e um marcador:
 
-| Job | Hook do Argo CD | ChangeSets | Se falhar |
+| Recurso | Hook do Argo CD | ChangeSets | Se falhar |
 |---|---|---|---|
-| `<target>-banco` | `PreSync` | sem o label `pos` | a sincronização para; a versão antiga da aplicação continua no ar |
-| `<target>-banco-pos` | `PostSync` (depois da aplicação saudável) | com o label `pos` | a sincronização fica como falha; a aplicação nova já está no ar |
+| Job `<target>-banco` | `PreSync` | sem o label `pos` | a sincronização para; a versão antiga da aplicação continua no ar |
+| Job `<target>-banco-pos` | `PostSync` (depois da aplicação saudável) | com o label `pos` | a sincronização fica como falha; a aplicação nova já está no ar |
+| PodTemplate `<target>-banco-versao` | nenhum (recurso acompanhado) | — | — |
 
 Os dois têm `hook-delete-policy: BeforeHookCreation` (o Job anterior só some quando a próxima
 sincronização cria o novo, então o log fica para ver), `backoffLimit: 0` (não tenta de novo
@@ -214,6 +213,27 @@ sozinho) e `activeDeadlineSeconds: 900` (15 min).
 
 O Argo CD roda os hooks **em toda sincronização**, inclusive a do `selfHeal`. Não tem problema:
 o Liquibase pula o que já foi aplicado.
+
+### O marcador `<target>-banco-versao`
+
+O Argo CD só sincroniza (e só roda os hooks) quando um recurso **acompanhado** muda, e hook não
+é acompanhado. Sem mais nada, dois casos ficariam `Synced` sem rodar a migração:
+
+- a promoção que só troca o digest de `<target>-banco`, com a aplicação igual (por exemplo, o
+  build de um revert que reaproveita a imagem da aplicação do cache);
+- o PR que inclui o componente num overlay (só acrescenta hooks).
+
+Por isso o componente traz um `PodTemplate` com a imagem de migração. O `images:` do overlay
+grava nele o mesmo digest dos Jobs: digest novo (ou o marcador novo, ao incluir o componente)
+deixa a Application `OutOfSync`, e a sincronização roda o PreSync e o PostSync. `PodTemplate` é
+inerte: nenhum controlador cria pod a partir dele, e a aplicação não reinicia. Nada muda na
+promoção, na candidata, no hotfix nem no rollback: todos já regravam o digest em `images:`.
+
+**Cópia antiga do componente.** O marcador chegou depois da primeira versão do componente.
+Repositório com a cópia sem `versao.yaml` recebe o aviso **DB007** quando o render de produção
+muda: copie de novo `components/liquibase/` do engine para
+`infra/kubernetes/components/liquibase/`. Enquanto isso, depois de uma promoção que só troca a
+migração, sincronize a Application à mão.
 
 **Desligue a nova tentativa automática na Application.** Sem `syncPolicy.retry`, o Argo CD 3
 tenta uma sincronização falha mais 5 vezes (com espera crescente), e o Job do banco roda de novo

@@ -58,6 +58,15 @@ SQL gerado no comentário  ──────▶  imagem banco @sha256:…     �
   de novo e o PreSync falho segura a Application até o prazo do Job (15 min) outra vez (visto no
   ensaio de 08/12). Mitigação: corrigir para a frente ou reverter logo, e um
   `activeDeadlineSeconds` menor em dev.
+- **Um marcador acompanhado** (nota de 09/12, visto no ensaio). Hook não entra na comparação do
+  Argo CD: uma promoção que só troca o digest de `<target>-banco` (aplicação igual, por exemplo
+  num revert com a imagem do cache) e o PR que inclui o componente deixavam a Application
+  `Synced`, sem rodar a migração. O componente traz um `PodTemplate` inerte
+  `<target>-banco-versao` com a imagem de migração: o `images:` do overlay grava nele o mesmo
+  digest dos Jobs, e digest novo (ou o marcador novo) deixa a Application `OutOfSync`. Sem
+  reiniciar a aplicação (uma anotação no pod template do Deployment forçaria um rollout) e sem
+  mudar o engine: promoção, candidata, hotfix e rollback já regravam o digest. Cópia antiga do
+  componente, sem o marcador, recebe o aviso DB007 no render de produção.
 - **Antes e depois.** ChangeSets com o label `pos` rodam num segundo Job, `PostSync`, depois que
   a aplicação nova está saudável: cargas de dados longas e a fase *contract* (item 4). O Job
   `PreSync` roda com `--label-filter='!pos'`, o `PostSync` com `--label-filter=pos`.

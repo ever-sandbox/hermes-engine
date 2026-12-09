@@ -45,6 +45,7 @@ RULE_TITLE: Mapping[str, str] = {
     "DB004": "changelog fora da pasta",
     "DB005": "changelog ilegível",
     "DB006": "migrações sem imagem",
+    "DB007": "migração sem marcador",
     # Entrega e produção
     "ACE001": "aceite pendente",
     "REL001": "liberação alterada",

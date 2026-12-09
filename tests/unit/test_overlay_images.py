@@ -130,3 +130,37 @@ def test_unpinned_migration_in_the_prod_render_explains_where_the_digest_comes_f
     app = image_finding("overlays/prod", APP, "ghcr.io/acme")
     assert app is not None and "migração" not in app.fix
     assert image_finding("overlays/prod", f"{BANCO}@{D1}", "ghcr.io/acme") is None
+
+
+def test_component_render_without_the_marker_warns_and_with_it_does_not() -> None:
+    from hermes.domain.rendered import migration_marker_finding  # noqa: PLC0415
+
+    job = {"kind": "Job", "metadata": {"name": "api-banco", "labels": {"hermes/banco": "pre"}}}
+    marker = {"kind": "PodTemplate", "metadata": {"labels": {"hermes/banco": "versao"}}}
+    app = {"kind": "Deployment", "metadata": {"name": "api"}}
+    found = migration_marker_finding("overlays/prod", [app, job])
+    assert found is not None and found.rule_id == "DB007" and "Synced" in found.message
+    assert migration_marker_finding("overlays/prod", [app, job, marker]) is None
+    assert migration_marker_finding("overlays/prod", [app]) is None  # sem banco, nada a dizer
+
+
+def test_engine_component_carries_the_tracked_marker_with_the_migration_image() -> None:
+    """O componente do engine traz o PodTemplate que muda com o digest de migração (ADR 0037)."""
+    from pathlib import Path  # noqa: PLC0415
+
+    from hermes.adapters.yaml_loader import load_yaml  # noqa: PLC0415
+
+    folder = Path(__file__).parents[2] / "components" / "liquibase"
+    kustomization = load_yaml((folder / "kustomization.yaml").read_text(), "kustomization")
+    assert "versao.yaml" in kustomization["resources"]
+    marker = load_yaml((folder / "versao.yaml").read_text(), "versao.yaml")
+    assert marker["kind"] == "PodTemplate"
+    assert marker["template"]["spec"]["containers"][0]["image"] == "hermes-banco"
+    selected = [
+        (t["select"].get("kind"), path)
+        for r in kustomization["replacements"]
+        for t in r["targets"]
+        for path in t["fieldPaths"]
+    ]
+    assert ("PodTemplate", "template.spec.containers.[name=liquibase].image") in selected
+    assert ("PodTemplate", "metadata.name") in selected

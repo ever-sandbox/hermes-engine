@@ -1,5 +1,8 @@
 # 0018 — Fila de merge reavalia o PR contra a main atual
 
+> **Atualização ([ADR 0040](0040-fila-de-merge-por-repositorio.md), v0.45.0):** cada repositório
+> pode escolher a própria fila no `hermes.yml` (`fila_de_merge`), se a org deixar.
+
 **Contexto.** O check `Hermes CI` de um PR vale para a base que ele viu. Se a `main` muda depois
 (por exemplo, um PR que congela um ambiente em `ciclo.entrega.pausar`), o PR ainda pode ser
 mergeado com o check antigo (ADR 0016, consequências). As saídas eram duas:

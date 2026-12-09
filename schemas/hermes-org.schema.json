@@ -256,7 +256,14 @@
         },
         "fila_de_merge": {
           "default": false,
+          "description": "Fila de merge no ruleset hermes-main (ADR 0018). Padrão dos repos; cada repo pode escolher a sua com fila_de_merge no hermes.yml, se fila_de_merge_no_repo deixar.",
           "title": "Fila De Merge",
+          "type": "boolean"
+        },
+        "fila_de_merge_no_repo": {
+          "default": true,
+          "description": "Repos escolhem a própria fila de merge (fila_de_merge no hermes.yml, ADR 0040). false: vale sempre o fila_de_merge da org.",
+          "title": "Fila De Merge No Repo",
           "type": "boolean"
         },
         "linhas_de_manutencao": {
@@ -700,6 +707,7 @@
         "aprovacoes_minimas": 1,
         "code_owners": true,
         "fila_de_merge": false,
+        "fila_de_merge_no_repo": true,
         "linhas_de_manutencao": false,
         "modo_dev": null,
         "modo_dev_no_repo": false,

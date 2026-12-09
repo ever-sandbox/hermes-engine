@@ -22,9 +22,15 @@ SECURITY_PLAN = (
     "merge só por squash (título e corpo do PR), auto-merge e apagar a branch no merge",
     "secret scanning com push protection",
     "alertas do Dependabot e correções automáticas de segurança",
-    "depois do aceite (merge do PR de governança): ruleset hermes-main com o check Hermes CI, "
-    "fila de merge e environments dev, homolog e prod",
+    "depois do aceite (merge do PR de governança): ruleset hermes-main com o check Hermes CI "
+    "e environments dev, homolog e prod",
 )
+_QUEUE = {
+    None: "fila de merge: a padrão da org (dá para escolher no hermes.yml, fila_de_merge)",
+    True: "fila de merge ligada (fila_de_merge: true no hermes.yml; dá para desligar depois)",
+    False: "fila de merge desligada por enquanto (fila_de_merge: false no hermes.yml; ligue "
+    "depois trocando para true)",
+}
 PLAN_MARKER = "<!-- hermes-novo:plano -->"
 RESULT_MARKER = "<!-- hermes-novo:resultado -->"
 
@@ -41,7 +47,8 @@ def _tree_lines(tree: Mapping[str, str]) -> list[str]:
 
 def _security(spec: NewRepoSpec) -> list[str]:
     return [line.format(visibilidade=spec.visibilidade) for line in SECURITY_PLAN] + [
-        f"hermes.yml: nível {spec.seguranca.nivel}, modo {spec.seguranca.modo}"
+        f"hermes.yml: nível {spec.seguranca.nivel}, modo {spec.seguranca.modo}",
+        _QUEUE[spec.fila_de_merge],
     ]
 
 
@@ -97,8 +104,8 @@ def plan_markdown(spec: NewRepoSpec, org: str, tree: Mapping[str, str]) -> str:
         + "".join(f"- {line}\n" for line in _security(spec))
         + "\n### Aceite\n\n"
         "Um admin da plataforma (que não seja quem pediu) comenta `/aprovar`. O Hermes cria o "
-        "repositório e abre o PR de governança no `.github`; o merge desse PR liga o ruleset e a "
-        "fila de merge.\n\n"
+        "repositório e abre o PR de governança no `.github`; o merge desse PR liga o ruleset (e a "
+        "fila de merge, se ligada).\n\n"
         f"<details><summary>Arquivos ({len(tree)})</summary>\n\n```text\n{files}\n```\n\n"
         "</details>\n"
     )
@@ -116,8 +123,8 @@ def governance_body(spec: NewRepoSpec, org: str, missing: Sequence[str] = ()) ->
         f"Acrescenta `{spec.nome}` a `governanca.repositorios` (repositório criado pelo "
         f"`hermes novo`, pedido por @{spec.pedido_por}).\n\n"
         "O merge deste PR é o aceite: a governança diária (`hermes setup org`) aplica no "
-        "repositório o ruleset `hermes-main` com o check **Hermes CI**, a fila de merge e os "
-        "environments.\n\n"
+        "repositório o ruleset `hermes-main` com o check **Hermes CI**, a fila de merge (a do "
+        "`hermes.yml` do repositório ou, sem ela, a da org) e os environments.\n\n"
         f"**Times do CODEOWNERS:**\n\n{teams}{absent}"
     )
 
@@ -134,7 +141,8 @@ def result_markdown(spec: NewRepoSpec, applied: Applied) -> str:
         f"### O que foi feito\n\n{done}"
         + (f"\n### Avisos\n\n{warnings}" if warnings else "")
         + "\n### Próximos passos\n\n"
-        "1. Faça o merge do PR de governança (liga o ruleset `hermes-main` e a fila de merge).\n"
+        "1. Faça o merge do PR de governança (liga o ruleset `hermes-main` e, se escolhida, a "
+        "fila de merge).\n"
         "2. Clone o repositório e rode `make doctor`.\n"
         "3. Abra o primeiro PR pequeno; o Hermes CI roda nele.\n"
     )

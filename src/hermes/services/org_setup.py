@@ -29,6 +29,7 @@ from hermes.domain.org_setup import (
     desired_ruleset,
     desired_tags_ruleset,
     desired_variables,
+    effective_merge_queue,
 )
 from hermes.services.app_setup import (
     DELIVERY,
@@ -274,6 +275,8 @@ class _Gov:
     """Total acumulado de dias do modo dev de um repo (ADR 0030)."""
     break_glass: bool = False
     """Quebra-vidro ligado na org (ADR 0036): cada repo precisa do caller da auditoria."""
+    repo_queue_allowed: bool = True
+    """Repos escolhem a própria fila de merge no ``hermes.yml`` (ADR 0040)."""
 
 
 def _exhausted(gh: GitHubClient, repo: str, gov: _Gov, declared: bool) -> bool:
@@ -294,7 +297,9 @@ def _repo_spec(
         gov.spec.approvals, until, gov.repo_dev_allowed, gov.today, spent
     )
     note = f"; 0 aprovações (modo desenvolvimento até {active})" if active else ""
-    return replace(gov.spec, approvals=approvals), note
+    own = None if isinstance(config, str) else config.fila_de_merge
+    queue, queue_note = effective_merge_queue(gov.spec.merge_queue, own, gov.repo_queue_allowed)
+    return replace(gov.spec, approvals=approvals, merge_queue=queue), note + queue_note
 
 
 def _line_ruleset(
@@ -462,6 +467,7 @@ def plan_setup(
         config.engine.repo,
         gov.modo_dev_total_dias,
         gov.quebra_vidro is not None,
+        gov.fila_de_merge_no_repo,
     )
     plan = _Plan([], [])
     for name in gov.repositorios:

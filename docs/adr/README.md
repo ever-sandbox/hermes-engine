@@ -44,3 +44,4 @@ aceito não é editado: é substituído por outro.
 | [0037](0037-migracoes-de-banco-no-argo.md) | Migrações de banco (Liquibase) rodadas pelo Argo CD | aceito |
 | [0038](0038-criacao-de-repositorios.md) | Criação de repositórios pelo Hermes (`hermes novo`) | proposto |
 | [0039](0039-imagem-por-repositorio.md) | Imagem com o nome do repositório | aceito |
+| [0040](0040-fila-de-merge-por-repositorio.md) | Fila de merge escolhida pelo repositório | aceito |

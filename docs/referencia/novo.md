@@ -58,6 +58,7 @@ hermes novo --spec novo.json --org ORG [--config hermes-org.yml] [--apply]
 | `alvos[].porta` | porta HTTP do contêiner, 1024 a 65535 (padrão 8080) |
 | `seguranca.nivel` | nomes do engine: `bronze` (padrão), `silver` ou `gold`. `wood` não é oferecido para repositório novo |
 | `seguranca.modo` | `warn` (padrão) ou `block` |
+| `fila_de_merge` | `true` ou `false` (opcional): vai para o `hermes.yml` do repositório. Ausente: a fila da org (`governanca.fila_de_merge`). Dá para começar sem e ligar depois, no `hermes.yml` ([ADR 0040](../adr/0040-fila-de-merge-por-repositorio.md)) |
 | `pedido_por` | login do GitHub de quem pediu |
 
 IDs repetidos (inclusive entre um target direto `loja-api` e o subtarget `api` do contexto

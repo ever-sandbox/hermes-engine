@@ -182,6 +182,19 @@
       "title": "Descricao",
       "type": "string"
     },
+    "fila_de_merge": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Fila de merge do repositório (vai para o hermes.yml; ADR 0040). Ausente: a da org. Dá para começar sem e ligar depois, no hermes.yml.",
+      "title": "Fila De Merge"
+    },
     "nome": {
       "description": "Nome do repositório em kebab-case, 3 a 63 caracteres. No monorepo, o padrão recomendado é <bu>-<vertical>-<produto>.",
       "maxLength": 63,

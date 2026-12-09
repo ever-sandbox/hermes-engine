@@ -927,6 +927,19 @@
     "engine": {
       "$ref": "#/$defs/Engine"
     },
+    "fila_de_merge": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Fila de merge deste repo no ruleset hermes-main (ADR 0040): sobrescreve o governanca.fila_de_merge da org, se a org deixar (fila_de_merge_no_repo). Vale na próxima governança (todo dia ou o workflow hermes-governanca à mão).",
+      "title": "Fila De Merge"
+    },
     "modo_dev": {
       "anyOf": [
         {

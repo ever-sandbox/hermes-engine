@@ -21,6 +21,7 @@ __all__ = [
     "desired_ruleset",
     "desired_tags_ruleset",
     "desired_variables",
+    "effective_merge_queue",
     "ungoverned_finding",
 ]
 
@@ -52,6 +53,18 @@ def _pull_request_rule(spec: GovernanceSpec) -> dict[str, Any]:
             "required_review_thread_resolution": False,
         },
     }
+
+
+def effective_merge_queue(org: bool, repo: bool | None, repo_allowed: bool) -> tuple[bool, str]:
+    """Fila de merge do repo (ADR 0040): a do ``hermes.yml``, se a org deixar; senão, a da org.
+
+    Devolve o valor e a nota do passo da governança (vazia quando vale a da org sem conflito)."""
+    if repo is None or repo == org:
+        return org, ""
+    if not repo_allowed:
+        state = "ligada" if org else "desligada"
+        return org, f"; fila de merge {state} pela org (fila_de_merge do hermes.yml ignorado)"
+    return repo, "; fila de merge " + ("ligada" if repo else "desligada") + " pelo hermes.yml"
 
 
 def _merge_queue_rule() -> dict[str, Any]:

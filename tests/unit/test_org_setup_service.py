@@ -188,6 +188,40 @@ def test_repo_that_spent_its_dev_days_goes_back_to_the_org_minimum(
     assert (approvals, "modo desenvolvimento" in detail) == (1, False)
 
 
+def _queue(org_yml: str, hermes_yml: str) -> tuple[str, bool]:
+    """(detalhe do passo, fila de merge no ruleset que seria criado)."""
+    gh = FakeGitHub(_state(**{"file:acme/app:hermes.yml": hermes_yml}))
+    step = next(s for s in plan_setup(gh, "acme", org_yml, TODAY) if s.target == "acme/app ruleset")
+    assert isinstance(step.apply, partial)
+    return step.detail, any(r["type"] == "merge_queue" for r in step.apply.args[2]["rules"])
+
+
+ORG_QUEUE = ORG_YML.replace("aprovacoes_minimas: 0", "aprovacoes_minimas: 0\n  fila_de_merge: true")
+
+
+def test_repo_inherits_the_org_merge_queue() -> None:
+    for org, wanted in ((ORG_QUEUE, True), (ORG_YML, False)):
+        detail, queue = _queue(org, HERMES_YML)
+        assert (queue, "fila de merge" in detail) == (wanted, False)
+
+
+def test_repo_chooses_its_own_merge_queue() -> None:
+    """ADR 0040: começar sem a fila e ligar depois, só no hermes.yml."""
+    detail, queue = _queue(ORG_QUEUE, HERMES_YML + "fila_de_merge: false\n")
+    assert (queue, "desligada pelo hermes.yml" in detail) == (False, True)
+    detail, queue = _queue(ORG_YML, HERMES_YML + "fila_de_merge: true\n")
+    assert (queue, "ligada pelo hermes.yml" in detail) == (True, True)
+
+
+def test_org_can_keep_the_merge_queue_out_of_the_repo_hands() -> None:
+    locked = ORG_QUEUE.replace(
+        "fila_de_merge: true", "fila_de_merge: true\n  fila_de_merge_no_repo: false"
+    )
+    detail, queue = _queue(locked, HERMES_YML + "fila_de_merge: false\n")
+    assert queue
+    assert "ignorado" in detail
+
+
 def test_secret_scanning_is_turned_on() -> None:
     state = _state()
     state["/repos/acme/app"] = {**state["/repos/acme/app"], "security_and_analysis": None}

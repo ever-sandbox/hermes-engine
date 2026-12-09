@@ -13,7 +13,12 @@ from hermes.domain.ci_event import (
     needs_verdict,
     queue_pr_number,
 )
-from hermes.domain.org_setup import GovernanceSpec, contains, desired_ruleset
+from hermes.domain.org_setup import (
+    GovernanceSpec,
+    contains,
+    desired_ruleset,
+    effective_merge_queue,
+)
 from hermes.entrypoints.event_context import event_facts
 
 A, B = "a" * 40, "b" * 40
@@ -114,6 +119,14 @@ def test_merge_group_knows_the_queued_pr() -> None:
     mg = facts_from_event("merge_group", payload, "x")
     assert (mg.event, mg.pr_number, mg.trusted) == ("merge_group", 42, False)
     assert queue_pr_number("refs/heads/feat/pr-42-x") is None
+
+
+def test_effective_merge_queue() -> None:
+    assert effective_merge_queue(True, None, True) == (True, "")
+    assert effective_merge_queue(True, True, False) == (True, "")
+    assert effective_merge_queue(False, True, True)[0] is True
+    assert effective_merge_queue(True, False, True)[0] is False
+    assert effective_merge_queue(True, False, False)[0] is True
 
 
 def test_merge_queue_tests_one_pr_at_a_time() -> None:

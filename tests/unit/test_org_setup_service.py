@@ -4,11 +4,17 @@ from typing import Any
 
 import pytest
 
+from hermes.adapters.github import GitHubError
 from hermes.adapters.worktree import read_template
 from hermes.domain.dev_mode import DevDeclaration
 from hermes.domain.org_setup import GovernanceSpec, desired_ruleset
 from hermes.services.app_setup import DELIVERY
-from hermes.services.org_setup import apply_steps, plan_setup
+from hermes.services.org_setup import (
+    PRIVATE_PLAN_DETAIL,
+    apply_steps,
+    plan_setup,
+    rulesets_blocked_by_plan,
+)
 from tests.unit.org_fakes import FakeGitHub, org_repo_ready, ready_app
 
 ORG_YML = """version: 1
@@ -190,3 +196,34 @@ def test_secret_scanning_is_turned_on() -> None:
     assert "secret_scanning_push_protection" in step.detail
     assert isinstance(step.apply, partial)
     assert step.apply.args[:2] == ("PATCH", "/repos/acme/app")
+
+
+def test_private_repo_without_rulesets_in_plan_does_not_stop_the_others() -> None:
+    """GitHub Free: repo privado sem rulesets (403) vira pendência, não derruba a org."""
+    refused = GitHubError(
+        "GitHub GET: HTTP 403 Upgrade to GitHub Pro or make this repository public", 403
+    )
+    private = {**_state()["/repos/acme/app"], "name": "fechado", "private": True}
+    gh = FakeGitHub(
+        _state(
+            **{
+                "/repos/acme/fechado": private,
+                "/repos/acme/fechado/branches": [{"name": "main"}],
+                "/repos/acme/fechado/rulesets": refused,
+                "file:acme/fechado:hermes.yml": HERMES_YML,
+            }
+        )
+    )
+    steps = plan_setup(gh, "acme", ORG_YML.replace("[app, vazio, sumido]", "[fechado, app]"))
+    summary = {(s.status, s.target): s.detail for s in steps}
+    assert summary[("pendente", "acme/fechado")] == PRIVATE_PLAN_DETAIL
+    assert ("ok", "acme/fechado merge") in summary
+    assert not any(t.startswith("acme/fechado ") and "ruleset" in t for _, t in summary)
+    assert ("criar", "acme/app ruleset") in summary
+
+
+def test_403_for_lack_of_permission_is_not_taken_as_plan_limit() -> None:
+    refused = GitHubError("GitHub GET: HTTP 403 Resource not accessible by integration", 403)
+    gh = FakeGitHub({"/repos/acme/x/rulesets": refused})
+    assert not rulesets_blocked_by_plan(gh, "acme/x", {"private": True})
+    assert not rulesets_blocked_by_plan(gh, "acme/x", {"private": False})

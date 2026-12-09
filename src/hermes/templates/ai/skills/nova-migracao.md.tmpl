@@ -13,9 +13,12 @@ do target: DB004).
 **Passos**
 
 1. Primeira migração do target? Crie a pasta com o `changelog-master.xml` (copie o cabeçalho de
-   outro target) e, nos overlays `dev` e `homolog` do target, o `banco.yaml` e o componente
-   `../../../../components/liquibase` (veja um target que já tem banco). Em `prod`, inclua o
-   componente só depois que a primeira promoção trouxer o digest da imagem de migração.
+   outro target) e, nos overlays `dev` e `homolog` do target, o `banco.yaml` (troque `target`,
+   `imagem` e `contextos`) e o componente `../../../../components/liquibase` (veja um target que
+   já tem banco). Em `prod`, inclua o `banco.yaml` e o componente só depois que a primeira
+   promoção trouxer o digest da imagem de migração (antes disso, CFG011). Se o repositório tem
+   `compose.yaml`, acrescente o serviço `<ID>-banco` (copie o de outro target) e a linha dele no
+   `make db-migrate` do `Makefile`.
 2. Escreva o changeSet com `id="NNNN-descricao"` (próximo número), `author` (o time) e um
    `<rollback>` quando o Liquibase não sabe desfazer sozinho (`sql`, `update`, `delete`,
    `dropTable`...: DB002).
@@ -23,9 +26,13 @@ do target: DB004).
    no ar. Só acrescente (tabela nova, coluna que aceita nulo, índice). Apagar ou renomear o que a
    versão antiga usa fica para a versão seguinte, num changeSet com `labels="pos"` (DB003).
 4. Nunca altere um changeSet que já está na `main` (DB001): a correção é um changeSet novo.
-5. Teste local: `make local-up` e `make db-migrate`; rode de novo e veja que nada é reaplicado.
-6. O PR mostra o resultado das regras DB001 a DB005; o time de banco revisa (CODEOWNERS de
-   `/infra/database/`).
+5. Teste local: `make db-migrate` (sobe só o PostgreSQL, sem construir as aplicações; a porta
+   5432 do host precisa estar livre); rode de novo e veja que nada é reaplicado. Localmente os
+   changeSets `pos` rodam junto; no cluster, `HERMES_BANCO_LABELS=!pos` no PreSync e `pos` no
+   PostSync.
+6. O Hermes confere DB001 a DB005 no PR e só cita no relatório a regra que reprova (PR limpo não
+   mostra nada de banco além do gate "Imagem de migração"). O time de banco revisa (CODEOWNERS
+   de `/infra/database/`).
 
 **Título do PR:** `feat(<ID>): <o que a migração faz>`.
 

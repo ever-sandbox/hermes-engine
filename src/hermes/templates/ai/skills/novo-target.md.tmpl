@@ -7,35 +7,49 @@ description: Cria um target novo (serviço .NET, Java ou app Angular) no padrão
 **Entradas:** categoria (`backend`, `frontend` ou `services`), nome em kebab-case, bounded context
 (opcional), stack (`dotnet`, `java` ou `angular`), porta HTTP e se tem banco.
 
-**Antes:** o ID é `<nome>` (ou `<bc>-<nome>` num bounded context) e precisa ser único. Confira em
-`infra/kubernetes/kustomize/` que ainda não existe. Um target por PR.
+**Antes:** o ID é `<nome>` (ou `<bc>-<nome>` num bounded context) e precisa ser único no
+repositório **e no registry da org** (a imagem é `@@REGISTRY@@/<ID>`, um nome só para a org
+inteira): confira em `infra/kubernetes/kustomize/` e nos pacotes da org que ainda não existe. A
+porta não pode repetir a de outro target no `compose.yaml`. Um target por PR.
 
 **Passos**
 
 1. Diretório: `apps/<categoria>/<nome>/` ou `apps/<categoria>/<bc>/<nome>/`. Num bounded context
    novo, crie também `apps/<categoria>/<bc>/README.md` (propósito e subtargets).
 2. Copie a estrutura de um target da mesma stack que já existe aqui (veja a tabela do
-   `AGENTS.md`) e troque nomes e namespaces:
+   `AGENTS.md`) e troque nomes, namespaces e a porta (no código e na configuração):
    - .NET: `<ID>.sln`, `src/<Produto>.<Target>.Api/`, `tests/<Produto>.<Target>.UnitTests/`;
-   - Java: `pom.xml` (artifactId = ID), `src/main/java/<pacote>/App.java`, teste em `src/test/java/`;
+   - Java: `pom.xml` (artifactId = ID, `mainClass` com o pacote novo),
+     `src/main/java/<pacote>/App.java` (porta padrão), `src/main/resources/application.properties`
+     e o teste em `src/test/java/`;
    - Angular: `package.json` (name = ID), `angular.json` (projeto = ID, `outputPath: dist/<ID>`),
      `src/`, `docker/nginx.conf`. Gere o `package-lock.json` com `npm install` no target.
 3. `Dockerfile` no target: build multi-stage, contexto = raiz do repositório (`COPY
    apps/.../arquivo`), imagem base com tag fixa, usuário não root, `EXPOSE <porta>` e `/health`
-   respondendo `{"status":"ok"}`.
+   respondendo `{"status":"ok"}`. Copie também o `.dockerignore`.
 4. Kustomize em `infra/kubernetes/kustomize/<ID>/`:
    - `base/` com `kustomization.yaml`, `deployment.yaml` e `service.yaml` (copie de outro target e
      troque o nome, a imagem `@@REGISTRY@@/<ID>` e a porta);
-   - `overlays/{dev,homolog,prod}/kustomization.yaml` só com `resources: [../../base]`. Não
-     escreva `images:`: o Hermes grava o digest na promoção.
+   - `overlays/dev/` e `overlays/homolog/` com `kustomization.yaml` (`resources: [../../base]`; com
+     banco, veja a skill `nova-migracao`). Não escreva `images:`: o Hermes grava o digest na
+     promoção.
+   - **Sem `overlays/prod/`**: um overlay novo de produção renderiza a imagem sem digest e o
+     Hermes bloqueia o PR (CFG011). A primeira promoção para prod cria o overlay já com o digest.
 5. `hermes.yml`, em `alvos.smoke`: `<ID>: {porta: <porta>, caminho: /health, contem: ok}`.
-6. `.github/dependabot.yml`: uma entrada para o ecossistema da stack e outra `docker`, as duas com
-   `directory: /apps/.../<nome>`.
-7. Com banco: siga também a skill `nova-migracao`.
-8. Valide: `make doctor` (o target aparece em "alvos" e "kustomize" fica ok), os testes da stack
-   e `make plan` (o target novo é selecionado).
+6. `.github/dependabot.yml`: acrescente `/apps/.../<nome>` à lista `directories` da entrada do
+   ecossistema da stack (`nuget`, `maven` ou `npm`) e da entrada `docker`. Ecossistema que ainda
+   não aparece ganha uma entrada nova no mesmo formato das outras.
+7. Arquivos que listam os targets: a tabela de targets do `AGENTS.md` e do `README.md`, um
+   `Component` no `catalog-info.yaml` e o serviço no `compose.yaml` (porta do host livre). O
+   `.github/CODEOWNERS` já cobre `/apps/`: mude só se o target tiver outro time.
+8. Com banco: siga também a skill `nova-migracao` (pasta de migrações, `banco.yaml` e componente
+   nos overlays, serviço `<ID>-banco` no `compose.yaml` e `make db-migrate`).
+9. Valide: `make doctor` (o target aparece em "alvos" e "kustomize" fica ok), os testes da stack,
+   `kubectl kustomize` em cada overlay e, **depois do commit**, `make plan` (o target novo é
+   selecionado; `hermes.yml`, `compose.yaml` e afins são entradas globais e selecionam todos).
 
 **Título do PR:** `feat(<ID>): cria o target <ID>`.
 
-**Não faça:** target fora de `apps/`, ID repetido, imagem `latest`, segredo em
+**Não faça:** target fora de `apps/`, ID repetido (no repositório ou no registry da org),
+`overlays/prod/` antes da primeira promoção, imagem `latest`, segredo em
 `appsettings`/`application.properties`/`environment`.

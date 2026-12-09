@@ -11,7 +11,7 @@ para o dev do time, não para quem mantém o engine. Cada versão diz:
 A seção de cada versão vira o texto da Release do engine. Uma versão nova chega ao seu
 repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse PR.
 
-## Em desenvolvimento
+## v0.43.2 (09/12/2026)
 
 ### O que muda para você
 
@@ -45,10 +45,29 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
   waiver"; **target** no lugar de "alvo" nas mensagens (os campos `alvos` do hermes.yml não
   mudam); **"exceto quem abriu o PR"** em toda regra de aprovação (PRD001, ACE001, QUA003,
   GOV010, hotfix); **pós-mortem** na issue e no aviso do quebra-vidro.
+- **`hermes novo` sem overlay de produção.** O repositório novo nasce com `overlays/dev` e
+  `overlays/homolog`; o de `prod` é criado pela primeira promoção para produção, já com o digest.
+  Antes, o overlay de prod sem digest fazia qualquer PR que mexesse na base do target reprovar
+  com **CFG011** (e o PR que cria um target novo, também).
+- **`hermes novo` recusa ID de target cuja imagem já é de outro repositório da org.** O registry
+  é um só para a org (`<registry>/<ID>`): antes o repositório era criado e o primeiro build na main
+  falhava no push (403). Agora o pedido para antes de criar e diz qual repositório já usa o nome.
+- **`hermes novo` avisa quando o repositório privado não terá governança.** Em org no GitHub Free,
+  repositório privado não tem rulesets, fila de merge, environments nem secret scanning: o
+  resultado do pedido diz isso e o que fazer (tornar público ou subir o plano).
+- Skills de IA do repositório gerado (`novo-target`, `nova-migracao`) revisadas num ensaio de ponta
+  a ponta: sem `overlays/prod` no target novo, `directories` do Dependabot em vez de uma entrada
+  por target, tabelas do `AGENTS.md`/`README.md`, `catalog-info.yaml`, `compose.yaml` e
+  `make db-migrate`, porta trocada no código, `make plan` só depois do commit, e o teste local
+  da migração sem `make local-up` (só o PostgreSQL).
 
 ### Precisa fazer algo?
 
-- Nada ainda.
+- Repositório criado pelo `hermes novo` v0.43.0 ou v0.43.1: apague os `overlays/prod` que ainda
+  não têm digest (a primeira promoção para prod os recria) e, se o primeiro build na main falhou
+  com 403 no push, os IDs dos targets já são imagens de outro repositório: crie a variable
+  `HERMES_REGISTRY` no repositório com um prefixo próprio (ex.: `<registry da org>/<repositório>`)
+  e aponte para ele as imagens das bases do Kustomize e dos `banco.yaml`.
 
 ### Correções
 
@@ -56,6 +75,15 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
   feito por bloco (nunca no meio de um trecho de log recolhido, de uma tabela ou de um bloco de
   código). Saem primeiro as partes recolhidas, do fim para o começo, e um aviso aponta o
   relatório completo no job.
+- **Governança diária não para mais por um repositório.** Um repositório privado num plano sem
+  rulesets (o GitHub responde 403) derrubava o `hermes setup org` inteiro (código 4), e nenhum
+  outro repositório da org era governado. Agora ele vira `pendente` com o motivo e os outros seguem.
+- **Primeiro push na main de um repositório do `hermes novo` passa.** O `before` do evento era o
+  commit provisório que o `hermes novo` troca pelo commit único, e o CI falhava com "git rev-parse
+  falhou" (main vermelha desde o primeiro commit, TBD003). Push cujo `before` sumiu do histórico
+  agora vale como primeiro push.
+- O marcador de migração (`components/liquibase/versao.yaml`) ganhou o mesmo `securityContext` dos
+  Jobs: o Semgrep deixa de apontar dois achados de SAST em todo repositório com banco.
 
 ## v0.43.1 (09/12/2026)
 

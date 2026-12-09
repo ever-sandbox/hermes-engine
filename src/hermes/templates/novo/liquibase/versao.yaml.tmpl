@@ -23,6 +23,16 @@ template:
   spec:
     restartPolicy: Never
     automountServiceAccountToken: false
+    # Mesmo contexto de segurança dos Jobs: o PodTemplate é inerte, mas os scanners o leem.
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1001
+      runAsGroup: 1001
+      seccompProfile: {type: RuntimeDefault}
     containers:
       - name: liquibase
         image: hermes-banco
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}

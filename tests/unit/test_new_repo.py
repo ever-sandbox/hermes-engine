@@ -14,6 +14,8 @@ from hermes.contracts.new_repo import NewRepoSpec
 from hermes.contracts.org_config import HermesOrgConfig
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.new_repo import add_repository
+from hermes.domain.overlay_images import ImageRef
+from hermes.domain.promotion import with_images
 from hermes.domain.targets import discover_targets
 from hermes.services.new_repo import build_tree
 from hermes.services.new_repo_context import NewRepoContext
@@ -83,12 +85,11 @@ def test_database_component_only_before_production_digest() -> None:
         assert doc["components"] == ["../../../../components/liquibase"]
         assert "banco.yaml" in doc["resources"]
         assert "images" not in doc  # o digest é da promoção
-    prod = load_all_yaml(tree[f"{overlays}/prod/kustomization.yaml"], "prod")[0]
-    assert prod == {
-        "apiVersion": "kustomize.config.k8s.io/v1beta1",
-        "kind": "Kustomization",
-        "resources": ["../../base"],
-    }
+    # Produção sem overlay: renderizaria a imagem sem digest (CFG011); a 1ª promoção o cria.
+    assert not any(path.startswith(f"{overlays}/prod/") for path in tree)
+    assert with_images(None, ImageRef("ghcr.io/acme/root", "sha256:" + "a" * 64), "root")[
+        "resources"
+    ] == ["../../base"]
     banco = load_all_yaml(tree[f"{overlays}/homolog/banco.yaml"], "banco")[0]
     assert banco["data"] == {
         "target": "root",

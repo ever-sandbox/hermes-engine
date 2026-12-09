@@ -29,6 +29,7 @@ from hermes.services.snapshot import CONFIG_FILE
 __all__ = ["ENVIRONMENTS", "NewRepoContext", "build_tree", "check_tree", "owners_of"]
 
 ENVIRONMENTS = ("dev", "homolog", "prod")
+PRODUCTION_ENV = "prod"
 """Ambientes do ``hermes.yml`` gerado (o ciclo padrão do ``hermes init``)."""
 LIQUIBASE_COMPONENT = "infra/kubernetes/components/liquibase"
 _COMPONENT_FILES = ("kustomization.yaml", "job-presync.yaml", "job-postsync.yaml", "versao.yaml")
@@ -67,7 +68,7 @@ def _hermes_files(
     return render_files(options)
 
 
-def _overlay(target: PlannedTarget, env: str) -> str:
+def _overlay(target: PlannedTarget) -> str:
     lines = [
         "apiVersion: kustomize.config.k8s.io/v1beta1",
         "kind: Kustomization",
@@ -75,13 +76,8 @@ def _overlay(target: PlannedTarget, env: str) -> str:
         "resources:",
         "  - ../../base",
     ]
-    if target.banco and env != "prod":
+    if target.banco:
         lines += ["  - banco.yaml", "components:", "  - ../../../../components/liquibase"]
-    elif target.banco:
-        lines += [
-            "# Banco: inclua banco.yaml e o componente ../../../../components/liquibase depois que",
-            "# a primeira promoção trouxer o digest da imagem de migração (CFG011, ADR 0037).",
-        ]
     return "\n".join(lines) + "\n"
 
 
@@ -98,10 +94,12 @@ def _infra_files(ctx: NewRepoContext, targets: list[PlannedTarget]) -> dict[str,
         for name in ("kustomization", "deployment", "service"):
             template = read_template(f"novo/base-{name}.yaml.tmpl")
             files[f"{base}/{name}.yaml"] = fill_template(template, values)
-        for env in ENVIRONMENTS:
+        # Sem overlay de produção: ele renderizaria a imagem sem digest (CFG011). A primeira
+        # promoção para prod cria o overlay já com o digest (``resources: [../../base]``).
+        for env in (e for e in ENVIRONMENTS if e != PRODUCTION_ENV):
             path = overlay_path(target.id, env)
-            files[path] = _overlay(target, env)
-            if target.banco and env != "prod":
+            files[path] = _overlay(target)
+            if target.banco:
                 env_values = {**values, "AMBIENTE": env}
                 banco = fill_template(read_template("novo/banco.yaml.tmpl"), env_values)
                 files[posixpath.join(posixpath.dirname(path), "banco.yaml")] = banco

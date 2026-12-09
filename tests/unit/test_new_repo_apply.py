@@ -15,6 +15,7 @@ from hermes.entrypoints.cli import main
 from hermes.services.new_repo import build_tree
 from hermes.services.new_repo_apply import BOOTSTRAP_MESSAGE, COMMIT_MESSAGE, apply_new_repo
 from hermes.services.new_repo_context import NewRepoContext
+from hermes.services.org_setup import PRIVATE_PLAN_DETAIL
 
 ROOT = Path(__file__).resolve().parents[2]
 ORG_FILE = """version: 1
@@ -244,6 +245,43 @@ def test_repo_already_in_governance_opens_no_pr() -> None:
     applied = _apply(gh)
     assert gh.pulls == []
     assert applied.governance_pr == ""
+
+
+class _FreePlan(FakeGitHub):
+    """GitHub Free: o repo nasce privado e o GitHub recusa rulesets nele (403)."""
+
+    def get(self, path: str) -> Any:
+        if path.endswith("/rulesets"):
+            raise GitHubError("HTTP 403 Upgrade to GitHub Pro or make this repository public", 403)
+        return super().get(path)
+
+    def call(self, method: str, path: str, body: Any = None) -> Any:
+        found = super().call(method, path, body)
+        return {**found, "private": True} if path == "/orgs/acme/repos" else found
+
+
+def test_free_plan_private_repo_warns_that_governance_will_not_apply() -> None:
+    applied = _apply(_FreePlan())
+    assert PRIVATE_PLAN_DETAIL in applied.warnings
+    assert applied.governance_pr  # o pedido segue; o aviso diz o que fica de fora
+
+
+class _Taken(FakeGitHub):
+    """Org em que outro repositório já publicou uma imagem com o ID de um target do pedido."""
+
+    def get(self, path: str) -> Any:
+        if path.startswith("/orgs/acme/packages/container/"):
+            name = path.rsplit("/", 1)[-1]
+            owner = "acme/outro" if name == SPEC.planned_targets()[0].id else "acme/acme-pedidos"
+            return {"name": name, "repository": {"full_name": owner}}
+        return super().get(path)
+
+
+def test_refuses_target_whose_image_belongs_to_another_repo() -> None:
+    gh = _Taken()
+    with pytest.raises(ValueError, match="acme/outro"):
+        _apply(gh)
+    assert "acme/acme-pedidos" not in gh.repos  # nada criado
 
 
 def test_cli_plan_writes_summary_and_tree(

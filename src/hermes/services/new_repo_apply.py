@@ -20,7 +20,13 @@ from hermes.adapters.github_commits import root_commit
 from hermes.adapters.github_prs import PullRequests
 from hermes.contracts.new_repo import NewRepoSpec
 from hermes.domain.new_repo import add_repository
-from hermes.services.org_setup import MERGE_SETTINGS, ORG_FILE, SECURITY_FEATURES
+from hermes.services.org_setup import (
+    MERGE_SETTINGS,
+    ORG_FILE,
+    PRIVATE_PLAN_DETAIL,
+    SECURITY_FEATURES,
+    rulesets_blocked_by_plan,
+)
 
 __all__ = [
     "BOOTSTRAP_MESSAGE",
@@ -29,6 +35,7 @@ __all__ = [
     "apply_new_repo",
     "governance_branch",
     "missing_teams",
+    "taken_images",
 ]
 
 COMMIT_MESSAGE = "chore: repositório criado pelo Hermes"
@@ -73,12 +80,37 @@ def _head(gh: GitHubClient, slug: str, branch: str) -> tuple[str, str] | None:
     return sha, str(commit.get("message", ""))
 
 
+def taken_images(gh: GitHubClient, org: str, spec: NewRepoSpec) -> list[str]:
+    """Targets cujo nome de imagem (``<registry>/<ID>``) já é pacote de outro repositório da org.
+
+    O registry é um só para a org: o build na main do repositório novo levaria 403 no push (ou
+    misturaria as imagens de dois produtos). Pacote ilegível conta como livre."""
+    slug = f"{org}/{spec.nome}".lower()
+    taken = []
+    for target in spec.planned_targets():
+        try:
+            found = gh.get(f"/orgs/{org}/packages/container/{target.id}")
+        except GitHubError:
+            continue
+        owner = str(((found or {}).get("repository") or {}).get("full_name") or "")
+        if owner and owner.lower() != slug:
+            taken.append(f"{target.id} ({owner})")
+    return taken
+
+
 def _create(gh: GitHubClient, spec: NewRepoSpec, org: str, out: Applied) -> dict[str, object]:
     slug = f"{org}/{spec.nome}"
     info = gh.get(f"/repos/{slug}")
     if isinstance(info, dict):
         out.log(f"repositório {slug} já existe: continua de onde parou")
         return info
+    if taken := taken_images(gh, org, spec):
+        msg = (
+            f"imagem já publicada por outro repositório da org: {', '.join(taken)}. O ID do "
+            "target é o nome da imagem no registry da org; escolha outro nome (ou um bounded "
+            "context, que vira prefixo do ID) e peça de novo"
+        )
+        raise ValueError(msg)
     body = {
         "name": spec.nome,
         "description": spec.descricao,
@@ -203,6 +235,8 @@ def apply_new_repo(
     out.repo_url = str(info.get("html_url") or f"https://github.com/{slug}")
     _push(gh, slug, str(info.get("default_branch") or "main"), tree, out)
     _secure(gh, slug, out)
+    if rulesets_blocked_by_plan(gh, slug, info):
+        out.warnings.append(PRIVATE_PLAN_DETAIL)
     teams = (spec.team("squad"), spec.team("lead"), spec.team("release_manager"), *PLATFORM_TEAMS)
     absent = missing_teams(gh, org, teams)
     if absent:

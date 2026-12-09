@@ -4,11 +4,9 @@
 name: e2e
 
 on:
-  schedule:
-    - cron: "23 5 * * *"   # toda noite, 02:23 em Brasília
+  # Só por disparo manual (Actions → e2e → Run workflow). Não roda em PR, na noite nem na tag:
+  # a validação da versão é o ciclo real nos repositórios sandbox (ADR 0036, adendo de 09/12).
   workflow_dispatch:
-  pull_request:
-    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read

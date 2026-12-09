@@ -19,15 +19,12 @@ O `uv run pytest` de sempre não roda o E2E (marcador `e2e`). Ele cria uma rede 
 `hermes-e2e-<aleatório>-*` e os apaga no fim. Se o processo for morto, apague-os à mão.
 `E2E_CONTAINER_CLI` força `docker` ou `podman`.
 
-O E2E é **portão da tag, não do PR** (ADR 0036). No GitHub, o workflow `e2e` roda toda noite e
-por disparo manual na `main` (antes da tag). Num PR ele só roda com a etiqueta `e2e` ou quando o
-PR muda um workflow reutilizável que os callers chamam (`ci`, `promote`, `rollback`,
-`quebra-vidro`) ou uma imagem de `images/` (`tools/e2e_scope.py`); mudança só em `src/` não o
-dispara, e o PR fica verde em poucos minutos com o `Hermes CI`. Quer o E2E no seu PR (mudança
-arriscada na entrega)? Ponha a etiqueta `e2e`. Roda em quatro partes paralelas (cerca de 20 min
-cada no runner do GitHub; uma hora em série numa máquina de 12 núcleos). Não é check
-obrigatório. O artefato `e2e-<parte>` tem o JUnit e, por cenário, o log, o evento e os
-relatórios de cada job.
+O E2E **não roda sozinho** (ADR 0036, adendo de 09/12/2026): nem no PR, nem à noite, nem antes
+da tag. Ele demora demais para o ciclo do dia a dia. A versão é validada no ciclo real dos
+repositórios sandbox (PR, entrega até prod, migração, rollback). O workflow `e2e` continua
+disponível só por disparo manual (Actions → e2e → Run workflow), para quem quiser investigar
+um defeito da entrega. Roda em quatro partes paralelas (cerca de 20 min cada). O artefato
+`e2e-<parte>` tem o JUnit e, por cenário, o log, o evento e os relatórios de cada job.
 
 ## Antes de cada versão
 
@@ -35,14 +32,11 @@ Antes de criar a tag `hermes/vX.Y.Z`:
 
 1. Abra e faça o merge do PR da versão (`chore: versão X.Y.Z`). O PR renomeia a seção "Em
    desenvolvimento" do `CHANGELOG.md` para `## vX.Y.Z (dd/mm/aaaa)` (o guard `changelog` cobra).
-2. Dispare o E2E no commit da `main` que vai virar a tag: Actions → e2e → Run workflow (branch
-   `main`), ou `gh workflow run e2e.yml --ref main`. Espere as quatro partes ficarem verdes.
-3. Só então crie a tag nesse mesmo commit, **leve** (`git tag hermes/vX.Y.Z <commit>`, sem `-a`). Tag anotada não serve: o `job.workflow_sha` vira o SHA do objeto da tag, o `uvx` não acha o commit e todo job falha (aconteceu na v0.38.0, que ficou inutilizável; use a v0.38.1). Vermelho: corrija ou abra o defeito com um teste `xfail` que o explica.
-4. A tag dispara o workflow `release`. Ele primeiro confere que há um E2E verde (disparo manual
-   ou agendado) no commit da tag (`tools/e2e_gate.py`); sem ele, falha e a Release não sai:
-   dispare o E2E na `main`, espere verde e rode o job de novo (Re-run jobs). Depois cria a
-   Release do GitHub com a seção da versão no `CHANGELOG.md` (`uv run python -m tools.changelog
-   hermes/vX.Y.Z` mostra o texto antes).
+2. Crie a tag no commit da `main` da versão, **leve** (`git tag hermes/vX.Y.Z <commit>`, sem `-a`). Tag anotada não serve: o `job.workflow_sha` vira o SHA do objeto da tag, o `uvx` não acha o commit e todo job falha (aconteceu na v0.38.0, que ficou inutilizável; use a v0.38.1).
+3. A tag dispara o workflow `release`, que cria a Release do GitHub com a seção da versão no
+   `CHANGELOG.md` (`uv run python -m tools.changelog hermes/vX.Y.Z` mostra o texto antes).
+4. Valide no anel 0: o `hermes bump` abre o PR nos sandboxes; rode um ciclo real (PR, entrega
+   até prod) antes de o anel 2 receber a versão.
 
 ## O que é real e o que é imitado
 

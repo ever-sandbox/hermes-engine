@@ -113,6 +113,8 @@ def _policy(repo: _Repo, org: HermesOrgConfig, raw: Any, today: date) -> RepoPol
     name = repo.user.repo.name
     ring = org.hermes.schedule().ring_of(name)
     governed = name.lower() in {r.lower() for r in org.governanca.repositorios}
+    team = org.governanca.quebra_vidro
+    bypass = team.time if governed and team is not None else None
     unknown = unknown_keys(repo.schema, raw) if repo.schema is not None else []
     schema = (
         [f"CFG001: o engine {repo.version} deste repositório não conhece {', '.join(unknown)}"]
@@ -125,7 +127,9 @@ def _policy(repo: _Repo, org: HermesOrgConfig, raw: Any, today: date) -> RepoPol
         problem = (
             "CFG002: hermes.yml não encontrado" if repo.user.config is None else f"CFG001: {error}"
         )
-        return RepoPolicy(ring=ring, governed=governed, problems=(*schema, problem))
+        return RepoPolicy(
+            ring=ring, governed=governed, break_glass=bypass, problems=(*schema, problem)
+        )
     floor = org.seguranca
     security = resolve_security(
         floor.nivel_minimo, floor.modo_minimo, config.seguranca.nivel, config.seguranca.modo
@@ -146,6 +150,7 @@ def _policy(repo: _Repo, org: HermesOrgConfig, raw: Any, today: date) -> RepoPol
         cycle,
         ring,
         governed,
+        bypass,
         (*schema, *problems, *_waivers(repo.waivers, org, today)),
     )
 

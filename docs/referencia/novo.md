@@ -128,6 +128,24 @@ criado de novo; vazio (ou só com o commit provisório) recebe o commit; com o c
 fica como está; PR de governança aberto é reaproveitado. Repositório com conteúdo que o Hermes
 não criou é erro (código 3), e nada é sobrescrito.
 
+## Pedido por issue (`hermes novo-pedido`)
+
+O fluxo do portal ([ADR 0038, §3](../adr/0038-criacao-de-repositorios.md)) roda no `.github`, no
+workflow `hermes-novo-repo.yml` que o `hermes setup org` instala (caller do `novo-repo.yml`
+reutilizável do engine), junto com as etiquetas `hermes-novo-repo`, `aprovado`, `criando`,
+`pronto`, `recusado` e `invalido`.
+
+| Quando | O que acontece |
+|---|---|
+| issue `hermes: criar <nome>` aberta ou editada (ou com a etiqueta `hermes-novo-repo`) | `hermes novo-pedido validar`: põe a etiqueta, lê o primeiro bloco ```json do corpo, troca `pedido_por` pelo autor da issue e publica o plano. Inválido: o erro no mesmo comentário e a etiqueta `invalido` |
+| admin comenta `/aprovar` | `hermes novo-pedido decidir`: confere o admin (`administradores`, login ou `<org>*<time>`), os quatro olhos (não o autor) e o pedido; põe `aprovado` e `criando`. O job `criar`, no environment `hermes-governanca`, roda `hermes novo-pedido extrair` e `hermes novo --apply --issue N`; no fim, `hermes novo-pedido concluir` põe `pronto` e fecha a issue, ou comenta a falha e tira `criando` |
+| admin comenta `/recusar <motivo>` | etiqueta `recusado`, o motivo num comentário e a issue fechada |
+| quem não é admin comenta `/aprovar` ou `/recusar` | resposta gentil com a lista de admins; nada muda |
+
+Times em `administradores` só valem com a App Hermes Leitura configurada (o `GITHUB_TOKEN` não lê
+membros de time); sem ela, valem os logins da lista. Para pedir sem o portal, abra a issue à mão
+no `.github` com o título `hermes: criar <nome>` e o pedido num bloco ```json.
+
 ## Testar localmente
 
 ```bash

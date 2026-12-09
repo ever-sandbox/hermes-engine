@@ -1,0 +1,145 @@
+# Pedido de repositório por issue no .github (ADR 0038, §3). O portal abre a issue
+# "hermes: criar <nome>" com o pedido num bloco ```json; qualquer membro da org pode abri-la.
+#   validar: issue aberta ou editada -> plano (ou erro e etiqueta invalido) num comentário.
+#   decidir: /aprovar ou /recusar <motivo> de um admin (administradores do hermes-org.yml);
+#            quem pede não aprova (quatro olhos). Comentário de quem não é admin: resposta gentil.
+#   criar:   depois do /aprovar, hermes novo --apply no environment hermes-governanca, com o token
+#            da App Hermes Governança; no fim, etiqueta pronto e fecha a issue (ou explica a falha).
+# Nada do corpo da issue entra em expressão ${{ }} de shell: o hermes lê o evento do arquivo.
+name: hermes-novo-repo
+
+on:
+  workflow_call:
+    inputs:
+      engine-ref:
+        description: Versão do engine (hermes/vX.Y.Z), igual à tag do uses e ao engine.ref do hermes.yml.
+        type: string
+        required: true
+    secrets:
+      HERMES_GOVERNANCA_CHAVE:
+        description: Chave da App Hermes Governança (só no environment hermes-governanca do .github).
+        required: false
+      HERMES_LEITURA_CHAVE:
+        description: Chave da App Hermes Leitura (lê os times de administradores). Opcional.
+        required: false
+      hermes-token:
+        description: PAT de reserva, usado só sem token de App (a org pode proibir com permitir_pat).
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    name: validar pedido
+    if: >-
+      github.event_name == 'issues' && !github.event.issue.pull_request &&
+      (contains(github.event.issue.labels.*.name, 'hermes-novo-repo') ||
+       startsWith(github.event.issue.title, 'hermes: criar '))
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read   # hermes-org.yml
+      issues: write   # plano, etiquetas
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest   # explícita: sem ela, vale a que o repositório pedir no uv.toml
+      - run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes novo-pedido validar --config hermes-org.yml
+        env:
+          HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
+          HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
+          HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
+          HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+  decidir:
+    name: decidir pedido
+    if: >-
+      github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+      (startsWith(github.event.comment.body, '/aprovar') ||
+       startsWith(github.event.comment.body, '/recusar')) &&
+      (contains(github.event.issue.labels.*.name, 'hermes-novo-repo') ||
+       startsWith(github.event.issue.title, 'hermes: criar '))
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read   # hermes-org.yml
+      issues: write   # resposta, etiquetas, fechar
+    outputs:
+      criar: ${{ steps.decidir.outputs.criar }}
+    env:
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest
+      # Só para times em administradores (<org>*<time>): o GITHUB_TOKEN não lê membros de time.
+      - id: leitura
+        if: env.HERMES_TEM_LEITURA == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.HERMES_LEITURA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_LEITURA_CHAVE }}
+          owner: ${{ github.repository_owner }}
+          permission-members: read
+      - id: decidir
+        run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes novo-pedido decidir --config hermes-org.yml
+        env:
+          HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
+          HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
+          HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
+          HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
+          HERMES_TOKEN_LEITURA: ${{ steps.leitura.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+  criar:
+    name: criar repositório
+    needs: decidir
+    if: needs.decidir.outputs.criar == 'true'
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    # Sem a variable (criada pelo setup org com tudo pronto) não há environment: o GitHub criaria
+    # um sem proteção.
+    environment: ${{ vars.HERMES_GOVERNANCA_AMBIENTE == 'hermes-governanca' && 'hermes-governanca' || '' }}
+    permissions:
+      contents: read   # hermes-org.yml
+      issues: write   # resultado, etiquetas, fechar
+    env:
+      HERMES_TEM_APP: ${{ vars.HERMES_GOVERNANCA_CLIENT_ID != '' && secrets.HERMES_GOVERNANCA_CHAVE != '' }}
+      HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
+      HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
+      HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
+      HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest
+      - id: app
+        if: env.HERMES_TEM_APP == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.HERMES_GOVERNANCA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_GOVERNANCA_CHAVE }}
+          owner: ${{ github.repository_owner }}
+      - run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes novo-pedido extrair --saida "$RUNNER_TEMP/novo.json"
+      - id: aplicar
+        run: >-
+          uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes novo
+          --spec "$RUNNER_TEMP/novo.json" --org "$HERMES_ORG" --config hermes-org.yml
+          --apply --issue "$HERMES_ISSUE" --issue-repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.hermes-token }}
+          HERMES_APP_RESULTADO: ${{ steps.app.outcome }}
+          HERMES_ORG: ${{ github.repository_owner }}
+          HERMES_ISSUE: ${{ github.event.issue.number }}
+      - if: always()
+        run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes novo-pedido concluir --resultado "$HERMES_RESULTADO"
+        env:
+          HERMES_RESULTADO: ${{ steps.aplicar.outcome }}

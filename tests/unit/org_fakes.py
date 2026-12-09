@@ -3,6 +3,7 @@
 from typing import Any
 
 from hermes.adapters.github import GitHubClient
+from hermes.domain.new_repo_request import LABELS
 from hermes.domain.org_setup import GovernanceSpec, desired_org_ruleset, desired_tags_ruleset
 from hermes.services.app_setup import GOVERNANCE, AppPlace
 
@@ -68,6 +69,7 @@ def org_repo_ready() -> dict[str, Any]:
         "/repos/acme/.github": {"default_branch": "main"},
         "/repos/acme/.github/rulesets": [{"id": 2, "name": "hermes-org"}],
         "/repos/acme/.github/rulesets/2": desired_org_ruleset(spec),
+        "/repos/acme/.github/labels?per_page=100&page=1": [{"name": name} for name in LABELS],
         "/repos/acme/hermes-engine": {"default_branch": "main"},
         "/repos/acme/hermes-engine/rulesets": [{"id": 3, "name": "hermes-tags"}],
         "/repos/acme/hermes-engine/rulesets/3": desired_tags_ruleset(),

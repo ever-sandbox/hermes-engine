@@ -4,6 +4,7 @@ Sem ``--apply`` só mostra o plano. Com ``--apply`` executa exatamente o mesmo p
 Idempotente: rodar de novo só mostra "ok". Valores de secrets nunca passam por aqui.
 """
 
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date
@@ -20,6 +21,7 @@ from hermes.domain.callers import TEAMS_SECRETS, missing_teams_secrets
 from hermes.domain.dev_mode import TOTAL_DAYS, ruleset_approvals, used_days
 from hermes.domain.environments import LINE_PATTERNS
 from hermes.domain.maintenance import lines_on
+from hermes.domain.new_repo_request import LABELS
 from hermes.domain.org_setup import (
     GovernanceSpec,
     contains,
@@ -56,18 +58,57 @@ ORG_FILE = "hermes-org.yml"
 
 
 GOVERNANCE_WORKFLOW = ".github/workflows/hermes-governanca.yml"
+NEW_REPO_WORKFLOW = ".github/workflows/hermes-novo-repo.yml"
+NEW_REPO_SINCE = (0, 43, 0)
+"""Primeira versão do engine com o ``novo-repo.yml`` reutilizável (ADR 0038)."""
+
+
+def _caller(name: str, config: HermesOrgConfig) -> str:
+    values = {"ENGINE_REPO": config.engine.repo, "ENGINE_REF": config.engine.ref}
+    workflow = read_template(name)
+    for key, value in values.items():
+        workflow = workflow.replace(f"@@{key}@@", value)
+    return workflow
+
+
+def _has_new_repo(ref: str) -> bool:
+    """O engine fixado no hermes-org.yml já tem o ``novo-repo.yml``? (caller antes dele quebra)"""
+    found = re.fullmatch(r"hermes/v(\d+)\.(\d+)\.(\d+)", ref)
+    return found is None or tuple(int(n) for n in found.groups()) >= NEW_REPO_SINCE
 
 
 def _org_files(config: HermesOrgConfig, text: str) -> dict[str, tuple[str, str]]:
     """Arquivos do repo ``.github``: caminho -> (conteúdo, mensagem do commit)."""
-    values = {"ENGINE_REPO": config.engine.repo, "ENGINE_REF": config.engine.ref}
-    workflow = read_template("governance-caller.yml.tmpl")
-    for key, value in values.items():
-        workflow = workflow.replace(f"@@{key}@@", value)
-    return {
+    files = {
         ORG_FILE: (text, "chore: hermes-org.yml via hermes setup org"),
-        GOVERNANCE_WORKFLOW: (workflow, "chore: governança diária via hermes setup org"),
+        GOVERNANCE_WORKFLOW: (
+            _caller("governance-caller.yml.tmpl", config),
+            "chore: governança diária via hermes setup org",
+        ),
     }
+    if _has_new_repo(config.engine.ref):
+        files[NEW_REPO_WORKFLOW] = (
+            _caller("novo-repo-caller.yml.tmpl", config),
+            "chore: pedido de repositório por issue via hermes setup org",
+        )
+    return files
+
+
+def _labels(gh: GitHubClient, org: str) -> Iterator[Step]:
+    """Etiquetas do pedido de repositório por issue no ``.github`` (ADR 0038)."""
+    repo = f"{org}/.github"
+    if gh.get(f"/repos/{repo}") is None:
+        return
+    found = {str(label.get("name", "")) for label in gh.get_all(f"/repos/{repo}/labels") or []}
+    for name, (color, description) in LABELS.items():
+        target = f"{repo} etiqueta {name}"
+        if name in found:
+            yield Step("ok", target, "existe")
+            continue
+        body = {"name": name, "color": color, "description": description}
+        yield Step(
+            "criar", target, description, partial(gh.call, "POST", f"/repos/{repo}/labels", body)
+        )
 
 
 def _files_steps(gh: GitHubClient, org: str, files: dict[str, tuple[str, str]]) -> Iterator[Step]:
@@ -391,6 +432,7 @@ def plan_setup(
         pat = [replace(s, status=REFUSED) if s.target.endswith(" token") else s for s in pat]
     return [
         *_files_steps(gh, org, _org_files(config, config_text)),
+        *_labels(gh, org),
         *_variables(gh, org, config),
         *team_steps,
         *pat,

@@ -1,7 +1,7 @@
 # 0038 — Criação de repositórios pelo Hermes
 
-**Status.** Proposto (09/12). O comando `hermes novo` está em vigor desde a v0.43.0; o fluxo de
-pedido e aceite por issue no `.github` (§3) é o próximo passo.
+**Status.** Aceito (09/12). O comando `hermes novo` e o fluxo de pedido e aceite por issue no
+`.github` (§3, workflow `novo-repo.yml`) estão em vigor desde a v0.43.0.
 
 **Contexto.** Hoje um repositório entra no Hermes em três tempos: alguém cria o repositório à
 mão, roda `hermes init` (que gera `hermes.yml`, callers, waivers e a base do Kustomize) e pede a
@@ -55,23 +55,41 @@ Se uma regra da org a proibir, o commit definitivo entra por cima do provisório
 **Idempotente.** Rodar de novo continua de onde parou e nunca sobrescreve o que o Hermes não
 criou.
 
-## 3. Pedido e aceite por issue (próximo passo)
+## 3. Pedido e aceite por issue
 
-1. **Pedido.** O portal envia o pedido por `workflow_dispatch` de `hermes-criar-repo.yml` no
-   `.github`, com o token de quem pediu (as proteções da promoção: CSRF, limite de taxa e
-   auditoria). O workflow roda `hermes novo` sem `--apply` e abre uma issue
-   `hermes: criar <nome>`, com a etiqueta `hermes-novo-repo`, o pedido e o plano
-   (`--saida-md`, `--issue`).
-2. **Aceite.** Um admin da plataforma (lista `administradores` do `hermes-org.yml`) comenta
-   `/aprovar`. Quatro olhos: quem aprova não pode ser quem pediu. `/recusar <motivo>` fecha a
-   issue.
-3. **Criação.** O workflow do aceite roda `hermes novo --apply --issue N` no environment
-   `hermes-governanca`, onde fica a chave da App, e comenta na issue o link do repositório e o do
-   PR de governança.
-4. **Governança.** O PR que acrescenta o repositório a `governanca.repositorios` é revisado e
+A issue vem primeiro: o portal **abre a issue** no `.github`, e o workflow do `.github` faz o
+resto. Qualquer membro da org abre issue no `.github`; disparar um workflow
+(`workflow_dispatch`) exigiria escrita no repositório, que um dev comum não tem.
+
+1. **Pedido.** O portal abre a issue `hermes: criar <nome>` com o token de quem pediu (as mesmas
+   proteções da promoção: CSRF, limite de taxa e auditoria). O corpo tem um resumo para humanos
+   e o pedido num bloco ```json. A etiqueta `hermes-novo-repo` vai junto quando quem pede pode
+   etiquetar; quando não pode (sem triagem no `.github`), o workflow a põe pelo título.
+2. **Plano.** O workflow `hermes-novo-repo` (caller do `novo-repo.yml` reutilizável, instalado
+   pelo `hermes setup org`) roda a cada issue aberta ou editada: lê o pedido do arquivo do evento
+   (nada do corpo passa por expressão de shell), **troca `pedido_por` pelo autor da issue** (o
+   campo do corpo qualquer um escreve), valida contra o contrato, monta a árvore e publica o
+   plano num comentário. Pedido inválido recebe o erro e a etiqueta `invalido`; a edição que o
+   corrige tira a etiqueta.
+3. **Aceite.** Um admin da plataforma (lista `administradores` do `hermes-org.yml`: login ou
+   `<org>*<time>`, este lido com a App Hermes Leitura) comenta `/aprovar`. Quatro olhos: quem
+   aprova não pode ser o autor da issue. `/recusar <motivo>` põe `recusado` e fecha a issue.
+   Comando de quem não é admin recebe uma resposta gentil com a lista de admins; outros
+   comentários são ignorados.
+4. **Criação.** O `/aprovar` põe `aprovado` e `criando`, e o job seguinte roda
+   `hermes novo --apply --issue N` no environment `hermes-governanca`, onde fica a chave da App.
+   O pedido usado é o do evento do `/aprovar` (o mesmo corpo que o admin viu). Deu certo:
+   `pronto` e a issue fecha, com o link do repositório e o do PR de governança. Deu errado: o
+   erro vai para a issue e `criando` sai; um novo `/aprovar` continua de onde parou. Pedido com
+   `criando`, `pronto` ou `recusado` não é validado nem decidido de novo.
+5. **Governança.** O PR que acrescenta o repositório a `governanca.repositorios` é revisado e
    mergeado como qualquer mudança no `hermes-org.yml` (com a simulação da org, ADR 0036). O merge
    liga o ruleset `hermes-main` com o check Hermes CI, a fila de merge e os environments. A
    partir daí, o portal mostra o repositório.
+
+Os jobs de plano e de decisão têm só `contents: read` e `issues: write` com o `GITHUB_TOKEN`;
+só o job de criação alcança o environment e a chave da App. Um pedido por issue roda por vez
+(`concurrency`), para que uma edição e o `/aprovar` não corram juntos.
 
 ## 4. Templates versionados com o engine
 
@@ -85,8 +103,8 @@ para repositórios que já existem é uma decisão à parte: o `hermes bump` pod
 
 - Repositório novo entra no padrão no primeiro commit, com CODEOWNERS, push protection e um
   `AGENTS.md` que ensina o padrão aos assistentes de IA.
-- O portal continua sem escrever no GitHub, salvo os dois dispatches (promover e pedir
-  repositório); quem cria é o engine, com a App Governança, depois do aceite de um admin.
+- O portal continua sem escrever no GitHub, salvo disparar a promoção e abrir a issue de pedido
+  de repositório; quem cria é o engine, com a App Governança, depois do aceite de um admin.
 - A App Hermes Governança passa a criar repositórios na org (ela já tem `administration: write`).
 - Os templates viram código do engine: mudam por PR, com testes que geram cada combinação de
   stack, tipo e banco e conferem o `hermes.yml`, os targets e o CODEOWNERS.

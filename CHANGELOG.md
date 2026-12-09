@@ -77,12 +77,24 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
   commit é uma revisão nova), segurando a sincronização até o prazo do Job a cada vez; como
   mitigar. E por que o PR que liga o banco ainda mostra DB006.
 
+- **Pedido de repositório por issue no `.github`**
+  ([ADR 0038, §3](docs/adr/0038-criacao-de-repositorios.md), [referência](docs/referencia/novo.md#pedido-por-issue-hermes-novo-pedido)).
+  O portal abre a issue `hermes: criar <nome>` com o pedido (qualquer membro da org pode); o
+  Hermes publica o plano na issue (ou o erro, com a etiqueta `invalido`), um admin da plataforma
+  que não seja quem pediu comenta `/aprovar` (ou `/recusar <motivo>`) e o Hermes cria o
+  repositório com a App Hermes Governança, fecha a issue com `pronto` e deixa os links do
+  repositório e do PR de governança. Quem pediu é sempre o autor da issue.
+
 ### Precisa fazer algo?
 
 - **`hermes novo`**: nada a fazer nos repositórios existentes. O `hermes novo --apply` usa
-  como `GH_TOKEN` o token da App Hermes Governança, que já tem `administration: write`; o PAT só como reserva, se a org
-  permitir (`governanca.permitir_pat`). O fluxo de pedido e aceite por issue no `.github` (o
-  workflow que chama o comando) chega na próxima versão.
+  como `GH_TOKEN` o token da App Hermes Governança, que já tem `administration: write`; o PAT só
+  como reserva, se a org permitir (`governanca.permitir_pat`).
+- **Admins da org:** para ligar o pedido por issue, rode o `hermes setup org` com o `engine.ref`
+  nesta versão (ou a governança diária faz isso): ele instala o caller
+  `.github/workflows/hermes-novo-repo.yml` no `.github` e cria as etiquetas `hermes-novo-repo`,
+  `aprovado`, `criando`, `pronto`, `recusado` e `invalido`. Confira `administradores` no
+  `hermes-org.yml` (quem aprova) e o environment `hermes-governanca` com a chave da App.
 - **Quem usa migrações de banco**: copie de novo `components/liquibase/` do engine para
   `infra/kubernetes/components/liquibase/` (entra o `versao.yaml`). Com a cópia antiga, o render
   de produção avisa com **DB007** (`warn`). Ver [docs/referencia/banco.md](docs/referencia/banco.md).

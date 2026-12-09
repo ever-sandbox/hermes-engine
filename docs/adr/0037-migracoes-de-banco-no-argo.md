@@ -53,6 +53,11 @@ SQL gerado no comentário  ──────▶  imagem banco @sha256:…     �
   - `--contexts` do ambiente (`dev`, `homolog`, `prod`, mapeáveis no `hermes.yml`).
 - **Falhou = nada muda.** O hook falho interrompe a sincronização: a aplicação nova não sobe, a
   antiga continua atendendo, e o Argo mostra o Job vermelho com o log.
+- **Mas a falha volta a cada commit.** O `retry.limit: 0` vale para a mesma revisão. Com a
+  Application `OutOfSync`, cada commit novo na `main` é outra revisão: o `automated` sincroniza
+  de novo e o PreSync falho segura a Application até o prazo do Job (15 min) outra vez (visto no
+  ensaio de 08/12). Mitigação: corrigir para a frente ou reverter logo, e um
+  `activeDeadlineSeconds` menor em dev.
 - **Antes e depois.** ChangeSets com o label `pos` rodam num segundo Job, `PostSync`, depois que
   a aplicação nova está saudável: cargas de dados longas e a fase *contract* (item 4). O Job
   `PreSync` roda com `--label-filter='!pos'`, o `PostSync` com `--label-filter=pos`.

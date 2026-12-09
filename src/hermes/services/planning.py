@@ -64,8 +64,8 @@ def _governing_config(
         "GOV001",
         Severity.INFO,
         FindingClass.POLICY,
-        "adoção: a base não tem hermes.yml; usando o do head neste PR.",
-        "Nada a fazer. A partir do merge, a base passa a governar.",
+        "Primeiro hermes.yml do repositório: este PR usa a versão dele mesmo.",
+        "Nada a fazer. Depois do merge, vale a versão da main.",
         location="hermes.yml",
     )
     return head.config, [adoption]

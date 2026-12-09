@@ -431,8 +431,11 @@ def _setup(args: argparse.Namespace) -> int:
 
 def register(sub: Any) -> None:
     """Adiciona os comandos de plataforma ao parser do ``hermes``."""
-    for name, handler in (("ci", _ci), ("status", _status)):
-        cmd = sub.add_parser(name)
+    for name, handler, text in (
+        ("ci", _ci, "roda o Hermes CI: plano, regras e gates (o mesmo que o workflow)"),
+        ("status", _status, "veredito final do Hermes CI (o check exigido pela branch)"),
+    ):
+        cmd = sub.add_parser(name, help=text, description=text)
         cmd.set_defaults(handler=handler)
         cmd.add_argument("--repo", type=Path, default=Path())
         cmd.add_argument("--base", help="só local: base de comparação")
@@ -455,8 +458,12 @@ def register(sub: Any) -> None:
     comment.add_argument("--head", default="HEAD", help="só local")
     comment.add_argument("--report", type=Path, default=Path("hermes-report.json"))
     comment.add_argument("--org", help="caminho do hermes-org.yml")
-    setup = sub.add_parser("setup").add_subparsers(dest="scope", required=True)
-    org = setup.add_parser("org")
+    setup = sub.add_parser(
+        "setup", help="configura a org no GitHub a partir do hermes-org.yml"
+    ).add_subparsers(dest="scope", required=True)
+    org = setup.add_parser(
+        "org", help="aplica rulesets, variáveis e permissões da org (--apply; sem ele, só mostra)"
+    )
     org.set_defaults(handler=_setup)
     org.add_argument("org_name")
     org.add_argument("--config", type=Path, required=True, help="hermes-org.yml local")

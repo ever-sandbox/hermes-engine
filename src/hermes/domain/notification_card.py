@@ -45,9 +45,8 @@ def _header(brand: Brand, notice: Notice) -> Json:
     return {"type": "ColumnSet", "columns": columns}
 
 
-def _footer(brand: Brand, notice: Notice) -> Json:
-    parts = [f"Hermes {brand.version}".strip(), f"evento: {notice.event}"]
-    return _text(" · ".join(parts), isSubtle=True, size="Small", spacing="Medium")
+def _footer(brand: Brand) -> Json:
+    return _text(f"Hermes {brand.version}".strip(), isSubtle=True, size="Small", spacing="Medium")
 
 
 def _actions(brand: Brand, notice: Notice) -> list[Json]:
@@ -71,7 +70,7 @@ def adaptive_card(brand: Brand, notice: Notice, repo: str) -> Json:
         body.append(_text(notice.text))
     if facts:
         body.append({"type": "FactSet", "facts": facts})
-    body.append(_footer(brand, notice))
+    body.append(_footer(brand))
     card: Json = {
         "type": "AdaptiveCard",
         "$schema": _SCHEMA,

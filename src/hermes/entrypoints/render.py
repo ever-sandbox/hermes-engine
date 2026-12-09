@@ -77,5 +77,5 @@ def render_init(result: InitResult, dry_run: bool, out: TextIO) -> None:
 def render_checks(checks: Iterable[Check], out: TextIO) -> None:
     """Checklist do doctor."""
     for check in checks:
-        icon = "✓" if check.ok else ("✗" if check.blocking else "!")
+        icon = "·" if check.skipped else "✓" if check.ok else ("✗" if check.blocking else "!")
         out.write(f"{icon} {check.name}: {check.detail}\n")

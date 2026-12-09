@@ -154,9 +154,10 @@ def _failure(overlay: _Overlay, result: RunResult) -> Finding:
         "CFG010",
         Severity.BLOCK,
         FindingClass.VALIDATION,
-        f"{overlay.directory}: o overlay não renderiza (exit {result.exit_code}):\n"
+        f"{overlay.directory}: o overlay não renderiza com `kustomize build`:\n"
         + summarize_log(result.log),
-        "Rode `kustomize build` no diretório e corrija.",
+        f"Rode `kustomize build {overlay.directory}` localmente; o trecho do log diz o recurso "
+        "inválido. Overlay gerado pelo Hermes? Não edite à mão: rode a promoção de novo.",
         overlay.directory,
         waivable=False,
     )

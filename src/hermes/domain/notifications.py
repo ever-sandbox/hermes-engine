@@ -22,6 +22,7 @@ __all__ = [
     "failure",
     "hotfix_merged",
     "hotfix_opened",
+    "merge_pending",
     "promoted",
     "released",
     "rollback_done",
@@ -148,12 +149,27 @@ def approval_pending(
     env: str, title: str, approvers: Sequence[str], kind: str, targets: Sequence[str] = ()
 ) -> Notice:
     """PR do Hermes esperando alguém: promoção, produção ou aceite da candidata."""
-    who = _names(approvers) or "qualquer revisor (exceto o autor)"
+    who = _names(approvers) or "qualquer aprovador, exceto quem abriu o PR"
     return Notice(
         NoticeEvent.APPROVAL_PENDING,
         f"Aprovação pendente: {env}",
-        f"{kind} esperando revisão.",
+        f"{kind} esperando aprovação.",
         _facts(("Ambiente", env), ("PR", title), ("Quem aprova", who)),
+        items=_items(targets),
+    )
+
+
+def merge_pending(env: str, title: str, targets: Sequence[str] = ()) -> Notice:
+    """Promoção manual esperando o merge: não precisa de aprovação, só de alguém com escrita."""
+    return Notice(
+        NoticeEvent.APPROVAL_PENDING,
+        f"Merge pendente: {env}",
+        "Promoção manual esperando o merge.",
+        _facts(
+            ("Ambiente", env),
+            ("PR", title),
+            ("Quem faz o merge", "qualquer pessoa com escrita no repositório"),
+        ),
         items=_items(targets),
     )
 

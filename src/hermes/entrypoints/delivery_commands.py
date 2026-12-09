@@ -440,7 +440,9 @@ def _rollback(args: argparse.Namespace) -> int:
 
 def register(sub: Any) -> None:
     """Adiciona ``promote`` e ``rollback`` ao parser do ``hermes``."""
-    promote_cmd = sub.add_parser("promote")
+    promote_cmd = sub.add_parser(
+        "promote", help="abre ou atualiza o PR de promoção para o próximo ambiente"
+    )
     promote_cmd.set_defaults(handler=_promote)
     promote_cmd.add_argument("--repo", type=Path, default=Path())
     promote_cmd.add_argument("--base", help="só local: base de comparação")
@@ -451,7 +453,9 @@ def register(sub: Any) -> None:
         "--target", action="append", help="sob demanda: repita ou separe por vírgula"
     )
     promote_cmd.add_argument("--motivo", help="sob demanda: vai para o PR")
-    rollback_cmd = sub.add_parser("rollback")
+    rollback_cmd = sub.add_parser(
+        "rollback", help="abre o PR que devolve o ambiente à imagem anterior"
+    )
     rollback_cmd.set_defaults(handler=_rollback)
     rollback_cmd.add_argument("--repo", type=Path, default=Path())
     rollback_cmd.add_argument("--ambiente", required=True)

@@ -47,7 +47,7 @@ Como cada arquivo alterado é classificado:
 | `hermes.yml`, `.hermes/*`, `.github/*`, `global.json`, `Directory.*.props`, `nuget.config` | todos os alvos |
 | dentro de um alvo | esse alvo (o mais profundo) e todos os seus dependentes |
 | raiz de bounded context (`apps/<categoria>/<bc>/`, fora dos subtargets) | todos os subtargets do contexto |
-| `docs/*`, `*.md`, `LICENSE`, `infra/*`, `observability/*` | nenhum alvo |
+| `docs/*`, `*.md`, `LICENSE`, `infra/*`, `observability/*` | nenhum target |
 | qualquer outro (não mapeado) | todos os alvos (conservador) |
 
 Os alvos são descobertos pelos marcadores de cada stack:

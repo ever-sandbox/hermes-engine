@@ -33,13 +33,14 @@ def test_merged_promotion_notifies_promoted_and_the_next_pending_pr(tmp_path: Pa
     promote(ReleasePRs([("ana", "APPROVED")]), Worktree(tmp_path), data)  # type: ignore[arg-type]
     assert _events(outbox) == [
         (E.PROMOTED, "Promovido para dev"),
-        (E.APPROVAL_PENDING, "Aprovação pendente: homolog"),
+        (E.APPROVAL_PENDING, "Merge pendente: homolog"),
     ]
     done, pending = outbox.notices
     assert dict(done.facts)["Aprovado por"] == "ana"
     assert dict(done.shown_facts())["Versões"].startswith("apps-api 2222")
     assert done.targets == ("apps-api",)
     assert pending.links == (("Abrir PR", "https://example/pr/9"),)
+    assert dict(pending.facts)["Quem faz o merge"] == "qualquer pessoa com escrita no repositório"
     assert pending.targets == ("apps-api",)
 
 

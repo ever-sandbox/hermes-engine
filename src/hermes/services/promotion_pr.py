@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.worktree import FileTree
 from hermes.contracts.report import HermesReport, ImageKind
-from hermes.domain.notifications import Notice, approval_pending
+from hermes.domain.notifications import Notice, approval_pending, merge_pending
 from hermes.domain.overlay_images import ImageRef
 from hermes.domain.promotion import EnvSpec, Origin, promotion_branch
 from hermes.domain.release import differing_digests
@@ -155,8 +155,8 @@ def _body(move: Move, ctx: ReleaseContext, rows: Sequence[ImageRow], sha: str) -
 
 def _pending(move: Move, changes: Mapping[str, ImageRef]) -> Notice:
     """Promoção que espera alguém: aprovação de produção ou o merge manual do ambiente."""
-    approvers = move.env.approvers if move.env.production else ()
-    kind = "Promoção para produção" if move.env.production else "Promoção manual"
-    return approval_pending(
-        move.env.name, f"promover {move.env.name}", approvers, kind, tuple(changes)
-    )
+    title = f"promover {move.env.name}"
+    if not move.env.production:
+        return merge_pending(move.env.name, title, tuple(changes))
+    kind = "Promoção para produção"
+    return approval_pending(move.env.name, title, move.env.approvers, kind, tuple(changes))

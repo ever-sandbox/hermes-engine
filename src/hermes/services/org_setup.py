@@ -4,7 +4,6 @@ Sem ``--apply`` só mostra o plano. Com ``--apply`` executa exatamente o mesmo p
 Idempotente: rodar de novo só mostra "ok". Valores de secrets nunca passam por aqui.
 """
 
-import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
@@ -12,7 +11,6 @@ from functools import partial
 from typing import Any
 
 from hermes.adapters.github import GitHubClient, GitHubError
-from hermes.adapters.worktree import read_template
 from hermes.adapters.yaml_loader import ContractError, parse_contract
 from hermes.contracts.org_config import HermesOrgConfig
 from hermes.contracts.repo_config import HermesRepoConfig
@@ -21,7 +19,6 @@ from hermes.domain.callers import TEAMS_SECRETS, missing_teams_secrets
 from hermes.domain.dev_mode import TOTAL_DAYS, ruleset_approvals, used_days
 from hermes.domain.environments import LINE_PATTERNS
 from hermes.domain.maintenance import lines_on
-from hermes.domain.new_repo_request import LABELS
 from hermes.domain.org_setup import (
     GovernanceSpec,
     contains,
@@ -42,12 +39,19 @@ from hermes.services.app_setup import (
 )
 from hermes.services.break_glass_setup import audit_caller, emergency_team
 from hermes.services.dev_history import api_history
-from hermes.services.org_proposal import needs_pr, proposal_step
+from hermes.services.org_files import (
+    NEW_REPO_WORKFLOW,
+    ORG_FILE,
+    files_steps,
+    label_steps,
+    org_files,
+)
 from hermes.services.scaffold import CALLER_FILES
 from hermes.services.setup_step import Step
 
 __all__ = [
     "MERGE_SETTINGS",
+    "NEW_REPO_WORKFLOW",
     "ORG_FILE",
     "PRIVATE_PLAN_DETAIL",
     "SECURITY_FEATURES",
@@ -57,84 +61,6 @@ __all__ = [
     "plan_setup",
     "rulesets_blocked_by_plan",
 ]
-
-ORG_FILE = "hermes-org.yml"
-
-
-GOVERNANCE_WORKFLOW = ".github/workflows/hermes-governanca.yml"
-NEW_REPO_WORKFLOW = ".github/workflows/hermes-novo-repo.yml"
-NEW_REPO_SINCE = (0, 43, 0)
-"""Primeira versão do engine com o ``novo-repo.yml`` reutilizável (ADR 0038)."""
-
-
-def _caller(name: str, config: HermesOrgConfig) -> str:
-    values = {"ENGINE_REPO": config.engine.repo, "ENGINE_REF": config.engine.ref}
-    workflow = read_template(name)
-    for key, value in values.items():
-        workflow = workflow.replace(f"@@{key}@@", value)
-    return workflow
-
-
-def _has_new_repo(ref: str) -> bool:
-    """O engine fixado no hermes-org.yml já tem o ``novo-repo.yml``? (caller antes dele quebra)"""
-    found = re.fullmatch(r"hermes/v(\d+)\.(\d+)\.(\d+)", ref)
-    return found is None or tuple(int(n) for n in found.groups()) >= NEW_REPO_SINCE
-
-
-def _org_files(config: HermesOrgConfig, text: str) -> dict[str, tuple[str, str]]:
-    """Arquivos do repo ``.github``: caminho -> (conteúdo, mensagem do commit)."""
-    files = {
-        ORG_FILE: (text, "chore: hermes-org.yml via hermes setup org"),
-        GOVERNANCE_WORKFLOW: (
-            _caller("governance-caller.yml.tmpl", config),
-            "chore: governança diária via hermes setup org",
-        ),
-    }
-    if _has_new_repo(config.engine.ref):
-        files[NEW_REPO_WORKFLOW] = (
-            _caller("novo-repo-caller.yml.tmpl", config),
-            "chore: pedido de repositório por issue via hermes setup org",
-        )
-    return files
-
-
-def _labels(gh: GitHubClient, org: str) -> Iterator[Step]:
-    """Etiquetas do pedido de repositório por issue no ``.github`` (ADR 0038)."""
-    repo = f"{org}/.github"
-    if gh.get(f"/repos/{repo}") is None:
-        return
-    found = {str(label.get("name", "")) for label in gh.get_all(f"/repos/{repo}/labels") or []}
-    for name, (color, description) in LABELS.items():
-        target = f"{repo} etiqueta {name}"
-        if name in found:
-            yield Step("ok", target, "existe")
-            continue
-        body = {"name": name, "color": color, "description": description}
-        yield Step(
-            "criar", target, description, partial(gh.call, "POST", f"/repos/{repo}/labels", body)
-        )
-
-
-def _files_steps(gh: GitHubClient, org: str, files: dict[str, tuple[str, str]]) -> Iterator[Step]:
-    """Grava os arquivos no ``.github``; com a branch padrão protegida, propõe um PR."""
-    repo = f"{org}/.github"
-    current = {path: gh.read_file(repo, path) for path in files}
-    changed = {
-        path: text
-        for path, (text, _) in files.items()
-        if (found := current[path]) is None or found[0] != text
-    }
-    by_pr = bool(changed) and needs_pr(gh, repo)
-    for path, (text, message) in files.items():
-        target = f"{repo}:{path}"
-        if path not in changed:
-            yield Step("ok", target, "igual ao desejado")
-            continue
-        status = "criar" if current[path] is None else "atualizar"
-        write = partial(gh.write_file, repo, path, text, message)
-        yield Step(status, target, "pelo PR abaixo" if by_pr else "", None if by_pr else write)
-    if by_pr:
-        yield proposal_step(gh, repo, changed)
 
 
 def _variables(gh: GitHubClient, org: str, config: HermesOrgConfig) -> Iterator[Step]:
@@ -158,7 +84,7 @@ def _variables(gh: GitHubClient, org: str, config: HermesOrgConfig) -> Iterator[
             yield Step(
                 "atualizar",
                 f"variable {name}",
-                value,
+                f"{current.get('value')!r} → {value!r}",
                 partial(gh.call, "PATCH", f"/orgs/{org}/actions/variables/{name}", body),
             )
 
@@ -178,12 +104,14 @@ def _ruleset(
             partial(gh.call, "POST", f"/repos/{repo}/rulesets", wanted),
         )
     path = f"/repos/{repo}/rulesets/{found['id']}"
-    if contains(gh.get(path), wanted):
+    actual = gh.get(path)
+    if contains(actual, wanted):
         return Step("ok", target, f"{wanted['name']}{note}")
+    differs = [k for k, v in wanted.items() if not contains((actual or {}).get(k), v)]
     return Step(
         "atualizar",
         target,
-        f"divergente do desejado{note}",
+        f"{wanted['name']} divergente do desejado em {', '.join(differs)}{note}",
         partial(gh.call, "PUT", path, wanted),
     )
 
@@ -228,10 +156,11 @@ def _merge_settings(gh: GitHubClient, repo: str, info: dict[str, Any]) -> Step:
     if all(info.get(k) == v for k, v in MERGE_SETTINGS.items()):
         return Step("ok", f"{repo} merge", "só squash (título + corpo do PR) + auto-merge")
     wrong = sorted(k for k, v in MERGE_SETTINGS.items() if info.get(k) != v)
+    changes = ", ".join(f"{k}: {info.get(k)!r} → {MERGE_SETTINGS[k]!r}" for k in wrong)
     return Step(
         "atualizar",
         f"{repo} merge",
-        f"ajustar {', '.join(wrong)} (squash com título e corpo do PR, auto-merge, apagar branch)",
+        f"ajustar {changes} (squash com título e corpo do PR, auto-merge, apagar branch)",
         partial(gh.call, "PATCH", f"/repos/{repo}", MERGE_SETTINGS),
     )
 
@@ -430,15 +359,22 @@ def _engine_tags(gh: GitHubClient, org: str, repo: str) -> Step:
     return _ruleset(gh, repo, desired_tags_ruleset(), "", "ruleset das tags")
 
 
-def _org_repo(gh: GitHubClient, org: str, spec: GovernanceSpec, plan: _Plan) -> None:
-    """Repo ``.github``: proteção da branch e a App Hermes Governança."""
+def _org_repo(
+    gh: GitHubClient, org: str, spec: GovernanceSpec, plan: _Plan, own_ruleset: bool = True
+) -> None:
+    """Repo ``.github``: proteção da branch (ruleset ``hermes-org``, se a org quiser) e a App
+    Hermes Governança. Ruleset de outro nome nunca é tocado."""
     repo = f"{org}/.github"
     info = gh.get(f"/repos/{repo}")
     if info is None:
         plan.steps.append(Step("pular", f"{repo} ruleset", "repositório não existe"))
         plan.not_ready.append(repo)
         return
-    plan.steps.append(_ruleset(gh, repo, desired_org_ruleset(spec), ""))
+    if own_ruleset:
+        plan.steps.append(_ruleset(gh, repo, desired_org_ruleset(spec), ""))
+    else:
+        detail = "governanca.ruleset_org: false (a proteção do .github é da org)"
+        plan.steps.append(Step("pular", f"{repo} ruleset", detail))
     plan.app(gh, repo, GOVERNANCE, (str(info.get("default_branch") or "main"),))
 
 
@@ -473,15 +409,15 @@ def plan_setup(
     for name in gov.repositorios:
         _repo_steps(gh, f"{org}/{name}", rules, plan)
     plan.steps.append(_engine_tags(gh, org, config.engine.repo))
-    _org_repo(gh, org, rules.spec, plan)
+    _org_repo(gh, org, rules.spec, plan, gov.ruleset_org)
     repos = [f"{org}/{name}" for name in (*gov.repositorios, ".github")]
     pat = list(pat_steps(gh, org, repos, gov.permitir_pat, plan.not_ready))
     if not gov.permitir_pat and _pat_published(gh, org):
         # Desligar o PAT agora deixaria estes sem token: o --apply recusa (salvo flag).
         pat = [replace(s, status=REFUSED) if s.target.endswith(" token") else s for s in pat]
     return [
-        *_files_steps(gh, org, _org_files(config, config_text)),
-        *_labels(gh, org),
+        *files_steps(gh, org, org_files(config, config_text)),
+        *label_steps(gh, org),
         *_variables(gh, org, config),
         *team_steps,
         *pat,

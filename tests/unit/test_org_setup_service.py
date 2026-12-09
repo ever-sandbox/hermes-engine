@@ -61,8 +61,14 @@ def _state(**extra: Any) -> dict[str, Any]:
     }
 
 
+EMPTY_ORG_REPO = {
+    "/repos/acme/.github": {"default_branch": "main"},
+    "/repos/acme/.github/branches": [],
+}
+
+
 def test_fresh_org_plan_and_apply() -> None:
-    gh = FakeGitHub(_state())
+    gh = FakeGitHub(_state(**EMPTY_ORG_REPO))
     steps = plan_setup(gh, "acme", ORG_YML)
     summary = [(s.status, s.target) for s in steps]
     assert ("criar", "acme/.github:hermes-org.yml") in summary
@@ -88,7 +94,7 @@ def _governance_yml() -> str:
 
 
 def test_fresh_org_gets_the_daily_governance_workflow() -> None:
-    gh = FakeGitHub(_state())
+    gh = FakeGitHub(_state(**EMPTY_ORG_REPO))
     steps = {s.target: s for s in plan_setup(gh, "acme", ORG_YML)}
     step = steps["acme/.github:.github/workflows/hermes-governanca.yml"]
     assert step.status == "criar"
@@ -287,3 +293,19 @@ def test_403_for_lack_of_permission_is_not_taken_as_plan_limit() -> None:
     gh = FakeGitHub({"/repos/acme/x/rulesets": refused})
     assert not rulesets_blocked_by_plan(gh, "acme/x", {"private": True})
     assert not rulesets_blocked_by_plan(gh, "acme/x", {"private": False})
+
+
+def test_variable_with_another_value_shows_before_and_after() -> None:
+    state = _state(**{"/orgs/acme/actions/variables/HERMES_REGISTRY": {"value": "ghcr.io/velho"}})
+    step = next(s for s in plan_setup(FakeGitHub(state), "acme", ORG_YML) if "REGISTRY" in s.target)
+    assert step.status == "atualizar"
+    assert step.detail == "'ghcr.io/velho' → 'ghcr.io/acme'"
+
+
+def test_merge_settings_show_before_and_after() -> None:
+    state = _state()
+    state["/repos/acme/app"] = {**state["/repos/acme/app"], "allow_merge_commit": True}
+    step = next(
+        s for s in plan_setup(FakeGitHub(state), "acme", ORG_YML) if s.target == "acme/app merge"
+    )
+    assert "allow_merge_commit: True → False" in step.detail

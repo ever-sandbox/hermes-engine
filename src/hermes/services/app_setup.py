@@ -13,10 +13,10 @@ from typing import Any
 from hermes.adapters.github import GitHubClient
 from hermes.domain.environments import (
     DELIVERY_ENV,
-    ENVIRONMENT_BODY,
     GOVERNANCE_ENV,
-    policy_diff,
-    protected,
+    holds,
+    policy_plan,
+    protection_body,
 )
 from hermes.domain.tokens import PAT_SECRET
 from hermes.services.setup_step import Step, exists, readable
@@ -63,24 +63,69 @@ def _policies(gh: GitHubClient, path: str) -> list[dict[str, Any]]:
     return list(found.get("branch_policies") or [])
 
 
-def _protect(gh: GitHubClient, path: str, branches: Sequence[str]) -> None:
-    gh.call("PUT", path, ENVIRONMENT_BODY)
-    missing, extra = policy_diff(_policies(gh, path), branches)
-    for policy in extra:
+def _protect(
+    gh: GitHubClient, path: str, branches: Sequence[str], current: dict[str, Any] | None
+) -> None:
+    """Só as branches listadas. Revisores e espera que já existam ficam (o PUT os apagaria) e
+    só sai política de deploy que o Hermes cria (``policy_plan``)."""
+    gh.call("PUT", path, protection_body(current))
+    plan = policy_plan(_policies(gh, path), branches)
+    for policy in plan.extra:
         gh.call("DELETE", f"{path}/deployment-branch-policies/{policy}")
-    for name in missing:
+    for name in plan.missing:
         body = {"name": name, "type": "branch"}
         gh.call("POST", f"{path}/deployment-branch-policies", body)
+
+
+def _branch_rule(current: dict[str, Any] | None) -> str:
+    """Política de deploy atual, para o plano mostrar antes → depois."""
+    policy = (current or {}).get("deployment_branch_policy") or {}
+    if policy.get("custom_branch_policies"):
+        return "branches listadas"
+    return "branches protegidas" if policy.get("protected_branches") else "qualquer branch"
 
 
 def _environment(gh: GitHubClient, repo: str, place: AppPlace, branches: Sequence[str]) -> Step:
     path = _env_path(repo, place)
     target, detail = f"{repo} env {place.environment}", f"só {', '.join(branches)}"
     current = gh.get(path)
-    if protected(current) and policy_diff(_policies(gh, path), branches) == ([], []):
-        return Step("ok", target, detail)
-    apply = partial(_protect, gh, path, branches)
-    return Step("criar" if current is None else "atualizar", target, detail, apply)
+    plan = policy_plan(_policies(gh, path) if current is not None else [], branches)
+    rule = _branch_rule(current)
+    changes = [
+        *([f"{rule} → branches listadas"] if rule != "branches listadas" else []),
+        *(f"+{name}" for name in plan.missing),
+        *(f"-{name}" for name in plan.removed),
+    ]
+    if current is None:
+        return Step("criar", target, detail, partial(_protect, gh, path, branches, current))
+    held = holds(current)
+    if changes:
+        if held:
+            detail += f" (mantém {', '.join(held)})"
+        detail += f"; {'; '.join(changes)}"
+        return Step("atualizar", target, detail, partial(_protect, gh, path, branches, current))
+    if held:
+        detail = (
+            f"{', '.join(held)} travam a automação: um admin precisa removê-los "
+            "(o Hermes não remove)"
+        )
+        return Step("pendente", target, detail)
+    return Step("ok", target, detail)
+
+
+def _foreign_policies(
+    gh: GitHubClient, repo: str, place: AppPlace, branches: Sequence[str]
+) -> Iterator[Step]:
+    """Política de deploy que o Hermes não criou: fica, mas também alcança a chave."""
+    path = _env_path(repo, place)
+    if gh.get(path) is None:
+        return
+    for name in policy_plan(_policies(gh, path), branches).foreign:
+        detail = (
+            "política de deploy não criada pelo Hermes: mantida; ela também lê a chave "
+            "(remova à mão se não for intencional)"
+        )
+        yield Step("pendente", f"{repo} env {place.environment} {name}", detail)
 
 
 def _has_client_id(gh: GitHubClient, repo: str, place: AppPlace) -> bool:
@@ -129,7 +174,10 @@ def _switch(gh: GitHubClient, repo: str, place: AppPlace) -> Step:
     body = {"name": place.switch, "value": place.environment}
     method, url = ("POST", path) if current is None else ("PATCH", f"{path}/{place.switch}")
     status = "criar" if current is None else "atualizar"
-    return Step(status, target, "liga a App no workflow", partial(gh.call, method, url, body))
+    detail = "liga a App no workflow"
+    if current is not None:
+        detail += f" ({current.get('value')!r} → {place.environment!r})"
+    return Step(status, target, detail, partial(gh.call, method, url, body))
 
 
 def app_ready(gh: GitHubClient, repo: str, place: AppPlace, branches: Sequence[str]) -> bool:
@@ -146,6 +194,7 @@ def app_steps(
 ) -> Iterator[Step]:
     """Environment protegido, o que falta guardar e a variable que liga a App."""
     yield _environment(gh, repo, place, branches)
+    yield from _foreign_policies(gh, repo, place, branches)
     yield from _loose_copies(gh, repo, place)
     missing = _missing(gh, repo, place)
     if missing:

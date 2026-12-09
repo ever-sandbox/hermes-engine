@@ -104,6 +104,14 @@ class Governance(StrictModel):
             "false: vale sempre o fila_de_merge da org."
         ),
     )
+    ruleset_org: bool = Field(
+        default=True,
+        description=(
+            "Cria e mantém o ruleset hermes-org na branch padrão do repo .github. false: a org "
+            "protege o .github do jeito dela (ruleset de outro nome nunca é tocado). Só adicione "
+            "o campo depois que todos os repos usarem um engine que o conheça."
+        ),
+    )
     modo_dev: DevMode | None = None
     modo_dev_no_repo: bool = Field(
         default=False,

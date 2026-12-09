@@ -77,6 +77,7 @@ from hermes.services.production_render import RenderOutcome
 from hermes.services.release import tag_lookup
 from hermes.services.release_policy import ReleaseCheck, release_findings
 from hermes.services.report_markdown import COMMENT_MARKER, gate_markdown, report_markdown
+from hermes.services.setup_step import Step
 from hermes.services.status_text import status_text
 from hermes.services.team_approvers import team_warning
 from hermes.services.validation import config_error, load_org
@@ -403,6 +404,17 @@ def _comment(args: argparse.Namespace) -> int:
     return ExitCode.PASS
 
 
+def _setup_summary(steps: list[Step], applied: bool) -> str:
+    """Resumo da governança no job: só o que muda (antes → depois) ou pede alguém."""
+    title = "Governança (hermes setup org)" + ("" if applied else ", só o plano")
+    lines = [f"### {title}", ""]
+    changed = [s for s in steps if s.status not in ("ok", "pular")]
+    lines += [f"- **{s.status}** `{s.target}` {s.detail}" for s in changed]
+    if not changed:
+        lines.append("Nada a mudar.")
+    return "\n".join(lines) + "\n"
+
+
 def _setup(args: argparse.Namespace) -> int:
     gh = client_from_env()
     actions_token = os.environ.get("GITHUB_TOKEN") if os.environ.get("GITHUB_ACTIONS") else None
@@ -416,6 +428,9 @@ def _setup(args: argparse.Namespace) -> int:
     steps = plan_setup(gh, args.org_name, args.config.read_text(encoding="utf-8"))
     for step in steps:
         sys.stdout.write(f"[{step.status:9}] {step.target}  {step.detail}\n")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        write_output(Path(summary), _setup_summary(steps, args.apply), append=True)
     if not args.apply:
         sys.stdout.write("Plano apenas (dry-run). Para aplicar: --apply\n")
         return ExitCode.PASS

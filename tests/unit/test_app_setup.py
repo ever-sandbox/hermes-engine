@@ -6,11 +6,11 @@ from typing import Any
 import pytest
 
 from hermes.adapters.github import GitHubError
-from hermes.domain.environments import DELIVERY_ENV, policy_diff, protected
+from hermes.domain.environments import DELIVERY_ENV, policy_diff, policy_plan, protected
 from hermes.entrypoints import platform_commands
 from hermes.entrypoints.cli import main
 from hermes.services.app_setup import DELIVERY
-from hermes.services.org_proposal import propose
+from hermes.services.org_proposal import proposal_step, propose
 from hermes.services.org_setup import plan_setup
 from hermes.services.setup_step import Step
 from tests.unit.org_fakes import FakeGitHub, environment, org_repo_ready, ready_app
@@ -58,15 +58,76 @@ def test_lines_open_release_only_when_on() -> None:
     assert _steps(_state())["acme/app env hermes-entrega"].detail == "só main"
 
 
-def test_loose_branch_policies_are_removed() -> None:
-    state = _state(**environment(("*", "main"), ENV))
+def _apply_env(state: dict[str, Any]) -> FakeGitHub:
+    gh = FakeGitHub(state)
+    step = next(
+        s for s in plan_setup(gh, "acme", ORG_YML) if s.target == "acme/app env hermes-entrega"
+    )
+    assert step.apply is not None
+    step.apply()
+    return gh
+
+
+def test_policies_the_hermes_made_and_no_longer_wants_are_removed() -> None:
+    state = _state(**environment(("main", "release/*", "release/*/*"), ENV))
     step = _steps(state)["acme/app env hermes-entrega"]
     assert step.status == "atualizar"
-    gh = FakeGitHub(state)
-    next(
-        s for s in plan_setup(gh, "acme", ORG_YML) if s.target == "acme/app env hermes-entrega"
-    ).apply()  # type: ignore[misc]
-    assert ("DELETE", f"{ENV}/deployment-branch-policies/1") in gh.calls  # type: ignore[attr-defined]
+    assert "-release/*" in step.detail
+    calls = _apply_env(state).calls  # type: ignore[attr-defined]
+    assert ("DELETE", f"{ENV}/deployment-branch-policies/2") in calls
+    assert ("DELETE", f"{ENV}/deployment-branch-policies/3") in calls
+
+
+def test_foreign_branch_and_tag_policies_are_kept_and_reported() -> None:
+    state = _state(**environment(("*", "main"), ENV))
+    state[f"{ENV}/deployment-branch-policies?per_page=100"]["branch_policies"].append(
+        {"id": 7, "name": "v*", "type": "tag"}
+    )
+    steps = _steps(state)
+    assert steps["acme/app env hermes-entrega"].status == "ok"
+    assert steps["acme/app env hermes-entrega branch *"].status == "pendente"
+    assert "não criada pelo Hermes" in steps["acme/app env hermes-entrega tag v*"].detail
+    plan = policy_plan(
+        state[f"{ENV}/deployment-branch-policies?per_page=100"]["branch_policies"], ["main"]
+    )
+    assert plan.extra == []
+    assert plan.foreign == ["branch *", "tag v*"]
+
+
+REVIEWERS = [
+    {
+        "type": "required_reviewers",
+        "prevent_self_review": True,
+        "reviewers": [{"type": "Team", "reviewer": {"id": 42}}],
+    },
+    {"type": "wait_timer", "wait_timer": 5},
+]
+
+
+def test_reviewers_and_wait_timer_are_kept_with_a_warning() -> None:
+    state = _state(**environment(("main",), ENV))
+    state[ENV] = {**state[ENV], "protection_rules": REVIEWERS}
+    step = _steps(state)["acme/app env hermes-entrega"]
+    assert step.status == "pendente"
+    assert step.apply is None
+    assert "revisores obrigatórios" in step.detail
+    assert "admin" in step.detail
+
+
+def test_fixing_an_environment_keeps_its_reviewers() -> None:
+    state = _state(**environment(("main",), ENV))
+    state[ENV] = {
+        "deployment_branch_policy": {"protected_branches": True, "custom_branch_policies": False},
+        "protection_rules": REVIEWERS,
+    }
+    step = _steps(state)["acme/app env hermes-entrega"]
+    assert step.status == "atualizar"
+    assert "branches protegidas → branches listadas" in step.detail
+    gh = _apply_env(state)
+    body = gh.bodies[0]  # type: ignore[attr-defined]
+    assert body["reviewers"] == [{"type": "Team", "id": 42}]
+    assert body["wait_timer"] == 5
+    assert body["prevent_self_review"] is True
 
 
 @pytest.mark.parametrize(
@@ -155,50 +216,138 @@ RULES = "/repos/acme/.github/rules/branches/main?per_page=100"
 HEAD = "/repos/acme/.github/git/ref/heads/main"
 
 
-def test_protected_org_repo_gets_a_pull_request_instead_of_a_write() -> None:
-    state = _state(**org_repo_ready(), **{RULES: [{"type": "pull_request"}]})
-    state[HEAD] = {"object": {"sha": "a" * 40}}
-    gh = FakeGitHub(state)
+PULLS = "/repos/acme/.github/pulls?state=open&per_page=100&page=1"
+GOV = "acme/.github:.github/workflows/hermes-governanca.yml"
+
+
+def _org_files(**files: str) -> dict[str, Any]:
+    return {f"file:acme/.github:{path}": text for path, text in files.items()}
+
+
+def _pr_ref(state: dict[str, Any]) -> list[Any]:
+    gh = FakeGitHub({**state, HEAD: {"object": {"sha": "a" * 40}}})
     steps = {s.target: s for s in plan_setup(gh, "acme", ORG_YML)}
-    assert steps["acme/.github:hermes-org.yml"].apply is None
     steps["acme/.github PR"].apply()  # type: ignore[misc]
     calls = gh.calls  # type: ignore[attr-defined]
-    assert ("POST", "/repos/acme/.github/pulls") in calls
     assert not any(method == "WRITE" for method, _ in calls)
-    refs = [
-        b
-        for (_, p), b in zip(calls, gh.bodies, strict=True)  # type: ignore[attr-defined]
-        if p.endswith("/git/refs")
+    return [
+        (m, p, b)
+        for (m, p), b in zip(calls, gh.bodies, strict=True)  # type: ignore[attr-defined]
+        if "/git/ref" in p and m != "GET"
     ]
-    assert refs == [{"ref": "refs/heads/hermes/governanca", "sha": "commits-novo"}]
 
 
-def test_unprotected_org_repo_is_written_directly() -> None:
-    steps = _steps(_state(**org_repo_ready()))
-    assert steps["acme/.github:hermes-org.yml"].apply is not None
-    assert "acme/.github PR" not in steps
+@pytest.mark.parametrize("rules", [[{"type": "pull_request"}], []])
+def test_org_repo_always_gets_a_pull_request_never_a_direct_write(rules: list[Any]) -> None:
+    state = _state(**org_repo_ready(), **{RULES: rules})
+    steps = _steps(state)
+    assert steps["acme/.github:hermes-org.yml"].apply is None
+    assert steps["acme/.github PR"].status == "criar"
+    refs = _pr_ref(state)
+    assert refs == [
+        (
+            "POST",
+            "/repos/acme/.github/git/refs",
+            {"ref": "refs/heads/hermes/governanca", "sha": "commits-novo"},
+        )
+    ]
 
 
-def test_classic_protection_also_means_pull_request() -> None:
-    state = _state(**org_repo_ready())
-    state["/repos/acme/.github/branches/main"] = {"protected": True}
-    assert "acme/.github PR" in _steps(state)
+def test_existing_file_not_made_by_hermes_is_left_alone() -> None:
+    state = _state(
+        **org_repo_ready(),
+        **_org_files(
+            **{
+                ".github/workflows/hermes-governanca.yml": "name: nosso\non: push\n",
+                "hermes-org.yml": "qualquer: coisa\n",
+            }
+        ),
+    )
+    steps = _steps(state)
+    for target in (GOV, "acme/.github:hermes-org.yml"):
+        assert steps[target].status == "pendente"
+        assert "mescle à mão" in steps[target].detail
+    assert "acme/.github PR" not in steps  # nada do Hermes a propor
 
 
-def test_open_proposal_is_updated_not_duplicated() -> None:
+def test_file_with_the_hermes_mark_is_updated_by_pull_request() -> None:
+    old = "# Gerado por hermes setup org (ADR 0022). Versão antiga.\nname: hermes-governanca\n"
+    state = _state(
+        **org_repo_ready(),
+        **_org_files(**{".github/workflows/hermes-governanca.yml": old, "hermes-org.yml": ORG_YML}),
+    )
+    steps = _steps(state)
+    assert steps[GOV].status == "atualizar"
+    assert steps[GOV].apply is None
+    assert "pelo PR abaixo (+" in steps[GOV].detail
+    assert steps["acme/.github:hermes-org.yml"].status == "ok"
+    assert GOV.split(":", 1)[1] in steps["acme/.github PR"].detail
+
+
+def test_missing_org_repo_is_pending_not_a_crash() -> None:
+    assert _steps(_state())["acme/.github"].status == "pendente"
+
+
+def _open_pr(branch: str, number: int = 4) -> dict[str, Any]:
+    return {"number": number, "head": {"ref": branch, "repo": {"full_name": "acme/.github"}}}
+
+
+def test_open_proposal_gets_a_normal_commit_never_a_forced_one() -> None:
     state: dict[str, Any] = {
         HEAD: {"object": {"sha": "a" * 40}},
-        "/repos/acme/.github/git/ref/heads/hermes/governanca": {},
-        "/repos/acme/.github/pulls?state=open&per_page=100&page=1": [
-            {
-                "number": 4,
-                "head": {"ref": "hermes/governanca", "repo": {"full_name": "acme/.github"}},
-            }
-        ],
+        "/repos/acme/.github/git/ref/heads/hermes/governanca": {"object": {"sha": "b" * 40}},
+        PULLS: [_open_pr("hermes/governanca")],
     }
     gh = FakeGitHub(state)
     propose(gh, "acme/.github", {"hermes-org.yml": "x"})
-    assert ("POST", "/repos/acme/.github/pulls") not in gh.calls  # type: ignore[attr-defined]
+    calls = gh.calls  # type: ignore[attr-defined]
+    assert ("POST", "/repos/acme/.github/pulls") not in calls
+    patch = calls.index(("PATCH", "/repos/acme/.github/git/refs/heads/hermes/governanca"))
+    assert gh.bodies[patch]["force"] is False  # type: ignore[attr-defined]
+
+
+def test_proposal_with_someone_elses_commit_is_not_touched() -> None:
+    compare = "/repos/acme/.github/compare/main...hermes%2Fgovernanca"
+    state: dict[str, Any] = {
+        HEAD: {"object": {"sha": "a" * 40}},
+        "/repos/acme/.github/git/ref/heads/hermes/governanca": {"object": {"sha": "b" * 40}},
+        PULLS: [_open_pr("hermes/governanca")],
+        compare: {"commits": [{"commit": {"message": "ajuste à mão"}}]},
+    }
+    gh = FakeGitHub(state)
+    step = proposal_step(gh, "acme/.github", {"hermes-org.yml": "x"})
+    assert step.status == "criar"
+    assert "hermes/governanca-aaaaaaa" in step.detail
+    assert "#4 tem commits de outra pessoa" in step.detail
+    step.apply()  # type: ignore[misc]
+    calls = gh.calls  # type: ignore[attr-defined]
+    assert not any(m == "PATCH" for m, _ in calls)
+    refs = [b for (_, p), b in zip(calls, gh.bodies, strict=True) if p.endswith("/git/refs")]  # type: ignore[attr-defined]
+    assert refs == [{"ref": "refs/heads/hermes/governanca-aaaaaaa", "sha": "commits-novo"}]
+
+
+def test_leftover_branch_without_pull_request_is_never_rewritten() -> None:
+    state: dict[str, Any] = {
+        HEAD: {"object": {"sha": "a" * 40}},
+        "/repos/acme/.github/git/ref/heads/hermes/governanca": {"object": {"sha": "b" * 40}},
+    }
+    step = proposal_step(FakeGitHub(state), "acme/.github", {"hermes-org.yml": "x"})
+    assert "novo PR em hermes/governanca-aaaaaaa" in step.detail
+    state["/repos/acme/.github/git/ref/heads/hermes/governanca-aaaaaaa"] = {}
+    step = proposal_step(FakeGitHub(state), "acme/.github", {"hermes-org.yml": "x"})
+    assert (step.status, step.apply) == ("pendente", None)
+    assert "apague" in step.detail
+
+
+def test_org_ruleset_can_be_left_to_the_org() -> None:
+    state = _state(**org_repo_ready())
+    state["/repos/acme/.github/rulesets"] = [{"id": 8, "name": "protecao-da-org"}]
+    org = ORG_YML + "  ruleset_org: false\n"
+    step = _steps(state, org)["acme/.github ruleset"]
+    assert (step.status, step.apply) == ("pular", None)
+    created = _steps(state)["acme/.github ruleset"]
+    assert created.status == "criar"
+    assert created.apply.args[:2] == ("POST", "/repos/acme/.github/rulesets")  # type: ignore[union-attr]
 
 
 # ---------------------------------------------------------------- PAT de reserva
@@ -279,3 +428,15 @@ def test_setup_in_actions_refuses_an_unreadable_org_file_and_the_actions_token(
     assert _setup(monkeypatch, tmp_path, FakeGitHub(published, "ghs_actions"), ORG_YML) == 3
     assert _setup(monkeypatch, tmp_path, FakeGitHub(published, "ghs_app"), ORG_YML) == 0
     assert _setup(monkeypatch, tmp_path, FakeGitHub(published, "ghp_x"), ORG_YML) == 0
+
+
+def test_governance_summary_lists_what_changes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    summary = tmp_path / "resumo.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    state = _state(**{"/orgs/acme/actions/variables/HERMES_REGISTRY": {"value": "ghcr.io/velho"}})
+    assert _setup(monkeypatch, tmp_path, FakeGitHub(state, "ghs_app"), ORG_YML) == 0
+    text = summary.read_text()
+    assert "só o plano" in text
+    assert "`variable HERMES_REGISTRY` 'ghcr.io/velho' → 'ghcr.io/acme'" in text

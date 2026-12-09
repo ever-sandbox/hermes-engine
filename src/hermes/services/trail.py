@@ -8,6 +8,7 @@ target que ela tocou é o commit dela ou um mais novo. Nada aqui bloqueia a entr
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 from hermes.adapters.git import GitError, GitRepo, GitTree
 from hermes.adapters.github import GitHubError
@@ -170,13 +171,13 @@ def _family(stage: Stage) -> str:
     return promotion_branch(env.name, "")
 
 
-def trail_comment(brand: Brand, path: Sequence[Stage], trail: Trail) -> str:
-    """Comentário do caminho no PR de código."""
+def trail_comment(brand: Brand, path: Sequence[Stage], trail: Trail, updated: str = "") -> str:
+    """Comentário do caminho no PR de código (``updated``: ``dd/mm HH:MM UTC``)."""
     rows = [[f"`{t}`", cell(v or "—")] for t, v in trail.versions.items()]
     sections = [
         f"**{path_line(path, trail.states)}**",
         table(["Target", "Versão"], rows),
-        f"**Próximo passo:** {trail.waiting}." if trail.waiting else "**Chegou a produção.** ✅",
+        f"**Próximo passo:** {trail.waiting}." if trail.waiting else "**Chegou à produção.** ✅",
     ]
     return (
         TRAIL_MARKER
@@ -185,7 +186,8 @@ def trail_comment(brand: Brand, path: Sequence[Stage], trail: Trail) -> str:
             brand,
             "Caminho até produção",
             sections,
-            kicker=f"PR #{trail.number} · commit {trail.commit[:7]}",
+            kicker=f"commit <code>{trail.commit[:7]}</code>"
+            + (f" · atualizado em {updated}" if updated else ""),
             note="atualizado pelo Hermes a cada etapa da entrega",
         )
     )
@@ -256,7 +258,8 @@ def refresh_trails(
             ):
                 continue
             trail = _trail(reader, tip, path, _Change(number, commit, targets), families)
-            prs.upsert_comment(number, TRAIL_MARKER, trail_comment(brand, path, trail))
+            stamp = datetime.now(UTC).strftime("%d/%m %H:%M UTC")
+            prs.upsert_comment(number, TRAIL_MARKER, trail_comment(brand, path, trail, stamp))
         except (GitError, GitHubError) as exc:
             lines.append(f"⚠ caminho do PR #{number} não atualizado: {exc}")
             continue

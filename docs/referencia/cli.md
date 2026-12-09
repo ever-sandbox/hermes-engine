@@ -352,7 +352,23 @@ O comando é idempotente. Repos vazios ou inexistentes são pulados. Valores de 
 passam pelo Hermes: ele confere se a chave de cada App existe no environment e mostra o que falta
 (`pendente`). Veja [GitHub Apps](apps.md).
 
-- Com a branch padrão do `.github` protegida, as mudanças nele saem num PR (`hermes/governanca`).
+- **Não destrutivo numa org que já tem conteúdo** (v0.46.0):
+  - as mudanças no `.github` sempre saem num PR (`hermes/governanca`), nunca direto na branch
+    padrão (só um `.github` ainda vazio recebe os arquivos direto). Um arquivo que já existe no
+    mesmo caminho e não foi gerado pelo Hermes (os workflows trazem `# Gerado por hermes setup
+    org` na primeira linha; o `hermes-org.yml` precisa ser válido) não é tocado: vira `pendente`,
+    para mesclar à mão. A branch do PR só recebe commits normais, nunca forçados; se o PR aberto
+    tem commit de outra pessoa, ou a branch sobrou de um PR fechado, o Hermes abre outro PR em
+    `hermes/governanca-<sha7>`;
+  - `governanca.ruleset_org: false` deixa a proteção do `.github` com a org: o Hermes não cria
+    nem altera o ruleset `hermes-org`. Ruleset de outro nome nunca é tocado;
+  - nos environments `hermes-governanca` e `hermes-entrega`, revisores e espera que já existam
+    ficam (o plano avisa: eles travam a automação e só um admin os tira), e só sai política de
+    deploy que o Hermes cria (a branch padrão, `release/*`, `release/*/*`); as outras ficam e
+    viram `pendente`;
+  - o plano mostra cada escrita com o antes → depois (variables, merge, environments, rulesets,
+    `+N -M linhas` nos arquivos). No workflow `hermes-governanca`, o mesmo vai para o resumo do
+    job.
 - `permitir_pat: false`: antes de publicar, o plano marca como `recusado` cada repo sem App pronta
   (e o `.github` sem a App Hermes Governança). O `--apply` recusa tudo (código 3), salvo
   `--sem-pat-mesmo-assim`. Depois de publicado, o comando só aceita token de App.

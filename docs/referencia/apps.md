@@ -23,7 +23,7 @@ só com o `HERMES_PAT`, com um aviso `⚠` em cada entrega.
 | Environments: read | `GET /environments/{e}/secrets/{s}` e `/variables/{v}` (só o nome) |
 | Secrets: read | `GET /repos/{r}/actions/secrets/{s}` (só o nome) |
 | Variables: write | `POST` e `PATCH /repos/{r}/actions/variables` (liga a App no workflow) |
-| Contents: write, Pull requests: write, Workflows: write | `hermes-org.yml` e o workflow de governança no `.github`, direto ou por PR; leitura do `hermes.yml` dos repos |
+| Contents: write, Pull requests: write, Workflows: write | `hermes-org.yml` e o workflow de governança no `.github`, sempre por PR; leitura do `hermes.yml` dos repos |
 | Organization variables: write | `GET`, `POST` e `PATCH /orgs/{org}/actions/variables` |
 | Organization secrets: read | `GET /orgs/{org}/actions/secrets/{s}` (só o nome) |
 | Metadata: read | `GET /repos/{r}/rules/branches/{b}` |

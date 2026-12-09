@@ -67,6 +67,8 @@ def org_repo_ready() -> dict[str, Any]:
     spec = GovernanceSpec(0, True, False)
     return {
         "/repos/acme/.github": {"default_branch": "main"},
+        "/repos/acme/.github/branches": [{"name": "main"}],
+        "/repos/acme/.github/git/ref/heads/main": {"object": {"sha": "a" * 40}},
         "/repos/acme/.github/rulesets": [{"id": 2, "name": "hermes-org"}],
         "/repos/acme/.github/rulesets/2": desired_org_ruleset(spec),
         "/repos/acme/.github/labels?per_page=100&page=1": [{"name": name} for name in LABELS],

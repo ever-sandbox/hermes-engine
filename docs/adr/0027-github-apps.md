@@ -50,6 +50,11 @@ a branch nem o evento, e o job que roda código do PR também tinha o OIDC.
    não) e ruleset de PR no `.github`. Com a branch do `.github` protegida, o `setup org` abre PR em
    vez de gravar. Não exige nem sugere PAT.
 
+**Atualização (v0.46.0).** Numa org que já tem um `.github` com conteúdo, o `setup org` não
+destrói nada: sempre propõe por PR (nunca grava direto nem força a branch), não toca arquivo que
+não gerou, o ruleset `hermes-org` vira opcional (`governanca.ruleset_org`), revisores e espera dos
+environments das Apps ficam (com aviso) e só sai política de deploy que o Hermes cria.
+
 **Imagens já assinadas.** O certificado traz a branch e o evento desde a primeira assinatura. As
 imagens do ciclo normal foram assinadas em `push` na branch padrão, por uma tag de versão, e
 continuam valendo. Uma imagem com várias assinaturas precisa de uma que sirva. Se a branch padrão

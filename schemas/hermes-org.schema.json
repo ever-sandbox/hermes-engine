@@ -328,6 +328,12 @@
           },
           "title": "Repositorios",
           "type": "array"
+        },
+        "ruleset_org": {
+          "default": true,
+          "description": "Cria e mantém o ruleset hermes-org na branch padrão do repo .github. false: a org protege o .github do jeito dela (ruleset de outro nome nunca é tocado). Só adicione o campo depois que todos os repos usarem um engine que o conheça.",
+          "title": "Ruleset Org",
+          "type": "boolean"
         }
       },
       "title": "Governance",
@@ -715,7 +721,8 @@
         "permitir_pat": true,
         "quatro_olhos": "estrito",
         "quebra_vidro": null,
-        "repositorios": []
+        "repositorios": [],
+        "ruleset_org": true
       }
     },
     "hermes": {

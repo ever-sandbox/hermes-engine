@@ -11,6 +11,32 @@ para o dev do time, não para quem mantém o engine. Cada versão diz:
 A seção de cada versão vira o texto da Release do engine. Uma versão nova chega ao seu
 repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse PR.
 
+## v0.46.0 (09/12/2026)
+
+### O que muda para você
+
+- **`hermes setup org` não destrói o que não criou** (org de destino que já tem repositórios):
+  - o `.github` recebe as mudanças sempre por PR, nunca direto na branch padrão (só um `.github`
+    vazio recebe os arquivos direto). Arquivo no mesmo caminho que não foi gerado pelo Hermes fica
+    como está e vira `pendente` ("mescle à mão"). A branch do PR nunca é forçada: com commit de
+    outra pessoa no PR aberto, ou branch que sobrou, o Hermes abre outro PR em
+    `hermes/governanca-<sha7>`;
+  - environments `hermes-governanca` e `hermes-entrega`: revisores e espera que já existam ficam
+    (o plano avisa que travam a automação); só sai política de deploy que o Hermes cria;
+  - o plano (e o resumo do job `hermes-governanca`) mostra cada escrita com antes → depois:
+    variables, ajustes de merge, environments, rulesets e `+N -M linhas` nos arquivos.
+- **`governanca.ruleset_org`** (padrão `true`) no `hermes-org.yml`: com `false`, o Hermes não cria
+  nem altera o ruleset `hermes-org` do `.github`. Ruleset de outro nome nunca é tocado.
+
+### Precisa fazer algo?
+
+Não. Sem o campo novo, nada muda. Só adicione `ruleset_org` depois que todos os repos usarem um
+engine que o conheça.
+
+### Correções
+
+- `hermes setup org` numa org sem o repositório `.github` avisa (`pendente`) em vez de falhar.
+
 ## v0.45.1 (09/12/2026)
 
 ### Correções

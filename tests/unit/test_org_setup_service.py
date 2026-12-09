@@ -12,6 +12,7 @@ from hermes.services.app_setup import DELIVERY
 from hermes.services.org_setup import (
     PRIVATE_PLAN_DETAIL,
     apply_steps,
+    enable_security,
     plan_setup,
     rulesets_blocked_by_plan,
 )
@@ -195,7 +196,32 @@ def test_secret_scanning_is_turned_on() -> None:
     assert step.status == "atualizar"
     assert "secret_scanning_push_protection" in step.detail
     assert isinstance(step.apply, partial)
-    assert step.apply.args[:2] == ("PATCH", "/repos/acme/app")
+    gh = step.apply.args[0]
+    step.apply()
+    assert gh.calls == [("PATCH", "/repos/acme/app")]
+    assert "advanced_security" not in gh.bodies[0]["security_and_analysis"]
+
+
+class _NoGhasField(FakeGitHub):
+    """Org só com o Secret Protection: o GitHub recusa o campo advanced_security."""
+
+    def call(self, method: str, path: str, body: Any = None) -> Any:
+        found = super().call(method, path, body)
+        if "advanced_security" in ((body or {}).get("security_and_analysis") or {}):
+            raise GitHubError("advanced_security", 422)
+        return found
+
+
+@pytest.mark.parametrize("fake", [FakeGitHub, _NoGhasField])
+def test_private_repo_with_ghas_turns_it_on_with_secret_scanning(fake: type[FakeGitHub]) -> None:
+    gh = fake({})
+    off = {"status": "disabled"}
+    info = {"security_and_analysis": {"advanced_security": off, "secret_scanning": off}}
+    enable_security(gh, "acme/app", info)
+    sent = [set(b["security_and_analysis"]) for b in gh.bodies]  # type: ignore[attr-defined]
+    assert "advanced_security" in sent[0]
+    assert "secret_scanning_push_protection" in sent[-1]
+    assert len(sent) == (2 if fake is _NoGhasField else 1)
 
 
 def test_private_repo_without_rulesets_in_plan_does_not_stop_the_others() -> None:

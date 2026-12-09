@@ -39,6 +39,12 @@ público ou, em *Package settings → Manage Actions access*, dê leitura aos re
 banco. Sem isso, o build da imagem de migração falha com `403 Forbidden` (**BLD001**). O cluster
 puxa `<target>-banco` com o mesmo acesso que já usa para a imagem da aplicação.
 
+**Org nova.** O pacote só existe no GHCR da org depois da primeira tag `hermes/vX.Y.Z` publicada
+no `hermes-engine` dela (o workflow `hermes-liquibase.yml` publica em
+`ghcr.io/<dono do engine>/hermes-liquibase`). Até lá, ou se o cluster não alcança o GHCR, defina
+`banco.imagem_base` no `hermes-org.yml` com um espelho: vale para todos os repositórios, e o
+`hermes novo` passa a escrever esse valor no `hermes.yml` do repositório criado.
+
 ### O que o wrapper faz
 
 ```

@@ -68,7 +68,7 @@ Validar só o pedido: `hermes-schemas validate novo.json novo`.
 
 | Arquivo | O quê |
 |---|---|
-| `hermes.yml` | o mesmo do `hermes init`, com `alvos.smoke` de cada target (`/health`, `contem: ok`) e, se algum target tem banco, `banco.modo: aplicar` e `banco.imagem_base: ghcr.io/<dono do engine>/hermes-liquibase:<versão>` |
+| `hermes.yml` | o mesmo do `hermes init`, com `alvos.smoke` de cada target (`/health`, `contem: ok`) e, se algum target tem banco, `banco.modo: aplicar` e `banco.imagem_base`: a do `hermes-org.yml` (`banco.imagem_base`, um espelho da org), se houver; senão `ghcr.io/<dono do engine>/hermes-liquibase:<versão>` |
 | `.github/workflows/hermes*.yml`, `.hermes/waivers.yml` | os callers e os waivers do `hermes init` |
 | `.github/CODEOWNERS` | padrão de monorepo: `devops` por padrão, a squad em `/apps/`, `banco-de-dados` em `/infra/database/`, `sre` em `/infra/kubernetes/`, o release manager em `/infra/releases/`, o lead em `/hermes.yml`, `/.github/` e `/docs/adr/`. No single repo, a squad é dona de `*` |
 | app de cada target | .NET 8 (`<ID>.sln`, `src/<Produto>.<Target>.Api/`, teste xUnit), Java 21 (`pom.xml`, `App.java`, teste JUnit) ou Angular (`package.json` com `package-lock.json`, `angular.json`, teste com `node --test`). Todos respondem `GET /health` com `{"status":"ok"}` |

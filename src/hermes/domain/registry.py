@@ -8,7 +8,16 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 
-__all__ = ["TagState", "TagStatus", "is_registry_failure", "tag_status"]
+__all__ = ["TagState", "TagStatus", "default_registry", "is_registry_failure", "tag_status"]
+
+
+def default_registry(owner: str | None) -> str | None:
+    """Registry padrão da org: ``ghcr.io/<dono do repositório>`` (o GHCR só aceita minúsculas).
+
+    Vale quando nem a variable ``HERMES_REGISTRY`` nem o ``registry`` do ``hermes-org.yml`` dizem
+    outro prefixo; assim uma org nova publica no próprio GHCR sem nenhum nome fixo no engine."""
+    owner = (owner or "").strip().lower()
+    return f"ghcr.io/{owner}" if owner else None
 
 
 class TagState(StrEnum):

@@ -51,6 +51,7 @@ def _context(args: argparse.Namespace) -> NewRepoContext:
         engine_version=args.versao_engine or __version__,
         registry=org.registry,
         docs_url=org.identidade.documentacao or "",
+        liquibase_base=org.banco.imagem_base or "",
     )
 
 

@@ -141,6 +141,7 @@ def _context(config: HermesOrgConfig, org: str) -> NewRepoContext:
         engine_version=__version__,
         registry=config.registry,
         docs_url=config.identidade.documentacao or "",
+        liquibase_base=config.banco.imagem_base or "",
     )
 
 

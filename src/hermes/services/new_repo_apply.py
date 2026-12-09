@@ -14,6 +14,7 @@ com o commit do Hermes não é tocado; repositório com outro conteúdo é erro 
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 
 from hermes.adapters.github import GitHubClient, GitHubError
 from hermes.adapters.github_commits import root_commit
@@ -24,7 +25,7 @@ from hermes.services.org_setup import (
     MERGE_SETTINGS,
     ORG_FILE,
     PRIVATE_PLAN_DETAIL,
-    SECURITY_FEATURES,
+    enable_security,
     rulesets_blocked_by_plan,
 )
 
@@ -156,9 +157,8 @@ def _push(gh: GitHubClient, slug: str, branch: str, tree: Mapping[str, str], out
     out.log(f"primeiro commit {sha[:7]} na {branch} ({len(tree)} arquivos)")
 
 
-def _secure(gh: GitHubClient, slug: str, out: Applied) -> None:
+def _secure(gh: GitHubClient, slug: str, out: Applied, info: Mapping[str, object]) -> None:
     """Liga o que dá para ligar já; o que a org/plano não permite vira aviso, não erro."""
-    analysis = {"security_and_analysis": {k: {"status": "enabled"} for k in SECURITY_FEATURES}}
     actions = (
         (
             "merge só por squash, auto-merge e apagar branch",
@@ -166,7 +166,6 @@ def _secure(gh: GitHubClient, slug: str, out: Applied) -> None:
             f"/repos/{slug}",
             MERGE_SETTINGS,
         ),
-        ("secret scanning + push protection", "PATCH", f"/repos/{slug}", analysis),
         ("alertas do Dependabot", "PUT", f"/repos/{slug}/vulnerability-alerts", None),
         (
             "correções automáticas do Dependabot",
@@ -175,9 +174,11 @@ def _secure(gh: GitHubClient, slug: str, out: Applied) -> None:
             None,
         ),
     )
-    for label, method, path, body in actions:
+    steps = [(label, partial(gh.call, method, path, body)) for label, method, path, body in actions]
+    steps.insert(1, ("secret scanning + push protection", partial(enable_security, gh, slug, info)))
+    for label, call in steps:
         try:
-            gh.call(method, path, body)
+            call()
         except GitHubError as exc:
             out.warnings.append(f"{label}: não ligado ({exc}); a governança tenta de novo")
             continue
@@ -234,7 +235,7 @@ def apply_new_repo(
     info = _create(gh, spec, org, out)
     out.repo_url = str(info.get("html_url") or f"https://github.com/{slug}")
     _push(gh, slug, str(info.get("default_branch") or "main"), tree, out)
-    _secure(gh, slug, out)
+    _secure(gh, slug, out, info)
     if rulesets_blocked_by_plan(gh, slug, info):
         out.warnings.append(PRIVATE_PLAN_DETAIL)
     teams = (spec.team("squad"), spec.team("lead"), spec.team("release_manager"), *PLATFORM_TEAMS)

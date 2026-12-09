@@ -130,10 +130,24 @@ def test_ring_and_governance_are_plain_changes() -> None:
     }
 
 
+def test_break_glass_team_is_a_governance_change() -> None:
+    before = replace(_policy(), governed=True)
+    after = replace(before, break_glass="hermes-emergencia")
+    outcome = repo_outcome("loja", before, after, ())
+    assert outcome.verdict is Verdict.CHANGES
+    assert outcome.changes == ("quebra-vidro (bypass do ruleset): (vazio) → hermes-emergencia",)
+
+
 def test_flat_changes_lists_only_what_differs() -> None:
     before = {"trunk": {"modo": None, "pr_linhas_max": None}, "runner": "x", "lista": ["a"]}
     after = {"trunk": {"modo": "block", "pr_linhas_max": None}, "runner": "x", "lista": ["a", "b"]}
     assert flat_changes(before, after) == ["lista: a → a, b", "trunk.modo: (vazio) → block"]
+
+
+def test_flat_changes_skips_empty_map_that_gains_keys() -> None:
+    before = {"hermes": {"aneis": {}}}
+    after = {"hermes": {"aneis": {0: ["a", "b"]}}}
+    assert flat_changes(before, after) == ["hermes.aneis.0: (vazio) → a, b"]
 
 
 SCHEMA = {

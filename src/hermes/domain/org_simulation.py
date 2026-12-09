@@ -49,6 +49,8 @@ class RepoPolicy:
     cycle: CycleView = field(default_factory=CycleView)
     ring: int = 0
     governed: bool = False
+    break_glass: str | None = None
+    """Time com bypass no ruleset da branch padrão (quebra-vidro); só em repositório governado."""
     problems: tuple[str, ...] = ()
     """Erros que reprovam toda execução (config inválida, política), já em texto."""
 
@@ -173,7 +175,10 @@ def policy_changes(before: RepoPolicy, after: RepoPolicy) -> dict[str, list[str]
         "ambientes": list(_envs(before.cycle, after.cycle)),
         "linhas": list(_line("linhas de manutenção", before.cycle.lines, after.cycle.lines)),
         "anel": list(_line("anel do engine", before.ring, after.ring)),
-        "governanca": list(_line("governado (rulesets)", before.governed, after.governed)),
+        "governanca": [
+            *_line("governado (rulesets)", before.governed, after.governed),
+            *_line("quebra-vidro (bypass do ruleset)", before.break_glass, after.break_glass),
+        ],
     }
     return {topic: lines for topic, lines in found.items() if lines}
 
@@ -280,11 +285,9 @@ def _flat(data: Any, path: str = "") -> Iterator[tuple[str, Any]]:
 def flat_changes(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
     """Campos da org que mudam (com os padrões preenchidos), ``campo: antes → depois``."""
     old, new = dict(_flat(before)), dict(_flat(after))
-    return [
-        f"{key}: {_text(old.get(key))} → {_text(new.get(key))}"
-        for key in sorted(old.keys() | new.keys())
-        if old.get(key) != new.get(key)
-    ]
+    pairs = ((key, _text(old.get(key)), _text(new.get(key))) for key in old.keys() | new.keys())
+    # Um mapa vazio que passa a ter campos some do achatado: "(vazio) → (vazio)" não diz nada.
+    return sorted(f"{key}: {a} → {b}" for key, a, b in pairs if a != b)
 
 
 def sorted_outcomes(outcomes: Sequence[RepoOutcome]) -> list[RepoOutcome]:

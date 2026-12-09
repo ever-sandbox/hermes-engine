@@ -25,6 +25,30 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 
 - Nenhuma.
 
+## v0.42.1 (08/12/2026)
+
+### O que muda para você
+
+- Nada de novo no PR: só as correções abaixo.
+
+### Precisa fazer algo?
+
+- **Quem publica a `hermes-liquibase`**: depois da primeira publicação, torne o pacote público
+  ou dê leitura aos repositórios que usam banco (*Package settings → Manage Actions access*). O
+  GHCR cria o pacote privado, e o build de cada repositório baixa a base com o `GITHUB_TOKEN`
+  dele: sem acesso, a imagem de migração falha com `403 Forbidden` (**BLD001**). Ver
+  [docs/referencia/banco.md](docs/referencia/banco.md).
+
+### Correções
+
+- **O merge que liga o banco já constrói a imagem de migração.** No push na `main`, o Hermes lia
+  o `hermes.yml` do commit anterior: o commit que acrescentava `banco.imagem_base` saía sem
+  `<target>-banco` (e com DB006), e a promoção levava só a aplicação até o próximo push do
+  target. Agora vale o `hermes.yml` do commit empurrado, que já foi revisado (no PR e na fila de
+  merge continua valendo o da base).
+- **BLD001 da imagem de migração explica o `403`**: o aviso diz como dar ao repositório acesso
+  de leitura ao pacote da `hermes-liquibase`.
+
 ## v0.42.0 (08/12/2026)
 
 ### O que muda para você

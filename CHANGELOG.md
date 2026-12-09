@@ -38,7 +38,8 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 - **Doc de migrações de banco** ([docs/referencia/banco.md](docs/referencia/banco.md)): um
   PreSync que falhou roda de novo a cada commit na `main` (a Application fica `OutOfSync` e cada
   commit é uma revisão nova), segurando a sincronização até o prazo do Job a cada vez; como
-  mitigar. E por que o PR que liga o banco ainda mostra DB006.
+  mitigar. E por que o PR que liga o banco ainda mostra DB006, e por que incluir o componente
+  em produção pede uma sincronização manual.
 
 ### Precisa fazer algo?
 

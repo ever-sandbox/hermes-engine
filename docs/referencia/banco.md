@@ -191,7 +191,10 @@ images:
 **Overlay de produção antes do primeiro digest.** Com o componente `liquibase` e sem a entrada
 em `images:`, o render roda `<target>-banco` sem digest e reprova com **CFG011**. Inclua o
 componente em produção depois que a promoção trouxer o digest (a entrada chega mesmo sem o
-componente). Nos outros ambientes, o primeiro build resolve: o Job só roda quando a Application
+componente). **Ao incluir o componente, o Job não roda sozinho**: o PR só acrescenta hooks, e
+o Argo CD não vê diferença nos recursos acompanhados (a Application continua `Synced`). Peça
+uma sincronização manual da Application de produção depois do merge (ou espere a próxima
+promoção da aplicação). Nos outros ambientes, o primeiro build resolve: o Job só roda quando a Application
 sincroniza, e incluir só o componente (hooks) não muda nenhum recurso acompanhado. Se a aplicação
 mudar antes de a promoção trazer o digest de `<target>-banco`, o PreSync roda sem imagem
 (`ImagePullBackOff`) até o prazo, e a aplicação antiga continua no ar.

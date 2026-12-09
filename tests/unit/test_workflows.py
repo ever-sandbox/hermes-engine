@@ -377,3 +377,13 @@ def test_org_simulation_caller_pins_the_engine_tag() -> None:
     assert "engine-ref: @@ENGINE_REF@@" in text
     assert "paths: [hermes-org.yml]" in text
     assert "HERMES_LEITURA_CHAVE: ${{ secrets.HERMES_LEITURA_CHAVE }}" in text
+
+
+def test_job_context_only_in_steps() -> None:
+    """O contexto ``job`` não existe no ``env`` do job: o GitHub recusa o arquivo inteiro."""
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        workflow = YAML(typ="safe").load(path.read_text(encoding="utf-8"))
+        for name, job in (workflow.get("jobs") or {}).items():
+            env = job.get("env") or {}
+            bad = [k for k, v in env.items() if "job." in str(v)]
+            assert not bad, f"{path.name}:{name}: {bad}"

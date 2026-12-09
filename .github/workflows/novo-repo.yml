@@ -108,12 +108,10 @@ jobs:
     permissions:
       contents: read   # hermes-org.yml
       issues: write   # resultado, etiquetas, fechar
+    # O contexto job só vale nos passos: o env do job leva só o que não depende dele.
     env:
       HERMES_TEM_APP: ${{ vars.HERMES_GOVERNANCA_CLIENT_ID != '' && secrets.HERMES_GOVERNANCA_CHAVE != '' }}
-      HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
-      HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
       HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
-      HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,6 +127,10 @@ jobs:
           private-key: ${{ secrets.HERMES_GOVERNANCA_CHAVE }}
           owner: ${{ github.repository_owner }}
       - run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes novo-pedido extrair --saida "$RUNNER_TEMP/novo.json"
+        env:
+          HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
+          HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
+          HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
       - id: aplicar
         run: >-
           uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes novo
@@ -136,6 +138,9 @@ jobs:
           --apply --issue "$HERMES_ISSUE" --issue-repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || secrets.hermes-token }}
+          HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
+          HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
+          HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
           HERMES_APP_RESULTADO: ${{ steps.app.outcome }}
           HERMES_ORG: ${{ github.repository_owner }}
           HERMES_ISSUE: ${{ github.event.issue.number }}
@@ -143,3 +148,6 @@ jobs:
         run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes novo-pedido concluir --resultado "$HERMES_RESULTADO"
         env:
           HERMES_RESULTADO: ${{ steps.aplicar.outcome }}
+          HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
+          HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
+          HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}

@@ -31,6 +31,10 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 - O `Deployment` que o `hermes init` e o `hermes novo` geram vem com
   `progressDeadlineSeconds: 300`: com o Liquibase, a falha do rollout aparece em uns 6 minutos, bem
   dentro do prazo de 15 da confirmação.
+- **Cluster local sem GitHub App** (`examples/cluster-local`): com `CD_GITHUB_TOKEN`, o `up.sh`
+  sobe um relay pequeno (`relay/relay.py`) que recebe o webhook do Argo CD Notifications e posta
+  o GitHub Deployment e o estado (`ref` = commit sincronizado, `environment` = `<env>/<target>`).
+  O token fica só num Secret do cluster. A App do CD continua sendo o caminho preferido (#141).
 
 ### Precisa fazer algo?
 

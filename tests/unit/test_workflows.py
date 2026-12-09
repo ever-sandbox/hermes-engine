@@ -401,3 +401,16 @@ def test_job_context_only_in_steps() -> None:
             env = job.get("env") or {}
             bad = [k for k, v in env.items() if "job." in str(v)]
             assert not bad, f"{path.name}:{name}: {bad}"
+
+
+ENGINE_ONLY = ("self-ci", "e2e")
+"""CI do próprio engine: fica nos runners hospedados pelo GitHub."""
+_PRODUCT = sorted(p.stem for p in WORKFLOWS.glob("*.yml") if p.stem not in ENGINE_ONLY)
+
+
+@pytest.mark.parametrize("name", _PRODUCT)
+def test_no_product_job_hardcodes_the_runner(name: str) -> None:
+    """Org sem runners hospedados: todo job segue a variável HERMES_RUNNER (runner: da org)."""
+    jobs = _load(name)["jobs"]
+    runner = "${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}"
+    assert {n: j["runs-on"] for n, j in jobs.items() if j["runs-on"] != runner} == {}

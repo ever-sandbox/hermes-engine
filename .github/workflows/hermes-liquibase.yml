@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   imagem:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
       packages: write   # publicar no GHCR da org

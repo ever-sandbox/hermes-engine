@@ -11,6 +11,21 @@ para o dev do time, não para quem mantém o engine. Cada versão diz:
 A seção de cada versão vira o texto da Release do engine. Uma versão nova chega ao seu
 repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse PR.
 
+## v0.45.1 (09/12/2026)
+
+### Correções
+
+- **Nenhum job do Hermes fixa mais `ubuntu-latest`.** Os jobs `Relatório`, `Comentário` e
+  `Hermes CI` do `hermes-ci` (e os workflows `release` e `hermes-liquibase` do engine) passam a
+  seguir a variável `HERMES_RUNNER`, como os demais (o `runner:` do `hermes-org.yml`, gravado
+  pelo `hermes setup org`). Numa org sem runners hospedados pelo GitHub, o PR ficava parado
+  esperando runner nesses jobs. Um repositório pode criar a variável `HERMES_RUNNER` própria para
+  sobrescrever a da org.
+
+### Precisa fazer algo?
+
+Nada.
+
 ## v0.45.0 (09/12/2026)
 
 ### O que muda para você

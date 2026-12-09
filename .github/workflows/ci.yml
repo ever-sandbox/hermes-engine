@@ -244,7 +244,7 @@ jobs:
     name: Relatório
     needs: [politica, segredos, sast, vulnerabilidades, licencas, sbom, testes, assinatura, build]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
     outputs:
@@ -308,7 +308,7 @@ jobs:
     name: comentário no PR
     needs: [relatorio]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'pull_request_review')
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
       pull-requests: write
@@ -548,7 +548,7 @@ jobs:
     name: Hermes CI
     if: always()
     needs: [politica, relatorio, assinar, entrega]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HERMES_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
       statuses: write

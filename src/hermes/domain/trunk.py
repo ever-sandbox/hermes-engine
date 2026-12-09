@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from hermes.domain.commits import HERMES_BRANCH_PREFIX
+from hermes.domain.deployments import cause_hint
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.governance import WaiverEntry
 from hermes.domain.hotfix import HOTFIX_BRANCH_PREFIX
@@ -25,6 +26,7 @@ from hermes.domain.waiving import waive_named, waiver_hint
 
 __all__ = [
     "DEFAULT_IGNORE",
+    "HERMES_SUBJECT",
     "TRUNK_WAIVERS",
     "MainState",
     "PrShape",
@@ -55,8 +57,11 @@ DEFAULT_IGNORE = (
 TRUNK_WAIVERS = {"branch-longa": "TBD001", "pr-grande": "TBD002", "main-vermelha": "TBD003"}
 """Nome do waiver (``regra`` no ``.hermes/waivers.yml``) -> regra que ele dispensa."""
 
-_FIXING = re.compile(r"^(?:fix|revert)(?:\([^)]*\))?!?: ")
+_FIXING = re.compile(r'^(?:(?:fix|revert)(?:\([^)]*\))?!?: |Revert ")')
+"""``fix:``/``revert:`` ou o título do botão *Revert* do GitHub (``Revert "..."``)."""
 _DAY = 86_400
+HERMES_SUBJECT = "hermes:"
+"""Assunto dos commits dos PRs do Hermes (promoção, candidata, rollback)."""
 
 
 class TrunkMode(StrEnum):
@@ -140,6 +145,9 @@ class MainState:
     """Primeiro commit vermelho da sequência atual (o culpado provável)."""
     culprit: str = ""
     """Assunto desse commit (``feat: ... (#12)``)."""
+    causes: tuple[int, ...] = ()
+    """Culpado do próprio Hermes (promoção que não implantou, DPL001): os PRs de código que ela
+    levou. São eles que se revertem, não o commit da promoção."""
 
 
 def main_state(history: Sequence[tuple[str, str, str | None]]) -> MainState | None:
@@ -222,10 +230,16 @@ def _red_main(policy: TrunkPolicy, pr: PrShape) -> Finding | None:
         return None
     since = (main.since or "")[:7]
     culprit = f": {main.culprit}" if main.culprit else ""
-    fix = (
-        "Primeiro a main volta ao verde: corrija com um PR 'fix: ...' ou desfaça com "
-        f"'git revert {since}' num PR 'revert: ...'. Depois atualize esta branch."
-    )
+    if main.culprit.startswith(HERMES_SUBJECT):
+        # Promoção (ou rollback) do Hermes: reverter o commit dela deixa a causa na main.
+        hint = cause_hint(main.causes)
+        fix = f"Primeiro a main volta ao verde. {hint}. Depois atualize esta branch."
+    else:
+        fix = (
+            "Primeiro a main volta ao verde: corrija com um PR 'fix: ...' ou desfaça com "
+            f"'git revert {since}' num PR 'revert: ...' (ou o botão Revert do GitHub no PR que "
+            "causou). Depois atualize esta branch."
+        )
     message = f"a main está vermelha desde {since}{culprit}; só entram correções"
     return _finding("TBD003", policy.red_main, message, fix, "main")
 

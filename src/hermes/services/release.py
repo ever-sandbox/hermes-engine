@@ -14,11 +14,16 @@ Hermes compara o conteúdo do target nos dois commits:
   maior liberada), com tag, etiqueta e Release próprios;
 - **sem como comparar**: vai sem tag nem Release, com aviso.
 
+Antes disso, a **mesma imagem da última liberação** (ADR 0033): se o digest é o do Release da maior
+versão já liberada do target (um revert que volta ao conteúdo anterior e reaproveita a imagem do
+cache, por exemplo), não há tag, etiqueta nem Release novos, como na reconstrução.
+
 A candidata e o PR de produção antecipam o mesmo resultado (``taken_versions``, REL003).
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 
 from hermes.adapters.git import GitError, GitRepo
 from hermes.adapters.github import GitHubError
@@ -56,6 +61,7 @@ __all__ = [
     "hotfix_release_items",
     "publish_release",
     "release_items",
+    "same_release",
     "tag_lookup",
     "taken_notice",
     "taken_versions",
@@ -68,6 +74,8 @@ TagLookup = Callable[[str], str | None]
 """Tag Git -> commit para onde ela aponta (``None`` = não existe ou não deu para ler)."""
 ContentLookup = Callable[[str, str], str | None]
 """(commit, target) -> hash do conteúdo do target nele (``None`` = não deu para calcular)."""
+DigestLookup = Callable[[str], str | None]
+"""Tag de versão -> digest da imagem do Release dela (``None`` = não deu para saber)."""
 
 NEXT_FREE_LIMIT = 50
 """Versões tentadas acima da maior liberada antes de desistir (nunca acontece na prática)."""
@@ -77,12 +85,23 @@ def _unknown(_commit: str, _target: str) -> str | None:
     return None
 
 
+def _no_digest(_tag: str) -> str | None:
+    return None
+
+
+def _no_tags() -> tuple[str, ...]:
+    return ()
+
+
 @dataclass(frozen=True)
 class Tags:
     """Onde está cada tag de versão (API) e o conteúdo de cada commit (git do checkout)."""
 
     tagged: TagLookup
     content: ContentLookup = _unknown
+    released_digest: DigestLookup = _no_digest
+    listed: Callable[[], Sequence[str]] = _no_tags
+    """Tags de versão do repositório (para achar a última liberação de cada target)."""
 
     def __call__(self, tag: str) -> str | None:
         return self.tagged(tag)
@@ -91,6 +110,10 @@ class Tags:
         """O target tem o mesmo conteúdo nos dois commits? ``None`` = não deu para comparar."""
         a, b = self.content(left, target), self.content(right, target)
         return None if a is None or b is None else a == b
+
+    def same_release(self, item: "ReleaseItem") -> str:
+        """Tag da última liberação do target se a imagem é a mesma (ADR 0033); vazio se não é."""
+        return same_release(self.listed(), self.released_digest, item)
 
 
 @dataclass(frozen=True)
@@ -113,6 +136,8 @@ class ReleaseItem:
     """Com ``taken_by``: o conteúdo é o mesmo (reconstrução)? ``None`` = não deu para comparar."""
     replaced: str = ""
     """Versão da origem trocada pela próxima livre na liberação (vazio = a da origem)."""
+    same_as: str = ""
+    """Tag da última liberação com o mesmo digest (ADR 0033): sem tag nem Release novos."""
 
     @property
     def tag(self) -> str:
@@ -164,6 +189,24 @@ def _items(
     return items, notes
 
 
+def same_release(tags: Iterable[str], digest_of: DigestLookup, item: ReleaseItem) -> str:
+    """Tag da maior versão já liberada do target (fora a do próprio item) se o Release dela tem
+    o mesmo digest do item. Vazio: imagem nova, ou não deu para saber."""
+    prefix = tag_prefix(item.target.id, not item.target.path)
+    last = latest_stable([t for t in tags if t != item.tag], prefix)
+    if last is None:
+        return ""
+    tag = release_tag(prefix, last)
+    return tag if digest_of(tag) == item.digest else ""
+
+
+def _unchanged(item: ReleaseItem) -> str:
+    return (
+        f"{item.target.id}: mesma imagem da {item.same_as} ({item.digest[:19]}…): sem tag nem "
+        f"Release novos; a versão {item.version} não é criada"
+    )
+
+
 def tag_lookup(releases: Releases, repo: GitRepo | None = None) -> Tags:
     """Commit de cada tag pela API e, com ``repo``, o conteúdo de cada commit. Falha na leitura
     não impede a entrega: só não avisa (ou avisa sem comparar o conteúdo)."""
@@ -174,23 +217,40 @@ def tag_lookup(releases: Releases, repo: GitRepo | None = None) -> Tags:
         except GitHubError:
             return None
 
+    def digest(tag: str) -> str | None:
+        try:
+            return releases.released_digest(tag)
+        except GitHubError:
+            return None
+
     if repo is None:
-        return Tags(find)
+        return Tags(find, released_digest=digest)
 
     def content(commit: str, target: str) -> str | None:
         return content_hashes(repo, commit, frozenset({target})).get(target)
 
-    return Tags(find, content)
+    def listed() -> tuple[str, ...]:
+        try:
+            return repo.tags()
+        except GitError:
+            return ()
+
+    return Tags(find, content, digest, listed)
 
 
 def taken_versions(
     lookup: Tags, tree: FileTree, env: str, digests: Mapping[str, ImageRef]
 ) -> list[ReleaseItem]:
     """Alvos cuja versão já foi liberada em outro commit (REL003), com o resultado da
-    comparação de conteúdo que a liberação depois de produção vai repetir."""
+    comparação de conteúdo que a liberação depois de produção vai repetir; e os que levam a
+    mesma imagem da última liberação (ADR 0033, ``same_as``)."""
     items, _ = _items(tree, env, digests, 0, "")
     found: list[ReleaseItem] = []
     for item in items:
+        last = lookup.same_release(item) if isinstance(lookup, Tags) else ""
+        if last:
+            found.append(replace(item, same_as=last))
+            continue
         holder = lookup(item.tag)
         if not version_taken(holder, item.commit) or holder is None:
             continue
@@ -205,6 +265,11 @@ def taken_versions(
 
 def taken_notice(item: ReleaseItem) -> str:
     """Aviso antes do merge: o que a liberação vai fazer com a versão já liberada."""
+    if item.same_as:
+        return (
+            f"{item.target.id} vai para produção com a mesma imagem da {item.same_as}: sem tag "
+            f"nem Release novos (a versão {item.version} não é criada)."
+        )
     where = (
         f"a tag {item.tag} já é do commit {item.taken_by[:7]}; esta imagem é do {item.commit[:7]}"
     )
@@ -312,6 +377,13 @@ def _same(repo: GitRepo, item: ReleaseItem, holder: str | None) -> bool | None:
     return None if a is None or b is None else a == b
 
 
+def _digest(releases: Releases, tag: str) -> str | None:
+    try:
+        return releases.released_digest(tag)
+    except GitHubError:
+        return None
+
+
 def publish_release(
     releases: Releases,
     repo: GitRepo,
@@ -323,7 +395,15 @@ def publish_release(
     """Tag Git, etiqueta da imagem e Release de cada alvo (``units``: todos os targets)."""
     lines: list[str] = []
     ready: list[ReleaseItem] = []
+    try:
+        tags: Sequence[str] = repo.tags()
+    except GitError:
+        tags = ()
     for original in items:
+        same = same_release(tags, partial(_digest, releases), original)
+        if same:
+            lines.append(_unchanged(replace(original, same_as=same)))
+            continue
         item, outcome = _claim(releases, repo, original, units)
         if outcome == "conflict":
             lines.append(_version_taken(original))

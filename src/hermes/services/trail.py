@@ -3,7 +3,10 @@
 A cada execução da entrega, o Hermes olha os PRs de código mais recentes da branch padrão e
 atualiza o comentário dos que mudaram de etapa neste push (ou do PR que acabou de entrar). Onde
 cada mudança está sai só do git: um ambiente tem a mudança quando a origem da imagem de cada
-target que ela tocou é o commit dela ou um mais novo. Nada aqui bloqueia a entrega.
+target que ela tocou é o commit dela ou um mais novo. A exceção é a implantação que o CD não
+confirmou nesta execução (DPL001, ADR 0031): o git já tem a mudança, mas o ambiente não, e o
+comentário mostra o ambiente com ❌ (falhou) ou ⚠️ (sem confirmação) e o próximo passo bloqueado.
+Nada aqui bloqueia a entrega.
 """
 
 from collections.abc import Mapping, Sequence
@@ -15,12 +18,14 @@ from hermes.adapters.github import GitHubError
 from hermes.adapters.github_prs import PullRequests
 from hermes.adapters.yaml_loader import ContractError, load_yaml
 from hermes.domain.branding import Brand, cell, document, table
-from hermes.domain.promotion import EnvSpec, promotion_branch
+from hermes.domain.deployments import NotDeployed
+from hermes.domain.promotion import ORIGIN_FILE, EnvSpec, parse_overlay_path, promotion_branch
 from hermes.domain.release import Candidate, candidate_branch, parse_candidate_path
 from hermes.domain.trail import (
     Stage,
     StageKind,
     StageState,
+    blocked_text,
     code_pr_number,
     path_line,
     stages,
@@ -31,11 +36,21 @@ from hermes.services.env_matrix import OpenFamilies
 from hermes.services.overlays import digests_in, origins_in
 from hermes.services.snapshot import targets_at
 
-__all__ = ["TRAIL_MARKER", "Trail", "TrailReader", "refresh_trails", "trail_comment"]
+__all__ = [
+    "TRAIL_MARKER",
+    "Trail",
+    "TrailReader",
+    "promoted_prs",
+    "refresh_trails",
+    "trail_comment",
+]
 
 TRAIL_MARKER = "<!-- hermes:caminho -->"
 RECENT = 30
 """Commits da branch padrão olhados a cada entrega (os PRs mais antigos já chegaram)."""
+PROMOTED_LIMIT = 50
+"""Commits olhados entre a origem anterior e a nova de um target (a dica cita os PRs)."""
+_UNDEPLOYED = (StageState.FAILED, StageState.UNCONFIRMED)
 
 
 @dataclass(frozen=True)
@@ -136,14 +151,51 @@ def _reached(
 
 
 def _states(
-    reader: TrailReader, rev: str, path: Sequence[Stage], commit: str, targets: frozenset[str]
+    reader: TrailReader,
+    rev: str,
+    path: Sequence[Stage],
+    change: tuple[str, frozenset[str]],
+    blocked: Sequence[NotDeployed] = (),
 ) -> tuple[StageState, ...]:
+    commit, targets = change
     done = [_reached(reader, rev, s, commit, targets) for s in path]
     # Etapa adiante já tem a mudança: as anteriores também tiveram (o caminho é em ordem).
     last = max((i for i, d in enumerate(done) if d), default=0)
     states = [StageState.DONE if i <= last else StageState.TODO for i in range(len(path))]
     if last + 1 < len(path):
         states[last + 1] = StageState.WAITING
+    return _undeployed(reader, path, states, change, blocked)
+
+
+def _undeployed(
+    reader: TrailReader,
+    path: Sequence[Stage],
+    states: list[StageState],
+    change: tuple[str, frozenset[str]],
+    blocked: Sequence[NotDeployed],
+) -> tuple[StageState, ...]:
+    """Ambiente que recebeu a mudança no git, mas cuja implantação o CD não confirmou (DPL001):
+    ❌/⚠️ nele e nada adiante."""
+    commit, targets = change
+    for item in blocked:
+        index = next(
+            (
+                i
+                for i, s in enumerate(path)
+                if s.kind is StageKind.ENV and s.env is not None and s.env.name == item.env
+            ),
+            None,
+        )
+        if (
+            index is None
+            or states[index] is not StageState.DONE
+            or not (targets & set(item.targets))
+            or not reader._newer(commit, item.commit)
+        ):
+            continue
+        states[index] = StageState.FAILED if item.failed else StageState.UNCONFIRMED
+        states[index + 1 :] = [StageState.TODO] * (len(path) - index - 1)
+        break
     return tuple(states)
 
 
@@ -216,11 +268,20 @@ class _Change:
 
 
 def _trail(
-    reader: TrailReader, rev: str, path: Sequence[Stage], change: _Change, families: OpenFamilies
+    reader: TrailReader,
+    rev: str,
+    path: Sequence[Stage],
+    change: _Change,
+    families: OpenFamilies,
+    blocked: Sequence[NotDeployed] = (),
 ) -> Trail:
-    states = _states(reader, rev, path, change.commit, change.targets)
+    states = _states(reader, rev, path, (change.commit, change.targets), blocked)
     waiting = ""
-    if StageState.WAITING in states:
+    stuck = next((i for i, s in enumerate(states) if s in _UNDEPLOYED), None)
+    if stuck is not None:
+        following = path[stuck + 1] if stuck + 1 < len(path) else None
+        waiting = blocked_text(path[stuck], following, states[stuck] is StageState.FAILED)
+    elif StageState.WAITING in states:
         stage = path[states.index(StageState.WAITING)]
         waiting = waiting_text(stage, families(_family(stage)))
     versions = _versions(reader, rev, path, states, change.targets)
@@ -228,9 +289,15 @@ def _trail(
 
 
 def refresh_trails(
-    prs: PullRequests, repo: GitRepo, tip: str, envs: Sequence[EnvSpec], brand: Brand
+    prs: PullRequests,
+    repo: GitRepo,
+    tip: str,
+    envs: Sequence[EnvSpec],
+    brand: Brand,
+    blocked: Sequence[NotDeployed] = (),
 ) -> list[str]:
-    """Atualiza o comentário dos PRs de código que mudaram de etapa com o push ``tip``."""
+    """Atualiza o comentário dos PRs de código que mudaram de etapa com o push ``tip``
+    (``blocked``: implantações que o CD não confirmou nesta execução, DPL001)."""
     path = stages(envs)
     if len(path) < 2:
         return []
@@ -250,14 +317,15 @@ def refresh_trails(
             targets = reader.touched(commit)
             if not targets:
                 continue
-            now = _states(reader, tip, path, commit, targets)
+            now = _states(reader, tip, path, (commit, targets), blocked)
             if (
                 commit != tip
                 and parents
-                and now == _states(reader, parents[0], path, commit, targets)
+                and now == _states(reader, parents[0], path, (commit, targets))
             ):
                 continue
-            trail = _trail(reader, tip, path, _Change(number, commit, targets), families)
+            change = _Change(number, commit, targets)
+            trail = _trail(reader, tip, path, change, families, blocked)
             stamp = datetime.now(UTC).strftime("%d/%m %H:%M UTC")
             prs.upsert_comment(number, TRAIL_MARKER, trail_comment(brand, path, trail, stamp))
         except (GitError, GitHubError) as exc:
@@ -265,3 +333,34 @@ def refresh_trails(
             continue
         lines.append(f"caminho do PR #{number}: {path_line(path, trail.states)}")
     return lines
+
+
+def promoted_prs(repo: GitRepo, commit: str) -> tuple[int, ...]:
+    """PRs de código que a promoção ``commit`` levou ao ambiente: os commits entre a origem
+    anterior e a nova de cada target cujo overlay ela mudou. Vazio se não deu para saber (ou se
+    nada novo entrou, como num rollback)."""
+    reader = TrailReader(repo)
+    try:
+        parents = repo.parents(commit)
+        changed = repo.commit_files(commit)
+    except GitError:
+        return ()
+    moved = {
+        parsed
+        for path in changed
+        if not path.endswith("/" + ORIGIN_FILE) and (parsed := parse_overlay_path(path))
+    }
+    found: dict[int, None] = {}
+    for target, env in sorted(moved):
+        try:
+            new = reader.origins(commit, env).get(target)
+            old = reader.origins(parents[0], env).get(target) if parents else None
+            if new is None:
+                continue
+            span = repo.commits(old[0], new[0]) if old else (new[0],)
+            for sha in span[-PROMOTED_LIMIT:]:
+                if (number := code_pr_number(repo.subject(sha))) is not None:
+                    found[number] = None
+        except (ContractError, GitError):
+            continue
+    return tuple(found)

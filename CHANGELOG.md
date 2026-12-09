@@ -11,6 +11,42 @@ para o dev do time, não para quem mantém o engine. Cada versão diz:
 A seção de cada versão vira o texto da Release do engine. Uma versão nova chega ao seu
 repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse PR.
 
+## v0.46.3 (09/12/2026)
+
+### O que muda para você
+
+- **O caminho até produção mostra a implantação que não aconteceu.** Com
+  `implantacao.confirmar`, se o CD informa falha (ou não confirma no prazo) depois do merge da
+  promoção, o comentário **Caminho até produção** do PR de código mostra o ambiente como `dev ❌`
+  (falhou) ou `dev ⚠️` (sem confirmação), as etapas seguintes como `○`, e o próximo passo diz que
+  nada segue até a correção. Antes ele mostrava `dev ✅` e "a promoção para homolog abre quando…".
+- **A dica do DPL001 e do TBD003 aponta o PR que causou.** Quando a main fica vermelha por uma
+  promoção que não implantou, o aviso no PR da promoção e o TBD003 citam os PRs de código que a
+  promoção levou (por exemplo, "reverta o PR de código que a promoção levou, #249 (botão Revert do
+  GitHub)"). Antes mandavam `git revert <commit da promoção>`, o que deixa a causa na main.
+- **Sem tag nem Release quando a imagem de produção é a da última versão.** Se a promoção para
+  produção leva a mesma imagem (digest) do Release da última versão do target, por exemplo depois
+  de um revert que volta ao conteúdo anterior, não sai tag nem Release novos, como já acontecia
+  com a imagem reconstruída. A candidata e o PR de produção avisam isso numa linha.
+- O `Deployment` que o `hermes init` e o `hermes novo` geram vem com
+  `progressDeadlineSeconds: 300`: com o Liquibase, a falha do rollout aparece em uns 6 minutos, bem
+  dentro do prazo de 15 da confirmação.
+
+### Precisa fazer algo?
+
+- Repositório com banco (Liquibase) e `implantacao.confirmar: true`: ponha
+  `progressDeadlineSeconds: 300` no `base/deployment.yaml` de cada target, ou suba
+  `implantacao.prazo_minutos` para 20 no `hermes.yml`. Sem isso, a falha do rollout pode chegar
+  depois do prazo e o DPL001 sai como "não confirmada no prazo" em vez de "falhou".
+
+### Correções
+
+- **O título do botão *Revert* do GitHub passa no CMT001.** `Revert "fix: …"` (e revert de
+  revert) é aceito quando o título de dentro segue Conventional Commits. O PR de bump manda usar
+  esse botão, e o CMT001 reprovava. Na versão, ele conta como `revert`: o tipo de dentro não vale
+  (reverter um `feat!` não sobe MAJOR), e o target que mudou sobe PATCH. O mesmo título também
+  entra com a main vermelha (TBD003), como `fix:` e `revert:`.
+
 ## v0.46.2 (09/12/2026)
 
 ### O que muda para você

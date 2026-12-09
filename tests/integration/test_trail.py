@@ -123,3 +123,45 @@ def test_hermes_ambientes_shows_each_environment_and_who_must_act(
     out = capsys.readouterr().out
     assert "| Target | dev | homolog | prod |" in out
     assert "| `loja` | 1.0.0 · `" in out
+
+
+@pytest.mark.parametrize(("failed", "mark"), [(True, "dev ❌"), (False, "dev ⚠️")])
+def test_unconfirmed_deployment_shows_the_environment_without_the_change(
+    world: World, failed: bool, mark: str
+) -> None:
+    from hermes.domain.deployments import NotDeployed  # noqa: PLC0415
+
+    world.run(world.push(f"feat: loja nova (#{PR})", loja="v2"))
+    merged = world.merge(world.promotion("dev").number)
+    blocked = [NotDeployed("dev", merged, ("loja",), failed, "DPL001 dev (loja): ...")]
+    lines = refresh_trails(
+        world.prs, world.repo, world.tip, env_specs(world.config), DEFAULT_BRAND, blocked
+    )
+    body = _trail(world)
+    assert f"código ✅ → {mark} → homolog ○ → candidata ○ → prod ○" in body
+    assert "bloqueado em dev" in body
+    assert "a promoção para homolog não abre" in body
+    assert "Revert" in body
+    assert "Chegou à produção" not in body
+    assert any(f"PR #{PR}" in line and mark in line for line in lines)
+
+
+def test_other_targets_and_older_changes_are_not_blocked(world: World) -> None:
+    from hermes.domain.deployments import NotDeployed  # noqa: PLC0415
+
+    world.run(world.push(f"feat: loja nova (#{PR})", loja="v2"))
+    merged = world.merge(world.promotion("dev").number)
+    blocked = [NotDeployed("dev", merged, ("pix",), True, "DPL001 dev (pix)")]
+    refresh_trails(
+        world.prs, world.repo, world.tip, env_specs(world.config), DEFAULT_BRAND, blocked
+    )
+    assert "dev ✅" in _trail(world)
+
+
+def test_promoted_prs_are_the_code_prs_the_promotion_carried(world: World) -> None:
+    from hermes.services.trail import promoted_prs  # noqa: PLC0415
+
+    world.run(world.push(f"feat: loja nova (#{PR})", loja="v2"))
+    merged = world.merge(world.promotion("dev").number)
+    assert promoted_prs(world.repo, merged) == (PR,)
+    assert promoted_prs(world.repo, world.repo.parents(merged)[0]) == ()

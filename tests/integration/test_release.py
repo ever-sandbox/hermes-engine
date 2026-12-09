@@ -3,6 +3,8 @@
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from hermes.domain.overlay_images import ImageRef
 from tests.integration.test_cli import commit, git, repo, write
 
@@ -42,6 +44,12 @@ class FakeReleases:
             return "exists" if self.tags[tag] == sha else "conflict"
         self.tags[tag] = sha
         return "created"
+
+    def released_digest(self, tag: str) -> str | None:
+        import re  # noqa: PLC0415
+
+        found = re.search(r"@(sha256:[0-9a-f]{64})", self.releases.get(tag, ("", ""))[1])
+        return found[1] if found else None
 
     def create_release(self, tag: str, name: str, body: str) -> str:
         self.releases[tag] = (name, body)
@@ -184,3 +192,74 @@ def test_pr_version_preview_uses_the_pr_title(repo: Path) -> None:
     assert preview("feat: tela nova")["apps-web"] == "2.0.1"
     # Mudou arquivo do target: pelo menos PATCH, mesmo com chore: (ADR 0033).
     assert preview("chore: arruma")["apps-api"] == "1.2.1"
+
+
+@pytest.mark.parametrize("digest", ["a", "b"])
+def test_same_image_as_the_last_release_gets_no_new_tag_nor_release(
+    repo: Path, digest: str
+) -> None:
+    """produção com o mesmo digest da última liberação (revert que volta ao conteúdo
+    anterior) não cria tag nem Release, como a reconstrução."""
+    from hermes.adapters.git import GitRepo  # noqa: PLC0415
+    from hermes.adapters.worktree import Worktree  # noqa: PLC0415
+    from hermes.services.release import (  # noqa: PLC0415
+        Tags,
+        publish_release,
+        taken_notice,
+        taken_versions,
+    )
+
+    items, build = _candidate_items(repo)
+    git(repo, "tag", "apps-api/v0.0.9", f"{build}~1")
+    releases = FakeReleases({"apps-api/v0.0.9": git(repo, "rev-parse", f"{build}~1")})
+    footer = f"imagem `ghcr.io/acme/loja-apps-api@sha256:{digest * 64}` · commit"
+    releases.releases["apps-api/v0.0.9"] = ("apps-api v0.0.9", f"notas\n\n---\n{footer}")
+    image_tags: list[str] = []
+    out = publish_release(
+        releases,  # type: ignore[arg-type]
+        GitRepo(repo),
+        lambda tags: image_tags.extend(t.tag for t in tags) or [],
+        items,
+        ["apps-api"],
+        None,
+    )
+    lookup = Tags(
+        releases.tagged, released_digest=releases.released_digest, listed=GitRepo(repo).tags
+    )
+    digests = {"apps-api": ImageRef("ghcr.io/acme/loja-apps-api", "sha256:" + "a" * 64)}
+    ahead = taken_versions(lookup, Worktree(repo), "prod", digests)
+    if digest == "a":
+        assert out == [
+            "apps-api: mesma imagem da apps-api/v0.0.9 (sha256:aaaaaaaaaaaa…): sem tag nem "
+            "Release novos; a versão 0.1.0 não é criada"
+        ]
+        assert "apps-api/v0.1.0" not in releases.tags
+        assert image_tags == []
+        assert [taken_notice(i) for i in ahead] == [
+            "apps-api vai para produção com a mesma imagem da apps-api/v0.0.9: sem tag nem "
+            "Release novos (a versão 0.1.0 não é criada)."
+        ]
+    else:
+        assert out[0] == "tag apps-api/v0.1.0 criada"
+        assert image_tags == ["v0.1.0"]
+        assert ahead == []
+
+
+def test_released_digest_reads_the_hermes_footer() -> None:
+    from hermes.adapters.github_releases import Releases  # noqa: PLC0415
+
+    digest = "sha256:" + "c" * 64
+
+    class Gh:
+        def get(self, path: str) -> Any:
+            bodies = {
+                "v1.0.0": f"x\n\n---\nCandidata 3 · imagem `r/a@{digest}` · commit",
+                "v0.9.0": "à mão",
+            }
+            tag = path.rsplit("/", 1)[-1]
+            return {"body": bodies[tag]} if tag in bodies else None
+
+    releases = Releases(Gh(), "acme/loja")  # type: ignore[arg-type]
+    assert releases.released_digest("v1.0.0") == digest
+    assert releases.released_digest("v0.9.0") is None
+    assert releases.released_digest("v2.0.0") is None

@@ -124,14 +124,28 @@ class _Header:
         return {"feat": "minor", "fix": "patch"}.get(self.kind, "")
 
 
+_GITHUB_REVERT = re.compile(r'^Revert "')
+"""Assunto do botão *Revert* do GitHub (``Revert "feat: x"``): é um ``revert``. O tipo de dentro
+não conta (reverter um ``feat!`` não pede MAJOR); a mudança de conteúdo sobe PATCH (ADR 0033)."""
+
+
+def _reverts(message: str) -> bool:
+    """Assunto no formato do botão *Revert* do GitHub?"""
+    return bool(_GITHUB_REVERT.match(message.strip()))
+
+
 def _headers(message: str) -> list[_Header]:
     found: list[_Header] = []
-    for line in message.strip().splitlines():
+    reverted = _reverts(message)
+    for i, line in enumerate(message.strip().splitlines()):
+        if i == 0 and reverted:
+            found.append(_Header("revert", (), False))
+            continue
         match = _HEADER.match(line.strip())
         if match and match["type"].lower() in _TYPES:
             scopes = tuple(s.strip() for s in (match["scope"] or "").split(",") if s.strip())
             found.append(_Header(match["type"].lower(), scopes, bool(match["bang"])))
-    if found and "BREAKING CHANGE" in message:
+    if found and "BREAKING CHANGE" in message and not reverted:
         found[0] = _Header(found[0].kind, found[0].scopes, True)
     return found
 
@@ -214,6 +228,6 @@ def explicit_levels(message: str) -> frozenset[str]:
     """Todos os níveis que a mensagem pede, por cabeçalho ou rodapé, sem escolher um por alvo."""
     levels = [h.level for s in _sections(message) for h in _headers(s)]
     levels += [level for _, level in _trailers(message)]
-    if "BREAKING CHANGE" in message:
+    if "BREAKING CHANGE" in message and not _reverts(message):
         levels.append("major")
     return frozenset(levels)

@@ -18,7 +18,9 @@ __all__ = [
     "DeployCheck",
     "DeployPrefs",
     "Deployment",
+    "NotDeployed",
     "Verdict",
+    "cause_hint",
     "deployment_names",
     "judge",
     "judge_targets",
@@ -75,6 +77,36 @@ class Deployment:
     state: str | None
     description: str = ""
     url: str = ""
+
+
+@dataclass(frozen=True)
+class NotDeployed:
+    """Uma promoção que o CD não confirmou nesta execução (DPL001): o caminho até produção do
+    PR de código mostra o ambiente sem a mudança, e o próximo passo, bloqueado."""
+
+    env: str
+    commit: str
+    """Commit da ``main`` (o da promoção) que não foi confirmado."""
+    targets: tuple[str, ...]
+    failed: bool
+    """O CD informou ``failure``/``error`` (``False``: prazo esgotado ou sem leitura)."""
+    line: str = ""
+
+
+def cause_hint(numbers: Sequence[int]) -> str:
+    """O que destrava a main depois de uma promoção que não implantou: desfazer a causa (o PR de
+    código que a promoção levou), não o commit da promoção (que deixa a mudança na ``main``)."""
+    if not numbers:
+        what = "o PR de código que a promoção levou"
+    elif len(numbers) == 1:
+        what = f"o PR de código que a promoção levou, #{numbers[0]}"
+    else:
+        listed = ", ".join(f"#{n}" for n in numbers)
+        what = f"o PR de código que causou a falha, entre os que a promoção levou ({listed})"
+    return (
+        f"Para destravar, reverta {what} (botão Revert do GitHub) ou corrija num PR 'fix: ...'. "
+        "Reverter o commit da promoção não resolve: a mudança continua na main"
+    )
 
 
 class Verdict(StrEnum):

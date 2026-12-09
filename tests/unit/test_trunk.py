@@ -77,9 +77,22 @@ def test_red_main_has_its_own_mode() -> None:
     assert _rules(TrunkPolicy(red_main=TrunkMode.OFF), _pr(main=RED)) == {}
 
 
-@pytest.mark.parametrize("title", ["fix: conserta", "fix(api)!: conserta", "revert: volta x"])
+@pytest.mark.parametrize(
+    "title", ["fix: conserta", "fix(api)!: conserta", "revert: volta x", 'Revert "feat: quebra"']
+)
 def test_fix_and_revert_enter_a_red_main(title: str) -> None:
     assert trunk_findings(TrunkPolicy(), _pr(title=title, main=RED)) == []
+
+
+def test_red_main_from_a_promotion_points_to_the_code_prs() -> None:
+    culprit = "hermes: promover dev (38df579) · etapa 2/5 · root 0.5.1 (#250)"
+    red = MainState(red=True, since="b" * 40, culprit=culprit, causes=(249,))
+    [found] = trunk_findings(TrunkPolicy(), _pr(main=red))
+    assert "reverta o PR de código que a promoção levou, #249" in found.fix
+    assert "git revert bbbbbbb" not in found.fix
+    unknown = MainState(red=True, since="b" * 40, culprit=culprit)
+    [found] = trunk_findings(TrunkPolicy(), _pr(main=unknown))
+    assert "reverta o PR de código que a promoção levou (botão Revert" in found.fix
 
 
 def test_unknown_main_is_not_red() -> None:

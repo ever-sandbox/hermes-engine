@@ -85,3 +85,25 @@ def test_candidate_body_names_the_destination_and_mentions_approvers_once() -> N
     assert "imagens fixadas para prod: nada muda até o aceite" in text
     assert text.count("@bia") == 1
     assert "@bia, exceto quem abriu o PR" in text
+
+
+def test_blocked_step_says_nothing_follows_until_a_fix() -> None:
+    from hermes.domain.trail import blocked_text, path_line  # noqa: PLC0415
+
+    dev, homolog = PATH[1], PATH[2]
+    text = blocked_text(dev, homolog, failed=True)
+    assert text.startswith("bloqueado em dev: a implantação não foi confirmada (DPL001: o CD")
+    assert "a promoção para homolog não abre" in text
+    assert "no prazo" in blocked_text(dev, homolog, failed=False)
+    assert "a candidata para prod não abre" in blocked_text(PATH[2], PATH[3], failed=True)
+    states = (StageState.DONE, StageState.FAILED, *(StageState.TODO,) * 3)
+    assert path_line(PATH, states) == "código ✅ → dev ❌ → homolog ○ → candidata ○ → prod ○"
+
+
+def test_blocked_trail_comment_has_the_blocked_next_step() -> None:
+    states = (StageState.DONE, StageState.UNCONFIRMED, *(StageState.TODO,) * 3)
+    trail = Trail(249, "38df579" + "0" * 33, {"api": None}, states, "bloqueado em dev: x")
+    body = trail_comment(DEFAULT_BRAND, PATH, trail)
+    assert "dev ⚠️ → homolog ○" in body
+    assert "**Próximo passo:** bloqueado em dev: x." in body
+    assert "Chegou à produção" not in body

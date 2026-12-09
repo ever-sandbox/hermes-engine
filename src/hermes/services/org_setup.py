@@ -43,7 +43,14 @@ from hermes.services.org_proposal import needs_pr, proposal_step
 from hermes.services.scaffold import CALLER_FILES
 from hermes.services.setup_step import Step
 
-__all__ = ["ORG_FILE", "Step", "apply_steps", "plan_setup"]
+__all__ = [
+    "MERGE_SETTINGS",
+    "ORG_FILE",
+    "SECURITY_FEATURES",
+    "Step",
+    "apply_steps",
+    "plan_setup",
+]
 
 ORG_FILE = "hermes-org.yml"
 
@@ -159,7 +166,7 @@ def _environments(gh: GitHubClient, repo: str, config: HermesRepoConfig | str) -
             yield Step("criar", f"{repo} env {env.nome}", "", partial(gh.call, "PUT", path, {}))
 
 
-_MERGE_SETTINGS = {
+MERGE_SETTINGS = {
     "allow_auto_merge": True,
     "allow_squash_merge": True,
     "allow_merge_commit": False,
@@ -173,14 +180,14 @@ _MERGE_SETTINGS = {
 
 
 def _merge_settings(gh: GitHubClient, repo: str, info: dict[str, Any]) -> Step:
-    if all(info.get(k) == v for k, v in _MERGE_SETTINGS.items()):
+    if all(info.get(k) == v for k, v in MERGE_SETTINGS.items()):
         return Step("ok", f"{repo} merge", "só squash (título + corpo do PR) + auto-merge")
-    wrong = sorted(k for k, v in _MERGE_SETTINGS.items() if info.get(k) != v)
+    wrong = sorted(k for k, v in MERGE_SETTINGS.items() if info.get(k) != v)
     return Step(
         "atualizar",
         f"{repo} merge",
         f"ajustar {', '.join(wrong)} (squash com título e corpo do PR, auto-merge, apagar branch)",
-        partial(gh.call, "PATCH", f"/repos/{repo}", _MERGE_SETTINGS),
+        partial(gh.call, "PATCH", f"/repos/{repo}", MERGE_SETTINGS),
     )
 
 
@@ -256,16 +263,16 @@ def _line_ruleset(
         yield _ruleset(gh, repo, desired_lines_ruleset(spec), note, "ruleset das linhas")
 
 
-_SECURITY = ("secret_scanning", "secret_scanning_push_protection")
+SECURITY_FEATURES = ("secret_scanning", "secret_scanning_push_protection")
 
 
 def _security(gh: GitHubClient, repo: str, info: dict[str, Any]) -> Step:
     """Varredura de segredos e bloqueio no push ligados (GOV-SEC-001 da política da org)."""
     current = info.get("security_and_analysis") or {}
-    off = [k for k in _SECURITY if (current.get(k) or {}).get("status") != "enabled"]
+    off = [k for k in SECURITY_FEATURES if (current.get(k) or {}).get("status") != "enabled"]
     if not off:
         return Step("ok", f"{repo} segredos", "secret scanning + push protection")
-    body = {"security_and_analysis": {k: {"status": "enabled"} for k in _SECURITY}}
+    body = {"security_and_analysis": {k: {"status": "enabled"} for k in SECURITY_FEATURES}}
     return Step(
         "atualizar",
         f"{repo} segredos",

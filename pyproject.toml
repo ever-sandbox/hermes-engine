@@ -1,6 +1,6 @@
 [project]
 name = "hermes-engine"
-version = "0.42.1"
+version = "0.43.0"
 description = "Hermes: motor de CI/CD com contratos, gates e ciclo de entrega."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -33,7 +33,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/hermes"]
-artifacts = ["src/hermes/templates/*.tmpl"]
+artifacts = ["src/hermes/templates/**/*.tmpl"]
 
 # ---------------------------------------------------------------- lint / format
 [tool.ruff]

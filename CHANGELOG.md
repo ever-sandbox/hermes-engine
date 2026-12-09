@@ -15,6 +15,43 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 
 ### O que muda para você
 
+- Nada ainda.
+
+### Precisa fazer algo?
+
+- Nada ainda.
+
+### Correções
+
+- Nada ainda.
+
+## v0.43.0 (09/12/2026)
+
+### O que muda para você
+
+- **`hermes novo`: repositório novo pronto para o Hermes e seguro desde o primeiro commit**
+  ([ADR 0038](docs/adr/0038-criacao-de-repositorios.md), [referência](docs/referencia/novo.md)).
+  É o motor dos botões "Criar monorepo" e "Criar single repo" do portal. A partir de um pedido em
+  JSON (`schemas/hermes-novo.schema.json`), o Hermes monta o repositório inteiro:
+  - `hermes.yml` (com smoke por target e, se houver banco, `banco.imagem_base` fixada nesta
+    versão da `hermes-liquibase`), os callers, os waivers e o `CODEOWNERS` no padrão de monorepo;
+  - para cada target: app mínimo (.NET 8, Java 21 ou Angular) com teste, `Dockerfile` (usuário
+    não root, imagem base com tag fixa, `HEALTHCHECK` e `/health`), base e overlays do Kustomize
+    e, com banco, o changelog Liquibase vazio e o componente `liquibase` (fora de prod até o
+    primeiro digest);
+  - `Makefile`, `compose.yaml`, Dev Container, `README.md`, `catalog-info.yaml`, ADR 0001,
+    Dependabot (com espera de 7 dias para versões novas), `.gitignore` e `.editorconfig`;
+  - **skills de IA**: `AGENTS.md` (fonte única: padrão de monorepo, CMT001, TBD, expandir e
+    contrair, DB001 a DB005, nada de segredo), `CLAUDE.md` que importa o `AGENTS.md`, as skills
+    `novo-target`, `nova-migracao`, `novo-bounded-context` e `revisar-antes-do-pr`, e as
+    instruções do Copilot geradas do mesmo texto.
+- Sem `--apply`, o comando só valida o pedido e mostra o plano (arquivos, segurança, PR de
+  governança), e grava o resumo para a issue do pedido (`--saida-md`). Com `--apply`, cria o
+  repositório (privado ou interno), grava um commit só na `main`, liga secret scanning com push
+  protection, alertas e correções do Dependabot e merge só por squash, e abre no `.github` o PR
+  que acrescenta o repositório a `governanca.repositorios`. Rodar de novo depois de uma falha
+  continua de onde parou e nunca sobrescreve um repositório que o Hermes não criou.
+- `hermes-schemas validate ARQ novo` valida um pedido.
 - **Bloqueios legíveis no celular.** No comentário do PR, cada bloqueio sai em parágrafos
   ("O que aconteceu", "Como corrigir"), e o trecho do log fica recolhido em *Trecho do log*, em
   linhas, num bloco de código. A tabela fica só para os avisos de uma linha.
@@ -43,11 +80,14 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 
 ### Precisa fazer algo?
 
-- Nada ainda.
+- Nada para os repositórios existentes. O `hermes novo --apply` usa como `GH_TOKEN` o token da
+  App Hermes Governança, que já tem `administration: write`; o PAT só como reserva, se a org
+  permitir (`governanca.permitir_pat`). O fluxo de pedido e aceite por issue no `.github` (o
+  workflow que chama o comando) chega na próxima versão.
 
 ### Correções
 
-- Nada ainda.
+- Nada nesta versão.
 
 ## v0.42.1 (08/12/2026)
 

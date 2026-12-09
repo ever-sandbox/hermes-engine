@@ -1,0 +1,6 @@
+## Single repo
+
+Este repositório tem um target só, na raiz (ID `root`): o build (`.sln`, `pom.xml` ou
+`angular.json`), o `Dockerfile` e os testes ficam na raiz, e a infraestrutura em
+`infra/kubernetes/kustomize/root/`. Precisa de um segundo serviço? Isso é um monorepo: peça um
+pelo portal do Hermes em vez de criar `apps/` aqui (o target da raiz engoliria os novos).

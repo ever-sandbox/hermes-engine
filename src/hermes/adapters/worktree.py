@@ -64,8 +64,8 @@ class Worktree:
 
 
 def read_template(name: str) -> str:
-    """Template empacotado em ``hermes/templates``."""
-    return (files("hermes") / "templates" / name).read_text(encoding="utf-8")
+    """Template empacotado em ``hermes/templates`` (``name`` pode ter subpastas: ``a/b.tmpl``)."""
+    return files("hermes").joinpath("templates", *name.split("/")).read_text(encoding="utf-8")
 
 
 def write_files(root: Path, files: Mapping[str, bytes]) -> None:

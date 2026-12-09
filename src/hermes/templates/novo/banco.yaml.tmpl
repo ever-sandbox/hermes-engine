@@ -1,0 +1,14 @@
+# Migrações de banco do target @@ALVO@@ (ADR 0037 do Hermes). Só configura o componente
+# liquibase: a anotação local-config faz o Kustomize não mandar este ConfigMap para o cluster.
+# Antes do primeiro deploy, crie no namespace o Secret @@ALVO@@-banco (chaves url, usuario, senha).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hermes-banco
+  annotations:
+    config.kubernetes.io/local-config: "true"
+data:
+  target: @@ALVO@@
+  imagem: @@IMAGEM_BANCO@@   # sem tag nem digest: o digest fica no images: do kustomization.yaml
+  contextos: @@AMBIENTE@@
+  modo: aplicar   # aplicar | plano

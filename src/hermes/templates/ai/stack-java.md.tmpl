@@ -1,0 +1,4 @@
+- Um build Maven por target (`pom.xml` na raiz do target), Java 21. Código em `src/main/java/`,
+  testes JUnit 5 em `src/test/java/`, configuração não secreta em `src/main/resources/`.
+- Rode `mvn -B verify` no target antes do PR. Fixe a versão de toda dependência e plugin.
+- `GET /health` responde `{"status":"ok"}`: é a probe do Kubernetes e o smoke do Hermes.

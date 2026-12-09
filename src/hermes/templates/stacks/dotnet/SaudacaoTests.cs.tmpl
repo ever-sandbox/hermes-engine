@@ -1,0 +1,13 @@
+using @@NS@@.Api;
+using Xunit;
+
+namespace @@NS@@.UnitTests;
+
+public class SaudacaoTests
+{
+    [Fact]
+    public void SaudaPeloNome() => Assert.Equal("Olá, time!", Saudacao.Para(" time "));
+
+    [Fact]
+    public void SemNomeUsaPadrao() => Assert.Equal("Olá!", Saudacao.Para(null));
+}

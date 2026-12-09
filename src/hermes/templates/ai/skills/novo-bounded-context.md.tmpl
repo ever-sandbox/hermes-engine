@@ -1,0 +1,26 @@
+---
+name: novo-bounded-context
+description: Cria um bounded context (agrupador de subtargets) em apps/<categoria>/<bc>/ no padrão de monorepo, com README e o primeiro subtarget. Use quando uma área do produto precisa de mais de uma unidade implantável (api, worker, importador).
+---
+# Novo bounded context
+
+**Quando usar:** uma subaplicação com várias unidades buildadas ou implantadas separadamente (por
+exemplo `pagamentos/api` e `pagamentos/worker`). Um serviço só não precisa de contexto: use a
+skill `novo-target`.
+
+**Entradas:** categoria, nome do contexto (`<bc>`, kebab-case) e os subtargets (nome e stack).
+
+**Passos**
+
+1. `apps/<categoria>/<bc>/README.md`: propósito, owner (`@@SQUAD@@`), subtargets e do que o
+   contexto depende. A pasta do contexto **não** tem build próprio (nada de `.sln`, `pom.xml` ou
+   `angular.json` na raiz dela): é só agrupador.
+2. Para cada subtarget, siga a skill `novo-target` com o bounded context preenchido. O ID fica
+   `<bc>-<subtarget>` (ex.: `pagamentos-api`), e é esse ID que vai em imagem, Kustomize, smoke e
+   escopo dos commits.
+3. Confira que nenhum target direto da mesma categoria se chama `<bc>`.
+4. Valide com `make doctor` e `make plan`: mudar o `README.md` do contexto seleciona todos os
+   subtargets.
+
+**Título do PR:** `feat(<bc>-<primeiro-subtarget>): cria o contexto <bc>`. Um subtarget por PR
+deixa a revisão pequena (TBD002).

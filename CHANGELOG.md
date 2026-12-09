@@ -15,10 +15,7 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 
 ### O que muda para você
 
-- **Doc de migrações de banco** ([docs/referencia/banco.md](docs/referencia/banco.md)): um
-  PreSync que falhou roda de novo a cada commit na `main` (a Application fica `OutOfSync` e cada
-  commit é uma revisão nova), segurando a sincronização até o prazo do Job a cada vez; como
-  mitigar. E por que o PR que liga o banco ainda mostra DB006.
+- Nada ainda.
 
 ### Precisa fazer algo?
 
@@ -55,6 +52,10 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
   que acrescenta o repositório a `governanca.repositorios`. Rodar de novo depois de uma falha
   continua de onde parou e nunca sobrescreve um repositório que o Hermes não criou.
 - `hermes-schemas validate ARQ novo` valida um pedido.
+- **Doc de migrações de banco** ([docs/referencia/banco.md](docs/referencia/banco.md)): um
+  PreSync que falhou roda de novo a cada commit na `main` (a Application fica `OutOfSync` e cada
+  commit é uma revisão nova), segurando a sincronização até o prazo do Job a cada vez; como
+  mitigar. E por que o PR que liga o banco ainda mostra DB006.
 
 ### Precisa fazer algo?
 

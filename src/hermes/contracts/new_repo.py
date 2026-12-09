@@ -118,6 +118,13 @@ class NewRepoSpec(StrictModel):
     times: NewRepoTeams = NewRepoTeams()
     alvos: tuple[NewRepoTarget, ...] = Field(min_length=1, max_length=MAX_TARGETS)
     seguranca: NewRepoSecurity = NewRepoSecurity()
+    fila_de_merge: bool | None = Field(
+        default=None,
+        description=(
+            "Fila de merge do repositório (vai para o hermes.yml; ADR 0040). Ausente: a da org. "
+            "Dá para começar sem e ligar depois, no hermes.yml."
+        ),
+    )
     pedido_por: GitHubLogin = Field(description="Quem pediu (login do GitHub).")
 
     @model_validator(mode="after")

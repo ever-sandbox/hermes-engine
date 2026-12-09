@@ -53,6 +53,13 @@ def _hermes_blocks(spec: NewRepoSpec, ctx: NewRepoContext, targets: list[Planned
             "# <registry>/<repositório>/<target>-banco.\n"
             f"banco:\n  modo: aplicar\n  imagem_base: {ctx.liquibase_image}\n\n"
         )
+    if spec.fila_de_merge is not None:
+        blocks += (
+            "# Fila de merge no ruleset hermes-main (ADR 0040): o GitHub testa 'main atual + PR'\n"
+            "# antes do merge. Troque aqui para ligar ou desligar; vale na próxima governança da\n"
+            "# org (todo dia, ou o workflow hermes-governanca do .github à mão).\n"
+            f"fila_de_merge: {'true' if spec.fila_de_merge else 'false'}\n\n"
+        )
     return blocks
 
 

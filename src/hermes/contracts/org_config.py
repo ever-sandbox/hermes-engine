@@ -90,7 +90,20 @@ class Governance(StrictModel):
     )
     aprovacoes_minimas: int = Field(default=1, ge=0, le=6)
     code_owners: bool = True
-    fila_de_merge: bool = False
+    fila_de_merge: bool = Field(
+        default=False,
+        description=(
+            "Fila de merge no ruleset hermes-main (ADR 0018). Padrão dos repos; cada repo pode "
+            "escolher a sua com fila_de_merge no hermes.yml, se fila_de_merge_no_repo deixar."
+        ),
+    )
+    fila_de_merge_no_repo: bool = Field(
+        default=True,
+        description=(
+            "Repos escolhem a própria fila de merge (fila_de_merge no hermes.yml, ADR 0040). "
+            "false: vale sempre o fila_de_merge da org."
+        ),
+    )
     modo_dev: DevMode | None = None
     modo_dev_no_repo: bool = Field(
         default=False,

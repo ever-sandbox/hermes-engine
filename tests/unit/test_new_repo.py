@@ -19,6 +19,7 @@ from hermes.domain.promotion import with_images
 from hermes.domain.targets import discover_targets
 from hermes.services.new_repo import build_tree
 from hermes.services.new_repo_context import NewRepoContext
+from hermes.services.new_repo_text import plan_markdown
 
 ROOT = Path(__file__).resolve().parents[2]
 CTX = NewRepoContext("acme", "acme/hermes-engine", "0.43.0", "ghcr.io/acme")
@@ -187,6 +188,17 @@ def test_images_carry_the_repository_name() -> None:
     assert "`ghcr.io/acme/varejo-lojas-loja/<ID>`" in tree["AGENTS.md"]
     other = build_tree(spec(nome="outro-repo"), CTX)
     assert "image: ghcr.io/acme/outro-repo/loja-api\n" in other[base]
+
+
+def test_merge_queue_choice_goes_to_hermes_yml() -> None:
+    """ADR 0040: o pedido escolhe a fila; ausente, o hermes.yml não diz nada (vale a da org)."""
+    assert "fila_de_merge" not in build_tree(spec(), CTX)["hermes.yml"]
+    for wanted in (True, False):
+        text = build_tree(spec(fila_de_merge=wanted), CTX)["hermes.yml"]
+        config = parse_contract(text, "hermes.yml", HermesRepoConfig)
+        assert config.fila_de_merge is wanted
+    plan = plan_markdown(spec(fila_de_merge=False), "acme", build_tree(spec(), CTX))
+    assert "fila de merge desligada por enquanto" in plan
 
 
 def test_skills_and_ai_files() -> None:

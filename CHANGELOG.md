@@ -11,6 +11,30 @@ para o dev do time, não para quem mantém o engine. Cada versão diz:
 A seção de cada versão vira o texto da Release do engine. Uma versão nova chega ao seu
 repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse PR.
 
+## v0.45.0 (09/12/2026)
+
+### O que muda para você
+
+- **Cada repositório escolhe a própria fila de merge (ADR 0040).** `fila_de_merge: true` ou
+  `false` no `hermes.yml` sobrescreve o `governanca.fila_de_merge` da org. Dá para começar sem a
+  fila e ligar depois, só trocando o valor num PR: a governança (todo dia, ou o workflow
+  `hermes-governanca` do `.github` à mão) aplica no ruleset `hermes-main`. Sem o campo, nada muda.
+- **`hermes novo` (portal):** o pedido ganha `fila_de_merge` (opcional), que vai para o
+  `hermes.yml` gerado; o resumo da issue diz a escolha.
+- **`governanca.fila_de_merge_no_repo`** (padrão `true`) no `hermes-org.yml`: com `false`, vale
+  sempre a fila da org e o `fila_de_merge` do `hermes.yml` é ignorado (o passo da governança
+  avisa).
+- O squash continua obrigatório, com ou sem fila.
+
+### Precisa fazer algo?
+
+Nada. Para escolher a fila num repositório, acrescente `fila_de_merge` ao `hermes.yml` depois
+que ele estiver na v0.45.0 (o contrato da versão anterior recusa o campo). Quem aplica o ruleset
+é a governança da org: ela também precisa estar na v0.45.0 (`engine.ref` do `hermes-org.yml`);
+antes disso, o campo não tem efeito. Para a org manter a
+decisão com ela, use `governanca.fila_de_merge_no_repo: false` depois que todos os repositórios
+estiverem na v0.45.0.
+
 ## v0.44.0 (09/12/2026)
 
 ### O que muda para você

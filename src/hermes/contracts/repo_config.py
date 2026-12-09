@@ -226,6 +226,14 @@ class HermesRepoConfig(StrictModel):
         default=None,
         description="Modo desenvolvimento deste repo (ADR 0022). Só vale se a org permitir.",
     )
+    fila_de_merge: bool | None = Field(
+        default=None,
+        description=(
+            "Fila de merge deste repo no ruleset hermes-main (ADR 0040): sobrescreve o "
+            "governanca.fila_de_merge da org, se a org deixar (fila_de_merge_no_repo). Vale na "
+            "próxima governança (todo dia ou o workflow hermes-governanca à mão)."
+        ),
+    )
     trunk: TrunkConfig | None = Field(
         default=None,
         description=(

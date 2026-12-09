@@ -39,6 +39,7 @@ def _doc(world: World, github: GitHubFacts | None = None) -> dict[str, object]:
     return metrics_doc(request)
 
 
+@pytest.mark.lento
 def test_lead_time_deploys_failures_and_restore(world: World) -> None:
     world.run(world.push("feat: loja nova (#7)", loja="v2"))
     _to_prod(world)

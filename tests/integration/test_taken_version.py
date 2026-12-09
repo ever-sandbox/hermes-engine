@@ -119,6 +119,7 @@ def test_release_uses_the_same_rule_as_the_warning(world: World) -> None:
     assert releases.tag_commit("loja/v1.0.0", "f" * 40) == "conflict"
 
 
+@pytest.mark.lento
 def test_same_content_is_a_rebuild_explained_without_a_warning(world: World) -> None:
     """A tag da versão é de outro commit com o mesmo conteúdo de loja: imagem reconstruída."""
     world.run(world.push("chore: loja", loja="v2"))

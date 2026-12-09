@@ -17,15 +17,17 @@ Rodar o self-CI inteiro localmente (é o mesmo que o CI roda):
 uv run ruff format --check . && uv run ruff check .
 uv run mypy
 uv run lint-imports
-uv run pytest -n auto && uv run hermes-schemas check
+uv run pytest -n auto && uv run hermes-schemas check   # rápido: -m "not e2e and not lento"
 uv run python -m tools.guards size
 uv run python -m tools.guards workflows
 uv run python -m tools.guards literals
 uv run python -m tools.guards changelog
 ```
 
-O E2E (Dagger, registry, git e cosign de verdade) é separado e obrigatório **antes de criar a tag
-de uma versão**: veja [docs/referencia/e2e.md](docs/referencia/e2e.md).
+O E2E (Dagger, registry, git e cosign de verdade) é **portão da tag, não do PR**: no PR ele só
+roda com a etiqueta `e2e` ou se você muda um workflow reutilizável (`ci`, `promote`, `rollback`,
+`quebra-vidro`) ou `images/`. Antes de criar a tag de uma versão, dispare-o na `main` e espere
+verde; a Release não sai sem isso. Veja [docs/referencia/e2e.md](docs/referencia/e2e.md).
 
 ```bash
 uv run --group e2e pytest -m e2e tests/e2e

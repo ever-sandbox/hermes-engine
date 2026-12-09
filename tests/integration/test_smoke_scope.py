@@ -25,6 +25,7 @@ def _rejected(world: World) -> list[Rejected]:
     return list(load_quarantine(world.repo, world.tip).active)
 
 
+@pytest.mark.lento
 def test_unstable_target_of_someone_else_is_not_tested_nor_reverted(world: World) -> None:
     world.run(_merged(world, "loja"))
     world.broken = {world.deployed("dev")["loja"], world.deployed("dev")["web"]}
@@ -47,6 +48,7 @@ def test_promotion_whose_run_failed_is_tested_by_the_next_one(world: World) -> N
     assert not world.open("hermes/promover-homolog-")
 
 
+@pytest.mark.lento
 def test_a_later_promotion_that_finished_is_enough(world: World) -> None:
     _merged(world, "loja")
     world.run(_merged(world, "pix"))
@@ -55,6 +57,7 @@ def test_a_later_promotion_that_finished_is_enough(world: World) -> None:
     assert world.smoked == ["web@dev"]
 
 
+@pytest.mark.lento
 def test_merge_of_a_rollback_proves_nothing_about_the_others(world: World) -> None:
     """A execução dele só testa o que voltou."""
     world.run(_merged(world, "web"))
@@ -73,6 +76,7 @@ def test_target_that_the_next_environment_already_has_is_not_tested(world: World
     assert world.smoked == ["pix@dev"]
 
 
+@pytest.mark.lento
 def test_target_with_an_open_rollback_stays_and_the_others_go_on(world: World) -> None:
     sha = _merged(world, "loja")
     world.broken = {world.deployed("dev")["loja"]}
@@ -83,6 +87,7 @@ def test_target_with_an_open_rollback_stays_and_the_others_go_on(world: World) -
     assert any("loja" in line and "rollback aberto em dev" in line for line in lines)
 
 
+@pytest.mark.lento
 def test_overtaken_run_still_tests_what_it_changed(world: World) -> None:
     sha = _merged(world, "loja")
     world.broken = {world.deployed("dev")["loja"]}
@@ -95,6 +100,7 @@ def test_overtaken_run_still_tests_what_it_changed(world: World) -> None:
     assert not any("próxima etapa" in line for line in lines)
 
 
+@pytest.mark.lento
 def test_restored_version_that_fails_stays_without_a_cascade(world: World) -> None:
     first = world.deployed("dev")["loja"]
     world.run(_merged(world, "loja"))
@@ -120,6 +126,7 @@ def _back(world: World, *targets: str) -> set[str]:
     return set(found.targets)
 
 
+@pytest.mark.lento
 def test_rollback_without_target_undoes_the_last_promotion(world: World) -> None:
     world.run(world.push("fix: loja e web", loja="v2", web="v2"))
     world.run(world.merge(world.promotion("dev").number))
@@ -129,6 +136,7 @@ def test_rollback_without_target_undoes_the_last_promotion(world: World) -> None
     assert _back(world) == {"loja", "web"}  # a anterior ainda em vigor; o rollback não conta
 
 
+@pytest.mark.lento
 def test_rollback_of_every_target_is_explicit(world: World) -> None:
     world.run(_merged(world, "loja"))
     world.run(_merged(world, "pix"))

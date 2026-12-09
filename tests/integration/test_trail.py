@@ -27,6 +27,7 @@ def _trail(world: World) -> str:
     return str(comment["body"])
 
 
+@pytest.mark.lento
 def test_the_code_pr_shows_where_its_change_is_at_every_step(world: World) -> None:
     world.run(world.push(f"feat: loja nova (#{PR})", loja="v2"))
     _refresh(world)

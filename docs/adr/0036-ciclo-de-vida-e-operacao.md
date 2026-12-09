@@ -37,7 +37,7 @@ ADR 0035).
 O Hermes segue o que cobra:
 
 - **Trunk-based no engine**: PRs curtos, `Hermes CI` e o E2E hermético como portão da tag
-  (**em vigor**, label `e2e`).
+  (**em vigor**; veja o adendo "E2E é portão da tag, não do PR").
 - **Tags imutáveis**: ruleset `hermes-tags` em `hermes/v*` contra apagar, mover e reescrever (**em vigor**). Tags leves, nunca anotadas
   (a v0.38.0 ficou inutilizável por isso).
 - **Org sandbox como homologação**: toda versão passa pelos sandboxes (single, monorepo,
@@ -119,3 +119,24 @@ O `hermes-org.yml` não passa pelos anéis e vale em todos os repositórios no m
 5. E2E de compatibilidade com os exemplos da MAJOR anterior.
 6. ~~Changelog por versão~~ (`CHANGELOG.md` e Release por tag) e página "Versões do Hermes" no
    hermes-docs.
+
+## Adendo (08/12/2026): E2E é portão da tag, não do PR
+
+**Contexto.** O E2E rodava em quase todo PR do engine (qualquer mudança em `src/hermes/`) e
+levava de 35 a 45 minutos, contra cerca de 2 minutos do `Hermes CI`. Em desenvolvimento, isso
+travava o ciclo curto que o trunk-based pede.
+
+**Decisão.**
+
+- No PR, o E2E só roda com a etiqueta `e2e` ou quando o PR muda o que os callers dos times
+  executam direto: os workflows reutilizáveis (`ci`, `promote`, `rollback`, `quebra-vidro`) ou
+  uma imagem de `images/` (`tools/e2e_scope.py`). O resto é coberto pelo `Hermes CI`.
+- O `Hermes CI` continua o único check exigido; o E2E nunca entra nele, então pulado não deixa o
+  PR vermelho nem pendente.
+- Antes da tag, o E2E é disparado na `main` (Actions → e2e → Run workflow) e precisa ficar verde
+  no commit que vira a tag. O workflow `release` confere isso (`tools/e2e_gate.py`): sem E2E verde
+  (disparo manual ou agendado) no SHA da tag, a Release não sai.
+
+**Consequências.** O PR do engine fica verde em poucos minutos. Um defeito que só o E2E pega
+aparece no agendado da noite ou no disparo antes da tag, não no PR que o causou; quem muda algo
+arriscado na entrega põe a etiqueta `e2e` no PR.

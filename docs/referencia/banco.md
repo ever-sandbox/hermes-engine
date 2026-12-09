@@ -136,6 +136,13 @@ banco:
 
 Sem `imagem_base`, o PR avisa com **DB006** e nada de banco é construído ou promovido.
 
+No PR que **liga** o banco (acrescenta `banco.imagem_base` ao `hermes.yml`), o DB006 ainda
+aparece e o build do PR não constrói a imagem de migração: no PR, o Hermes lê o `hermes.yml` da
+branch base, que ainda não tem o bloco (o PR não muda as próprias regras). É esperado. A imagem
+de migração é construída no push desse merge na `main` (a partir da v0.42.1, que lê o
+`hermes.yml` do próprio commit no push); o primeiro PR seguinte que mexe no target já constrói
+a imagem também no PR.
+
 **O que o build faz.** O equivalente a este Dockerfile, montado no Dagger (só a pasta do target
 é enviada; a versão faz parte do conteúdo, então outra versão é outro digest):
 
@@ -184,7 +191,10 @@ images:
 **Overlay de produção antes do primeiro digest.** Com o componente `liquibase` e sem a entrada
 em `images:`, o render roda `<target>-banco` sem digest e reprova com **CFG011**. Inclua o
 componente em produção depois que a promoção trouxer o digest (a entrada chega mesmo sem o
-componente). Nos outros ambientes, o primeiro build resolve.
+componente). Nos outros ambientes, o primeiro build resolve: o Job só roda quando a Application
+sincroniza, e incluir só o componente (hooks) não muda nenhum recurso acompanhado. Se a aplicação
+mudar antes de a promoção trazer o digest de `<target>-banco`, o PreSync roda sem imagem
+(`ImagePullBackOff`) até o prazo, e a aplicação antiga continua no ar.
 
 ## O componente `liquibase`
 
@@ -214,6 +224,18 @@ syncPolicy:
 ```
 
 No ApplicationSet, isso vai no `template.spec.syncPolicy` de todas as Applications.
+
+**Uma falha volta a cada commit na `main`.** O `retry.limit: 0` vale para a mesma revisão. Com
+a Application `OutOfSync` (porque a sincronização falhou), cada commit novo na `main`, de
+qualquer PR, é uma revisão nova: o `automated` sincroniza de novo, o PreSync falho roda outra vez
+e segura a Application até o prazo do Job (15 min) a cada commit. A aplicação antiga continua no
+ar o tempo todo, mas a falha se repete até a correção chegar ao ambiente. O que fazer:
+
+- corrija para a frente ou reverta logo (um PR `revert:` do changeSet, que passa pela promoção
+  de dev como qualquer outro);
+- em dev, onde a `main` anda mais, use um prazo menor no overlay (o patch de `activeDeadlineSeconds`
+  de [Outro prazo](#no-overlay-do-target), por exemplo 300 s): cada repetição segura menos;
+- não pause a Application para "esperar": a promoção com a correção também não entraria.
 
 ### No overlay do target
 

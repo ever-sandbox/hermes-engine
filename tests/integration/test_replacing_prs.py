@@ -145,6 +145,7 @@ def _narrow_candidate(world: World) -> int:
     return int(number)
 
 
+@pytest.mark.lento
 def test_production_carries_what_the_open_one_had_by_its_accepted_candidate(world: World) -> None:
     [candidate] = world.open("hermes/candidata-prod-")
     world.run(world.merge(candidate.number))
@@ -161,6 +162,7 @@ def test_production_carries_what_the_open_one_had_by_its_accepted_candidate(worl
     ]
 
 
+@pytest.mark.lento
 def test_production_does_not_carry_without_a_valid_acceptance(world: World) -> None:
     [candidate] = world.open("hermes/candidata-prod-")
     world.run(world.merge(candidate.number))

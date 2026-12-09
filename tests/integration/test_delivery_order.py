@@ -160,6 +160,7 @@ def test_commit_outside_main_delivers_nothing(world: World) -> None:
     assert world.open("hermes/promover-dev-") == []
 
 
+@pytest.mark.lento
 def test_old_promotion_merge_does_not_open_the_next_step(world: World) -> None:
     world.run(world.push("fix: loja", loja="v2"))
     old = world.merge(world.promotion("dev").number)
@@ -226,6 +227,7 @@ def _open_targets(world: World) -> list[tuple[str, list[str]]]:
     )
 
 
+@pytest.mark.lento
 @pytest.mark.parametrize(
     "scenario",
     [
@@ -278,6 +280,7 @@ def _restore(world: World, saved: dict[str, object]) -> None:
     world.hub.__dict__["writes"] = []
 
 
+@pytest.mark.lento
 @pytest.mark.parametrize("sees_the_newer_push", [True, False])
 def test_two_runs_interleaved_at_any_write_end_with_one_complete_promotion(
     world: World, sees_the_newer_push: bool
@@ -300,6 +303,7 @@ def test_two_runs_interleaved_at_any_write_end_with_one_complete_promotion(
         assert found.commit == new[:7]
 
 
+@pytest.mark.lento
 def test_older_run_in_the_middle_of_the_newer_one_loses_nothing(world: World) -> None:
     old = world.push("fix: loja", loja="v2")
     new = world.push("fix: web", web="v2")
@@ -328,6 +332,7 @@ def _at(world: World, step: int, sha: str):  # type: ignore[no-untyped-def]
     return hook
 
 
+@pytest.mark.lento
 def test_on_demand_in_the_middle_of_the_chain_loses_nothing(world: World) -> None:
     """Promoção pedida (só web) enquanto a da cadeia ainda não abriu o PR dela."""
     for target in ("loja", "web"):
@@ -348,6 +353,7 @@ def _merged_dev_without_run(world: World) -> str:
     return world.merge(world.promotion("dev").number)
 
 
+@pytest.mark.lento
 def test_step_of_a_failed_run_is_done_by_the_next_one(world: World) -> None:
     failed = _merged_dev_without_run(world)
     world.hub.states[failed] = "failure"

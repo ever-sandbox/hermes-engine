@@ -35,6 +35,10 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
   mostrar.
 - "Como corrigir" mais claro nos gates de segredos (revogue onde foi criado), licenças (exceção
   ao time jurídico) e SBOM (em geral, rode de novo).
+- **Doc de migrações de banco** ([docs/referencia/banco.md](docs/referencia/banco.md)): um
+  PreSync que falhou roda de novo a cada commit na `main` (a Application fica `OutOfSync` e cada
+  commit é uma revisão nova), segurando a sincronização até o prazo do Job a cada vez; como
+  mitigar. E por que o PR que liga o banco ainda mostra DB006.
 
 ### Precisa fazer algo?
 

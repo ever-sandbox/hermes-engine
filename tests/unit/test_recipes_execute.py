@@ -1,3 +1,5 @@
+import pytest
+
 from hermes.adapters.containers import RunResult
 from hermes.domain.ci_event import facts_from_event
 from hermes.domain.findings import Severity
@@ -29,7 +31,10 @@ def test_gate_recipes_pinned() -> None:
 
 def test_image_name() -> None:
     target = Target("apps/api", Stack.DOTNET, "apps/api/Api.csproj")
-    assert image_name("ghcr.io/acme", target) == "ghcr.io/acme/apps-api"
+    assert image_name("ghcr.io/acme", "acme/Loja-Web", target) == "ghcr.io/acme/loja-web/apps-api"
+    assert image_name("ghcr.io/acme", "loja", target) == "ghcr.io/acme/loja/apps-api"
+    with pytest.raises(ValueError, match="repositório"):
+        image_name("ghcr.io/acme", "", target)
 
 
 def test_judge_block_vs_observe() -> None:

@@ -88,6 +88,7 @@ def test_publish_only_skips_the_other_targets(tmp_path: Path) -> None:
         username="x",
         token="x",
         publish_only=frozenset({"api"}),
+        repo="acme/loja",
     )
     artifacts, _, _ = asyncio.run(_images(runner, tmp_path, targets, opts))  # type: ignore[arg-type]
     assert [a.target for a in artifacts] == ["api"]

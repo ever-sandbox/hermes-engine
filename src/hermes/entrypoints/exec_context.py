@@ -21,8 +21,9 @@ __all__ = ["ci_registry", "exec_options"]
 
 
 def ci_registry(args: argparse.Namespace, org: OrgText) -> str | None:
-    """Prefixo das imagens: ``--registry`` (variable ``HERMES_REGISTRY``), o ``registry`` do
-    ``hermes-org.yml`` ou, sem nenhum dos dois, ``ghcr.io/<dono do repositório>``."""
+    """Raiz das imagens: ``--registry`` (variable ``HERMES_REGISTRY``), o ``registry`` do
+    ``hermes-org.yml`` ou, sem nenhum dos dois, ``ghcr.io/<dono do repositório>``. A imagem de
+    cada target é ``<raiz>/<repositório>/<target>`` (ADR 0039)."""
     if args.registry:
         return str(args.registry)
     if org[0]:
@@ -52,4 +53,5 @@ def exec_options(
         token=os.environ.get("GITHUB_TOKEN"),
         signer=SignerIdentity(engine_repo, slug, facts.default_branch) if engine_repo else None,
         migrations=migrations(args.repo, *banco)[0],
+        repo=slug,
     )

@@ -105,3 +105,22 @@ def test_rollback_without_migration_in_the_past_keeps_the_current_one(tmp_path: 
     doc = load_yaml(files[PROD] or "", PROD)
     # O banco não volta: a migração atual roda update num banco que já tem tudo dela.
     assert doc["images"] == [{"name": APP, "digest": A1}, {"name": BANCO, "digest": B2}]
+
+
+def test_first_overlay_of_an_old_repo_keeps_the_base_name(tmp_path: Path) -> None:
+    """ADR 0039: dev já foi promovido com <registry>/<target> (a base ainda usa esse nome); o
+    primeiro overlay de prod leva a imagem <registry>/<repositório>/<target> em ``newName``."""
+    new_app, new_banco = "ghcr.io/acme/loja/loja-api", "ghcr.io/acme/loja/loja-api-banco"
+    _write(tmp_path, DEV, _overlay((APP, A1), (BANCO, B1)))
+    tree = Worktree(tmp_path)
+    built = {"loja-api": ImageRef(new_app, A2, (new_banco, B2))}
+    dev = load_yaml(overlay_files(tree, "dev", built)[DEV], DEV)
+    prod = load_yaml(overlay_files(tree, "prod", built)[PROD], PROD)
+    expected = [
+        {"name": APP, "newName": new_app, "digest": A2},
+        {"name": BANCO, "newName": new_banco, "digest": B2},
+    ]
+    assert dev["images"] == expected
+    assert prod["images"] == expected
+    _write(tmp_path, PROD, dump_yaml(prod))
+    assert digests_in(tree, "prod") == built

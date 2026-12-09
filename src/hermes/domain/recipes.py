@@ -20,6 +20,7 @@ __all__ = [
     "Recipe",
     "image_name",
     "recipe_for_target",
+    "repo_image_path",
 ]
 
 SOURCE_MOUNT = "/src"
@@ -201,7 +202,20 @@ GATE_RECIPES: Mapping[Gate, Recipe] = MappingProxyType(
 """Gates executados pelo engine nesta versão; os demais ficam pendentes com motivo."""
 
 
-def image_name(registry: str, target: Target) -> str:
-    """Endereço da imagem do alvo: ``<registry>/<alvo>``, o mesmo ID do padrão de monorepo
-    (diretório, imagem, recursos K8s, catálogo). Até a v0.19 era ``<registry>/<produto>-<alvo>``."""
-    return posixpath.join(registry, target.id)
+def repo_image_path(repo: str) -> str:
+    """Parte do repositório no nome da imagem: o nome (sem o dono), em minúsculas (o GHCR só
+    aceita minúsculas). Aceita ``dono/nome`` ou só ``nome``."""
+    name = repo.strip().rsplit("/", 1)[-1].lower()
+    if not name:
+        msg = "nome do repositório vazio: a imagem é <registry>/<repositório>/<target>"
+        raise ValueError(msg)
+    return name
+
+
+def image_name(registry: str, repo: str, target: Target) -> str:
+    """Endereço da imagem do alvo: ``<registry>/<repositório>/<alvo>`` (ADR 0039).
+
+    O ID do target é o do padrão de monorepo (diretório, imagem, recursos K8s, catálogo) e só
+    precisa ser único no repositório: dois repositórios com o mesmo ID não disputam a imagem.
+    Até a v0.43 era ``<registry>/<alvo>``; até a v0.19, ``<registry>/<produto>-<alvo>``."""
+    return posixpath.join(registry, repo_image_path(repo), target.id)

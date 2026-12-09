@@ -103,6 +103,7 @@ def _init_options(args: argparse.Namespace) -> InitOptions:
         GateMode(args.modo),
         registry,
         None if args.sem_modo_dev else date.today() + timedelta(days=args.dias_modo_dev),
+        repo=args.repositorio or args.repo.resolve().name,
     )
 
 
@@ -149,7 +150,12 @@ def _parser() -> argparse.ArgumentParser:
     init.add_argument("--engine-ref")
     init.add_argument("--nivel", choices=[lv.value for lv in SecurityLevel], default="bronze")
     init.add_argument("--modo", choices=[m.value for m in GateMode], default="observe")
-    init.add_argument("--registry", help="prefixo das imagens (padrão: o do hermes-org.yml)")
+    init.add_argument("--registry", help="raiz das imagens (padrão: o do hermes-org.yml)")
+    init.add_argument(
+        "--repositorio",
+        help="nome do repositório no GitHub (padrão: o nome da pasta); a imagem de cada target "
+        "é <registry>/<repositório>/<target>",
+    )
     init.add_argument(
         "--sem-modo-dev", action="store_true", help="não começa em modo desenvolvimento"
     )

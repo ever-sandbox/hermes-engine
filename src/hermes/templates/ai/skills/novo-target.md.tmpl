@@ -8,9 +8,9 @@ description: Cria um target novo (serviço .NET, Java ou app Angular) no padrão
 (opcional), stack (`dotnet`, `java` ou `angular`), porta HTTP e se tem banco.
 
 **Antes:** o ID é `<nome>` (ou `<bc>-<nome>` num bounded context) e precisa ser único no
-repositório **e no registry da org** (a imagem é `@@REGISTRY@@/<ID>`, um nome só para a org
-inteira): confira em `infra/kubernetes/kustomize/` e nos pacotes da org que ainda não existe. A
-porta não pode repetir a de outro target no `compose.yaml`. Um target por PR.
+repositório (a imagem é `@@IMAGENS@@/<ID>`, com o nome do repositório, então outro repositório
+da org pode ter um target com o mesmo ID): confira em `infra/kubernetes/kustomize/` que ainda não
+existe. A porta não pode repetir a de outro target no `compose.yaml`. Um target por PR.
 
 **Passos**
 
@@ -29,7 +29,7 @@ porta não pode repetir a de outro target no `compose.yaml`. Um target por PR.
    respondendo `{"status":"ok"}`. Copie também o `.dockerignore`.
 4. Kustomize em `infra/kubernetes/kustomize/<ID>/`:
    - `base/` com `kustomization.yaml`, `deployment.yaml` e `service.yaml` (copie de outro target e
-     troque o nome, a imagem `@@REGISTRY@@/<ID>` e a porta);
+     troque o nome, a imagem `@@IMAGENS@@/<ID>` e a porta);
    - `overlays/dev/` e `overlays/homolog/` com `kustomization.yaml` (`resources: [../../base]`; com
      banco, veja a skill `nova-migracao`). Não escreva `images:`: o Hermes grava o digest na
      promoção.
@@ -50,6 +50,6 @@ porta não pode repetir a de outro target no `compose.yaml`. Um target por PR.
 
 **Título do PR:** `feat(<ID>): cria o target <ID>`.
 
-**Não faça:** target fora de `apps/`, ID repetido (no repositório ou no registry da org),
+**Não faça:** target fora de `apps/`, ID repetido no repositório,
 `overlays/prod/` antes da primeira promoção, imagem `latest`, segredo em
 `appsettings`/`application.properties`/`environment`.

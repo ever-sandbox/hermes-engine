@@ -1,5 +1,8 @@
 # 0015 — Imagem com o ID do target
 
+> **Substituída em parte pela [ADR 0039](0039-imagem-por-repositorio.md)** (v0.44.0): a imagem é
+> `<registry>/<repositório>/<target>` e o ID só precisa ser único no repositório.
+
 **Contexto.** O padrão de monorepo pede o mesmo ID do target no diretório, na imagem, nos
 recursos K8s, no catálogo e nos checks. O engine publicava `<registry>/<produto>-<alvo>`
 (`loja-loja-api`), o que obrigava a explicar a diferença em cada lugar.

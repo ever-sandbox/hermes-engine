@@ -11,6 +11,39 @@ para o dev do time, não para quem mantém o engine. Cada versão diz:
 A seção de cada versão vira o texto da Release do engine. Uma versão nova chega ao seu
 repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse PR.
 
+## v0.44.0 (09/12/2026)
+
+### O que muda para você
+
+- **A imagem leva o nome do repositório (ADR 0039).** Cada target publica em
+  `<registry>/<repositório>/<target>` (ex.: `ghcr.io/<org>/loja/loja-api`), sempre fixada por
+  digest no ambiente; a de migração, em `<registry>/<repositório>/<target>-banco`. Dois
+  repositórios com o mesmo ID de target não disputam mais a mesma imagem.
+- **O ID do target só precisa ser único no repositório.** O `hermes novo` deixa de recusar um
+  ID que já é pacote de outro repositório da org.
+- **`registry` e `HERMES_REGISTRY` são só a raiz do registry.** Não precisam mais servir de
+  prefixo para evitar colisão (quem usa `HERMES_REGISTRY` com o nome do repositório no fim pode
+  apagar a variable ou voltar para a raiz: com ela, a imagem fica com o nome do repositório duas
+  vezes).
+- **Overlays antigos seguem funcionando.** A primeira promoção depois da atualização mantém o
+  `name` que a base usa (`<registry>/<target>`) e grava a imagem nova em `newName`, com o
+  digest. O primeiro overlay de um ambiente (o de produção, por exemplo) usa o nome dos outros
+  overlays do target. Rollback e hotfix fazem o mesmo.
+- **`hermes init --repositorio`**: o nome do repositório na imagem da base (padrão: o nome da
+  pasta).
+
+### Precisa fazer algo?
+
+- **Acesso aos pacotes novos.** No GHCR, cada imagem é um pacote, criado no primeiro push com o
+  nome novo. Se o cluster puxa com um token ou pull secret (Argo CD), dê a ele leitura de cada
+  pacote novo (`<repositório>/<target>` e `<repositório>/<target>-banco`), como foi feito para os
+  antigos. Pacote privado sem esse acesso deixa o pod em `ImagePullBackOff`.
+- **Primeiro build reconstrói.** O cache de imagem (`hash-<conteúdo>`) é por nome: o primeiro push
+  na `main` depois da atualização constrói cada target de novo, uma vez.
+- **Opcional: tirar o `newName`.** No mesmo PR, troque o `image:` da base, o `imagem:` do
+  `banco.yaml` (com banco) e o `name` das entradas dos overlays pelo nome novo, e apague o
+  `newName`. Não apague os pacotes antigos enquanto um ambiente ou rollback puder usá-los.
+
 ## v0.43.4 (09/12/2026)
 
 ### O que muda para você

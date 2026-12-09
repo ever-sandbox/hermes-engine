@@ -266,22 +266,22 @@ def test_free_plan_private_repo_warns_that_governance_will_not_apply() -> None:
     assert applied.governance_pr  # o pedido segue; o aviso diz o que fica de fora
 
 
-class _Taken(FakeGitHub):
+class _SameIdElsewhere(FakeGitHub):
     """Org em que outro repositório já publicou uma imagem com o ID de um target do pedido."""
 
     def get(self, path: str) -> Any:
         if path.startswith("/orgs/acme/packages/container/"):
             name = path.rsplit("/", 1)[-1]
-            owner = "acme/outro" if name == SPEC.planned_targets()[0].id else "acme/acme-pedidos"
-            return {"name": name, "repository": {"full_name": owner}}
+            return {"name": name, "repository": {"full_name": "acme/outro"}}
         return super().get(path)
 
 
-def test_refuses_target_whose_image_belongs_to_another_repo() -> None:
-    gh = _Taken()
-    with pytest.raises(ValueError, match="acme/outro"):
-        _apply(gh)
-    assert "acme/acme-pedidos" not in gh.repos  # nada criado
+def test_same_target_id_in_another_repo_is_allowed() -> None:
+    """A imagem é <registry>/<repositório>/<target> (ADR 0039): o ID só é único no repositório."""
+    gh = _SameIdElsewhere()
+    applied = _apply(gh)
+    assert "acme/acme-pedidos" in gh.repos
+    assert applied.governance_pr
 
 
 def test_cli_plan_writes_summary_and_tree(

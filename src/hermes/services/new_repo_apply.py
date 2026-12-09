@@ -36,7 +36,6 @@ __all__ = [
     "apply_new_repo",
     "governance_branch",
     "missing_teams",
-    "taken_images",
 ]
 
 COMMIT_MESSAGE = "chore: repositório criado pelo Hermes"
@@ -81,37 +80,12 @@ def _head(gh: GitHubClient, slug: str, branch: str) -> tuple[str, str] | None:
     return sha, str(commit.get("message", ""))
 
 
-def taken_images(gh: GitHubClient, org: str, spec: NewRepoSpec) -> list[str]:
-    """Targets cujo nome de imagem (``<registry>/<ID>``) já é pacote de outro repositório da org.
-
-    O registry é um só para a org: o build na main do repositório novo levaria 403 no push (ou
-    misturaria as imagens de dois produtos). Pacote ilegível conta como livre."""
-    slug = f"{org}/{spec.nome}".lower()
-    taken = []
-    for target in spec.planned_targets():
-        try:
-            found = gh.get(f"/orgs/{org}/packages/container/{target.id}")
-        except GitHubError:
-            continue
-        owner = str(((found or {}).get("repository") or {}).get("full_name") or "")
-        if owner and owner.lower() != slug:
-            taken.append(f"{target.id} ({owner})")
-    return taken
-
-
 def _create(gh: GitHubClient, spec: NewRepoSpec, org: str, out: Applied) -> dict[str, object]:
     slug = f"{org}/{spec.nome}"
     info = gh.get(f"/repos/{slug}")
     if isinstance(info, dict):
         out.log(f"repositório {slug} já existe: continua de onde parou")
         return info
-    if taken := taken_images(gh, org, spec):
-        msg = (
-            f"imagem já publicada por outro repositório da org: {', '.join(taken)}. O ID do "
-            "target é o nome da imagem no registry da org; escolha outro nome (ou um bounded "
-            "context, que vira prefixo do ID) e peça de novo"
-        )
-        raise ValueError(msg)
     body = {
         "name": spec.nome,
         "description": spec.descricao,

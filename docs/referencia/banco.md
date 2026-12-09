@@ -37,7 +37,7 @@ que muda `images/hermes-liquibase/`, ele só constrói.
 repositório baixa a base com o `GITHUB_TOKEN` dele. Depois da primeira publicação, torne o pacote
 público ou, em *Package settings → Manage Actions access*, dê leitura aos repositórios que usam
 banco. Sem isso, o build da imagem de migração falha com `403 Forbidden` (**BLD001**). O cluster
-puxa `<target>-banco` com o mesmo acesso que já usa para a imagem da aplicação.
+puxa `<repositório>/<target>-banco` com o mesmo acesso que já usa para a imagem da aplicação (cada imagem é um pacote do GHCR, com acesso próprio: ADR 0039).
 
 **Org nova.** O pacote só existe no GHCR da org depois da primeira tag `hermes/vX.Y.Z` publicada
 no `hermes-engine` dela (o workflow `hermes-liquibase.yml` publica em
@@ -123,7 +123,8 @@ ENV HERMES_BANCO_CHANGELOG=infra/database/liquibase/loja-api/changelog-master.xm
 COPY infra/database/liquibase/loja-api/ /workspace/infra/database/liquibase/loja-api/
 ```
 
-Nome da imagem: `<registry>/<target>-banco` (por exemplo `ghcr.io/acme/loja-api-banco`).
+Nome da imagem: `<registry>/<repositório>/<target>-banco` (por exemplo
+`ghcr.io/acme/loja/loja-api-banco`, ADR 0039; até a v0.43, `<registry>/<target>-banco`).
 
 ## Build e promoção da imagem de migração
 
@@ -162,7 +163,7 @@ COPY infra/database/liquibase/<target>/ /workspace/infra/database/liquibase/<tar
 | Evento | O que acontece |
 |---|---|
 | PR, fila de merge | só build, no job `build`; falha é **BLD001** com o Dockerfile acima para reproduzir |
-| push na `main` | build, push em `<registry>/<target>-banco:sha-<commit>` e assinatura (cosign keyless, como a aplicação); vai no relatório como `kind: migration` |
+| push na `main` | build, push em `<registry>/<repositório>/<target>-banco:sha-<commit>` e assinatura (cosign keyless, como a aplicação); vai no relatório como `kind: migration` |
 
 A imagem de migração é sempre construída na execução, mesmo quando a da aplicação vem do cache
 (ADR 0029), e por isso sempre assinada de novo. A credencial do registry só vai para baixar a
@@ -175,9 +176,9 @@ base se ela estiver no registry da org.
 
 ```yaml
 images:
-  - name: ghcr.io/acme/loja-api
+  - name: ghcr.io/acme/loja/loja-api
     digest: sha256:aaaa...
-  - name: ghcr.io/acme/loja-api-banco
+  - name: ghcr.io/acme/loja/loja-api-banco
     digest: sha256:bbbb...
 ```
 
@@ -283,9 +284,9 @@ resources:
 components:
   - ../../../../components/liquibase
 images:
-  - name: ghcr.io/acme/loja-api
+  - name: ghcr.io/acme/loja/loja-api
     digest: sha256:aaaa...
-  - name: ghcr.io/acme/loja-api-banco
+  - name: ghcr.io/acme/loja/loja-api-banco
     digest: sha256:bbbb...
 ```
 
@@ -299,14 +300,16 @@ metadata:
     config.kubernetes.io/local-config: "true"   # não vai para o cluster
 data:
   target: loja-api                    # Jobs loja-api-banco(-pos) e Secret loja-api-banco
-  imagem: ghcr.io/acme/loja-api-banco # sem tag nem digest
+  imagem: ghcr.io/acme/loja/loja-api-banco # sem tag nem digest
   contextos: dev                      # --context-filter deste ambiente
   modo: aplicar                       # aplicar | plano
 ```
 
 Por que assim: o componente troca o nome da imagem (`imagem`) **antes** do `images:` do overlay.
 Então a imagem de migração aparece em `images:` exatamente como a da aplicação (nome + digest), e
-a promoção regrava as duas do mesmo jeito.
+a promoção regrava as duas do mesmo jeito. Num `banco.yaml` de antes da v0.44
+(`imagem: <registry>/<target>-banco`), a promoção mantém esse nome em `name` e grava a imagem
+nova em `newName` (ADR 0039).
 
 **Outro prazo.** Para trocar os 15 min, um patch no overlay:
 

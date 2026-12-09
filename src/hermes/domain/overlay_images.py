@@ -2,8 +2,13 @@
 
 O overlay de um target num ambiente tem até duas entradas em ``images:``, ambas por digest:
 
-- ``<registry>/<target>``: a aplicação;
-- ``<registry>/<target>-banco``: as migrações Liquibase do target (Job ``PreSync`` do Argo CD).
+- ``<registry>/<repositório>/<target>``: a aplicação;
+- ``<registry>/<repositório>/<target>-banco``: as migrações Liquibase do target (Job ``PreSync``
+  do Argo CD).
+
+A entrada pode ter ``newName`` (ADR 0039): ``name`` é o nome que a base usa (o Kustomize troca
+por ele) e ``newName`` a imagem publicada. É assim que um overlay criado antes da v0.44 (base com
+``<registry>/<target>``) recebe a imagem ``<registry>/<repositório>/<target>``.
 
 As duas andam juntas: promover, liberar para produção ou voltar um ambiente leva os dois digests.
 Puro: recebe o documento do kustomization já lido.
@@ -15,6 +20,7 @@ from typing import Any, NamedTuple
 __all__ = [
     "MIGRATION_SUFFIX",
     "ImageRef",
+    "entry_image",
     "images_of",
     "is_app_image",
     "is_migration_image",
@@ -25,7 +31,8 @@ __all__ = [
 ]
 
 MIGRATION_SUFFIX = "-banco"
-"""Sufixo da imagem de migração: ``<registry>/<target>-banco`` (o mesmo nome dos Jobs)."""
+"""Sufixo da imagem de migração: ``<registry>/<repositório>/<target>-banco`` (o mesmo nome dos
+Jobs)."""
 
 
 class ImageRef(NamedTuple):
@@ -69,6 +76,12 @@ def migration_image(app_image: str) -> str:
     return f"{app_image}{MIGRATION_SUFFIX}"
 
 
+def entry_image(entry: Mapping[str, Any]) -> str:
+    """A imagem que uma entrada de ``images:`` põe no ambiente: ``newName`` ou, sem ele,
+    ``name`` (ADR 0039)."""
+    return str(entry.get("newName") or entry.get("name") or "")
+
+
 def _last(name: str) -> str:
     return name.rsplit("/", 1)[-1]
 
@@ -90,7 +103,7 @@ def images_of(doc: Mapping[str, Any] | None, target: str) -> ImageRef | None:
     que tem o nome do target; sem ela, a primeira com digest que não é a de migração. Sem imagem
     da aplicação com digest, ``None``."""
     images = [i for i in (doc or {}).get("images", []) or [] if isinstance(i, dict)]
-    pinned = [(str(i.get("name", "")), str(i["digest"])) for i in images if i.get("digest")]
+    pinned = [(entry_image(i), str(i["digest"])) for i in images if i.get("digest")]
     named = [(n, d) for n, d in pinned if is_app_image(n, target)]
     others = [(n, d) for n, d in pinned if not is_migration_image(n, target)]
     migration = [(n, d) for n, d in pinned if is_migration_image(n, target)]

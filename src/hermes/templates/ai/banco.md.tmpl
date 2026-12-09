@@ -1,7 +1,7 @@
 ## Banco de dados (Liquibase, ADR 0037 do Hermes)
 
 - Cada target com banco tem `infra/database/liquibase/<ID>/changelog-master.xml`. O Hermes
-  constrói a imagem de migração `<registry>/<ID>-banco` e o Argo CD roda o `liquibase update`
+  constrói a imagem de migração `@@IMAGENS@@/<ID>-banco` e o Argo CD roda o `liquibase update`
   num Job **antes** da versão nova da aplicação (os changeSets com `labels="pos"` rodam depois).
 - **Expandir e contrair**: toda migração precisa funcionar com a versão anterior da aplicação.
   Primeiro acrescente (coluna que aceita nulo, tabela nova); apague o que ficou velho só na versão

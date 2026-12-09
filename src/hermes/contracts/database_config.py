@@ -93,8 +93,9 @@ class DatabaseConfig(_Shared):
     imagem_base: ImageReference | None = Field(
         default=None,
         description=(
-            "FROM da imagem de migração de cada target (<registry>/<target>-banco): a "
-            "hermes-liquibase publicada pelo Hermes (ex.: ghcr.io/acme/hermes-liquibase:0.42.0) "
+            "FROM da imagem de migração de cada target "
+            "(<registry>/<repositório>/<target>-banco): a hermes-liquibase publicada pelo Hermes "
+            "(ex.: ghcr.io/acme/hermes-liquibase:0.42.0) "
             "ou um espelho interno que o cluster alcança. Sem ela, target com migrações fica sem "
             "imagem de migração (DB006)."
         ),

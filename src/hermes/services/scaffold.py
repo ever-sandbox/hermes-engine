@@ -53,12 +53,14 @@ class InitOptions:
     nivel: SecurityLevel = SecurityLevel.BRONZE
     modo: GateMode = GateMode.OBSERVE
     registry: str | None = None
-    """Prefixo das imagens (hermes-org.yml). Sem ele, a base do Kustomize não é gerada."""
+    """Raiz das imagens (hermes-org.yml). Sem ela, a base do Kustomize não é gerada."""
     dev_until: date | None = None
     """Projeto nasce em modo desenvolvimento até esta data (ADR 0022); ``None`` = sem o modo."""
     blocos: str = ""
     """Blocos extras do hermes.yml (``alvos``, ``banco``), antes de ``engine:``. O ``hermes novo``
     usa; o ``hermes init`` deixa vazio."""
+    repo: str = ""
+    """Nome do repositório: a imagem do target é ``<registry>/<repo>/<target>`` (ADR 0039)."""
 
 
 @dataclass(frozen=True)
@@ -110,13 +112,13 @@ def render_files(options: InitOptions) -> dict[str, str]:
 
 def base_files(options: InitOptions, targets: list[Target]) -> dict[str, str]:
     """Base do Kustomize (kustomization + Deployment) de cada target implantável."""
-    if options.registry is None:
+    if options.registry is None or not options.repo:
         return {}
     files: dict[str, str] = {}
     for target in targets:
         values = {
             "ALVO": target.id,
-            "IMAGEM": image_name(options.registry, target),
+            "IMAGEM": image_name(options.registry, options.repo, target),
         }
         path = base_file(target.id)
         files[path] = fill_template(read_template("base-kustomization.yaml.tmpl"), values)

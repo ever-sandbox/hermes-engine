@@ -106,6 +106,9 @@ class ExecOptions:
     """Um job por gate (ADR 0032): roda só este gate; ``None`` = todos, em sequência."""
     migrations: Mapping[str, MigrationBuild] = field(default_factory=dict)
     """Alvo -> imagem de migração a construir junto com a da aplicação (ADR 0037)."""
+    repo: str = ""
+    """Repositório (``dono/nome`` ou ``nome``): as imagens são ``<registry>/<nome>/<alvo>``
+    (ADR 0039). Vazio não publica: sem ele o nome da imagem colidiria entre repositórios."""
 
     def migration_job(self) -> MigrationJob:
         """Imagens de migração deste evento, com a versão de cada target."""
@@ -232,7 +235,7 @@ async def _images(
 
     Para na primeira falha: o que já foi publicado segue no relatório e a reexecução reaproveita.
     """
-    if not (opts.publish and opts.registry and opts.token):
+    if not (opts.publish and opts.registry and opts.token and opts.repo):
         return [], frozenset(), []
     artifacts: list[Artifact] = []
     reused: set[str] = set()
@@ -242,7 +245,7 @@ async def _images(
             continue
         if not (root / target.dockerfile).is_file():
             continue
-        image = image_name(opts.registry, target)
+        image = image_name(opts.registry, opts.repo, target)
         found, cached, ignored = await _image_digest(runner, target, image, opts)
         judged, _ = judge = judge_build(target, Enforcement.BLOCK, found)
         if not found.ok:

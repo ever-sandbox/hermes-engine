@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from hermes.adapters.yaml_loader import load_yaml
 from hermes.entrypoints.cli import main
 
 ENGINE = ["--engine-repo", "acme/hermes-engine", "--engine-ref", "hermes/v0.1.0"]
@@ -59,9 +60,10 @@ def test_init_creates_kustomize_base_and_doctor_checks_it(
     assert "✗ kustomize: targets com Dockerfile sem base" in capsys.readouterr().out
     assert main(["init", "--repo", str(repo), *ENGINE]) == 0
     assert "sem registry" in capsys.readouterr().out
-    assert main(["init", "--repo", str(repo), *ENGINE, "--registry", "ghcr.io/acme"]) == 0
+    registry = ["--registry", "ghcr.io/acme", "--repositorio", "Loja"]
+    assert main(["init", "--repo", str(repo), *ENGINE, *registry]) == 0
     base = repo / "infra/kubernetes/kustomize/apps-api/base"
-    assert "image: ghcr.io/acme/apps-api" in (base / "deployment.yaml").read_text()
+    assert "image: ghcr.io/acme/loja/apps-api" in (base / "deployment.yaml").read_text()
     assert (base / "kustomization.yaml").is_file()
     assert not (repo / "infra/kubernetes/kustomize/apps-web").exists()
     capsys.readouterr()
@@ -184,7 +186,8 @@ def test_rollback_removes_origin_of_the_leaving_digest(tmp_path: Path) -> None:
     assert files[origin] is None
 
 
-def test_rollback_restores_the_image_name_of_that_time(tmp_path: Path) -> None:
+def test_rollback_restores_the_image_of_that_time_under_the_base_name(tmp_path: Path) -> None:
+    """A imagem daquela época volta em ``newName``; ``name`` segue o da base atual (ADR 0039)."""
     from hermes.adapters.git import GitRepo  # noqa: PLC0415
     from hermes.services.rollback import rollback_files  # noqa: PLC0415
 
@@ -198,10 +201,10 @@ def test_rollback_restores_the_image_name_of_that_time(tmp_path: Path) -> None:
     write(tmp_path, path, f"images:\n- name: ghcr.io/acme/loja-api\n  digest: {new}\n")
     head = commit(tmp_path, "v2")
     files = rollback_files(GitRepo(tmp_path), head, "prod", ["loja-api"])
-    text = files[path] or ""
-    assert "ghcr.io/acme/loja-loja-api" in text
-    assert old in text
-    assert "ghcr.io/acme/loja-api\n" not in text
+    doc = load_yaml(files[path] or "", path)
+    assert doc["images"] == [
+        {"name": "ghcr.io/acme/loja-api", "newName": "ghcr.io/acme/loja-loja-api", "digest": old}
+    ]
 
 
 def test_was_rolled_back_from_overlay_history(tmp_path: Path) -> None:

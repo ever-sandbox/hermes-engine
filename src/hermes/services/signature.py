@@ -17,6 +17,7 @@ from hermes.contracts.report import Artifact, GateResult, ImageKind
 from hermes.domain.findings import Finding, FindingClass
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.logs import summarize_log
+from hermes.domain.overlay_images import entry_image
 from hermes.domain.promotion import parse_overlay_path
 from hermes.domain.signature import ImageBinding, SignerIdentity, sign_args, verify_args
 from hermes.domain.status import CheckStatus
@@ -75,7 +76,7 @@ def promoted_refs(
             continue
         doc = load_yaml(read(path) or "", path) or {}
         refs += [
-            (parsed[0], f"{image['name']}@{image['digest']}")
+            (parsed[0], f"{entry_image(image)}@{image['digest']}")
             for image in doc.get("images", [])
             if image.get("digest")
         ]

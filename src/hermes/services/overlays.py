@@ -16,7 +16,9 @@ from hermes.domain.branding import DEFAULT_BRAND, Brand
 from hermes.domain.notifications import Notice
 from hermes.domain.overlay_images import ImageRef, images_of
 from hermes.domain.promotion import (
+    ImageKeys,
     Origin,
+    image_keys,
     origin_path,
     overlay_path,
     parse_overlay_path,
@@ -102,11 +104,22 @@ def overlay_files(
     for target, ref in sorted(digests.items()):
         path = overlay_path(target, env)
         current = load_yaml(tree.read(path) or "", path)
-        files[path] = dump_yaml(with_images(current, ref, target))
+        files[path] = dump_yaml(with_images(current, ref, target, _base_names(tree, target)))
         origin = (origins or {}).get(target)
         if origin is not None and origin.digest == ref.digest:
             files[origin_path(target, env)] = dump_yaml(origin.to_doc())
     return files
+
+
+def _base_names(tree: FileTree, target: str) -> ImageKeys:
+    """Nome que a base do target usa, pelos outros overlays dele (ADR 0039): o primeiro overlay
+    de um ambiente num repositório de antes da v0.44 aponta para o nome antigo, com ``newName``."""
+    docs = []
+    for path in tree.list_files():
+        parsed = parse_overlay_path(path)
+        if parsed is not None and parsed[0] == target and path.endswith("kustomization.yaml"):
+            docs.append(load_yaml(tree.read(path) or "", path))
+    return image_keys(docs, target)
 
 
 @dataclass(frozen=True)

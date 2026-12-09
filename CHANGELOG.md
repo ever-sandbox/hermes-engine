@@ -33,6 +33,12 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 - `hermes doctor` não marca mais ✓ no que não tem o que conferir: `· teams: pulado (sem
   caller)`, `· padrão: pulado (sem targets para conferir)`. `hermes ambientes` sem `hermes.yml`
   diz `CFG002` e o que fazer.
+- PRs do caminho até produção mais claros: "Chegou à produção" com crase; o comentário do
+  caminho mostra `commit <sha>` e a hora da última atualização (em vez de repetir o número do
+  PR); a candidata diz "imagens fixadas para <destino>: nada muda até o aceite" e menciona quem
+  aceita uma vez só (sem notificação dupla); quem não pode aprovar aparece sempre como "exceto
+  quem abriu o PR"; o rollback aponta o guia de liberar da quarentena; SAST e vulnerabilidade
+  mandam ver os achados no log do job.
 - **`hermes novo` sem overlay de produção.** O repositório novo nasce com `overlays/dev` e
   `overlays/homolog`; o de `prod` é criado pela primeira promoção para produção, já com o digest.
   Antes, o overlay de prod sem digest fazia qualquer PR que mexesse na base do target reprovar

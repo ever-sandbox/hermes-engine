@@ -68,8 +68,8 @@ def event_facts(args: argparse.Namespace) -> EventFacts:
     if facts.event == "merge_group" and facts.pr_number is not None:
         return _with_queued_pr(facts)
     if facts.event == "push" and facts.base_sha and not _known(args, facts.base_sha):
-        # O "before" sumiu do histórico (ex.: o commit provisório que o ``hermes novo`` troca
-        # pelo commit único da main): vale como primeiro push, com todos os targets.
+        # O "before" sumiu do histórico (ex.: o commit provisório que o ``hermes novo`` de
+        # versões anteriores trocava com force): vale como primeiro push, com todos os targets.
         return replace(facts, base_sha=None)
     return facts
 

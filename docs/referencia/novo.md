@@ -108,12 +108,14 @@ pastas), base do Kustomize de todo target com `Dockerfile` e todo YAML e JSON le
 Usa o `GH_TOKEN` com as mesmas regras do `hermes setup org`: token da App Hermes Governança; o
 PAT só vale se a org permitir (`governanca.permitir_pat`, ADR 0027).
 
-1. **Cria o repositório** (`POST /orgs/<org>/repos`), privado ou interno, sem auto-init, já com
-   merge só por squash (título e corpo do PR), auto-merge e apagar a branch no merge.
-2. **Primeiro commit**, um só, na branch padrão: `chore: repositório criado pelo Hermes`. A Git
-   Data API não escreve em repositório vazio, então o Hermes grava um arquivo provisório e troca
-   a branch pelo commit definitivo, sem pai. Se uma regra da org proibir essa troca, o commit
-   definitivo entra por cima do provisório (histórico com dois commits, e um aviso).
+1. **Cria o repositório** (`POST /orgs/<org>/repos`), privado ou interno, com auto-init (o
+   GitHub grava o `Initial commit` com um `README.md`), já com merge só por squash (título e
+   corpo do PR), auto-merge e apagar a branch no merge.
+2. **Primeiro commit do Hermes** na branch padrão: `chore: repositório criado pelo Hermes`, um
+   commit normal por cima do `Initial commit`, com a árvore gerada inteira (o `README.md` do
+   auto-init dá lugar ao do Hermes). A branch anda sem `force` (fast-forward), então funciona
+   também numa org que proíbe force push ([ADR 0038, adendo de
+   09/12/2026](../adr/0038-criacao-de-repositorios.md)).
 3. **Segurança já ligada**: secret scanning com push protection, alertas do Dependabot e
    correções automáticas. O que o plano da org não permitir vira aviso; a governança tenta de
    novo.
@@ -127,8 +129,8 @@ PAT só vale se a org permitir (`governanca.permitir_pat`, ADR 0027).
    os próximos passos.
 
 **Rodar de novo** depois de uma falha continua de onde parou: repositório que já existe não é
-criado de novo; vazio (ou só com o commit provisório) recebe o commit; com o commit do Hermes
-fica como está; PR de governança aberto é reaproveitado. Repositório com conteúdo que o Hermes
+criado de novo; só com o `Initial commit` (ou vazio, se criado por uma versão anterior) recebe
+o commit; com o commit do Hermes fica como está, sem duplicar; PR de governança aberto é reaproveitado. Repositório com conteúdo que o Hermes
 não criou é erro (código 3), e nada é sobrescrito.
 
 ## Pedido por issue (`hermes novo-pedido`)

@@ -62,6 +62,8 @@ hermes novo --spec novo.json --org ORG [--config hermes-org.yml] [--apply]
 
 IDs repetidos (inclusive entre um target direto `loja-api` e o subtarget `api` do contexto
 `loja`) e um target com o mesmo nome de um bounded context da mesma categoria são recusados.
+O ID só precisa ser único no repositório: a imagem é `<registry>/<repositório>/<ID>` (ADR 0039),
+então outro repositório da org pode ter um target com o mesmo ID.
 Validar só o pedido: `hermes-schemas validate novo.json novo`.
 
 ## O que é gerado
@@ -73,7 +75,7 @@ Validar só o pedido: `hermes-schemas validate novo.json novo`.
 | `.github/CODEOWNERS` | padrão de monorepo: `devops` por padrão, a squad em `/apps/`, `banco-de-dados` em `/infra/database/`, `sre` em `/infra/kubernetes/`, o release manager em `/infra/releases/`, o lead em `/hermes.yml`, `/.github/` e `/docs/adr/`. No single repo, a squad é dona de `*` |
 | app de cada target | .NET 8 (`<ID>.sln`, `src/<Produto>.<Target>.Api/`, teste xUnit), Java 21 (`pom.xml`, `App.java`, teste JUnit) ou Angular (`package.json` com `package-lock.json`, `angular.json`, teste com `node --test`). Todos respondem `GET /health` com `{"status":"ok"}` |
 | `Dockerfile` de cada target | multi-stage, contexto = raiz do repositório, imagens base com tag fixa, usuário não root, `HEALTHCHECK` (o próprio app consulta `/health`; no nginx, `wget`) |
-| `infra/kubernetes/kustomize/<ID>/` | `base/` (Deployment com probes e `readOnlyRootFilesystem`, Service) e `overlays/{dev,homolog}/` sem `images:` (o digest vem da promoção); o overlay de `prod` nasce na primeira promoção para produção, já com o digest (um overlay novo sem digest reprova com CFG011) |
+| `infra/kubernetes/kustomize/<ID>/` | `base/` (Deployment com a imagem `<registry>/<repositório>/<ID>`, probes e `readOnlyRootFilesystem`, Service) e `overlays/{dev,homolog}/` sem `images:` (o digest vem da promoção); o overlay de `prod` nasce na primeira promoção para produção, já com o digest (um overlay novo sem digest reprova com CFG011) |
 | banco | `infra/database/liquibase/<ID>/changelog-master.xml` vazio (o cabeçalho explica expandir e contrair e DB001 a DB005), `infra/kubernetes/components/liquibase/` e, em dev e homolog, o `banco.yaml` e o componente. Em prod, o componente entra depois que a primeira promoção trouxer o digest da imagem de migração (CFG011) |
 | `Makefile`, `compose.yaml`, `.env.example` | `make local-up`, `db-migrate`, `test` (`hermes ci --execute`), `plan`, `doctor`, `validate` |
 | `.devcontainer/devcontainer.json` | as stacks do repositório, Docker e uv |

@@ -5,11 +5,13 @@ Cada regra é escrita uma vez (``regras.md.tmpl``, ``stack-*.md.tmpl``, ``infra.
 ``banco.md.tmpl``) e entra no ``AGENTS.md`` e nas instruções do Copilot: os dois não divergem.
 """
 
+import posixpath
 from collections.abc import Mapping, Sequence
 
 from hermes.adapters.worktree import read_template
 from hermes.contracts.new_repo import NewRepoSpec
 from hermes.domain.new_repo import Owners, PlannedTarget, stacks_of
+from hermes.domain.recipes import repo_image_path
 from hermes.domain.targets import Stack
 from hermes.services.new_repo_context import NewRepoContext
 from hermes.services.new_repo_local import targets_table, tipo_texto
@@ -104,7 +106,7 @@ def ai_files(
         "REPO": spec.nome,
         "PRODUTO": spec.produto,
         "EXEMPLO_ALVO": targets[0].id,
-        "REGISTRY": ctx.registry,
+        "IMAGENS": posixpath.join(ctx.registry, repo_image_path(spec.nome)),
         "SQUAD": owners.at(owners.squad),
     }
     regras = _fragment("regras", values)

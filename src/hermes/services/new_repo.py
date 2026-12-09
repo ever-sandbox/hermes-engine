@@ -17,7 +17,9 @@ from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.domain.config_check import base_file, targets_without_base
 from hermes.domain.levels import GateMode, SecurityLevel
 from hermes.domain.new_repo import PlannedTarget, codeowners
+from hermes.domain.overlay_images import migration_image
 from hermes.domain.promotion import overlay_path
+from hermes.domain.recipes import repo_image_path
 from hermes.domain.targets import discover_targets
 from hermes.services.new_repo_ai import ai_files
 from hermes.services.new_repo_context import NewRepoContext, owners_of
@@ -47,7 +49,8 @@ def _hermes_blocks(spec: NewRepoSpec, ctx: NewRepoContext, targets: list[Planned
     if any(t.banco for t in targets):
         blocks += (
             "# Migrações de banco (ADR 0037): o Argo CD roda o Liquibase num Job PreSync antes da\n"
-            "# aplicação. imagem_base é o FROM da imagem de migração <registry>/<target>-banco.\n"
+            "# aplicação. imagem_base é o FROM da imagem de migração\n"
+            "# <registry>/<repositório>/<target>-banco.\n"
             f"banco:\n  modo: aplicar\n  imagem_base: {ctx.liquibase_image}\n\n"
         )
     return blocks
@@ -81,13 +84,16 @@ def _overlay(target: PlannedTarget) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _infra_files(ctx: NewRepoContext, targets: list[PlannedTarget]) -> dict[str, str]:
+def _infra_files(
+    spec: NewRepoSpec, ctx: NewRepoContext, targets: list[PlannedTarget]
+) -> dict[str, str]:
     files: dict[str, str] = {}
+    root = posixpath.join(ctx.registry, repo_image_path(spec.nome))
     for target in targets:
         values = {
             "ALVO": target.id,
-            "IMAGEM": posixpath.join(ctx.registry, target.id),
-            "IMAGEM_BANCO": posixpath.join(ctx.registry, f"{target.id}-banco"),
+            "IMAGEM": posixpath.join(root, target.id),
+            "IMAGEM_BANCO": migration_image(posixpath.join(root, target.id)),
             "PORTA": str(target.porta),
         }
         base = posixpath.dirname(base_file(target.id))
@@ -121,7 +127,7 @@ def build_tree(spec: NewRepoSpec, ctx: NewRepoContext) -> dict[str, str]:
     banco = any(t.banco for t in targets)
     tree: dict[str, str] = {}
     tree.update(_hermes_files(spec, ctx, targets))
-    tree.update(_infra_files(ctx, targets))
+    tree.update(_infra_files(spec, ctx, targets))
     tree[".github/CODEOWNERS"] = codeowners(owners, monorepo, banco)
     for target in targets:
         tree.update(stack_files(spec, target))

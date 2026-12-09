@@ -43,3 +43,4 @@ aceito não é editado: é substituído por outro.
 | [0036](0036-ciclo-de-vida-e-operacao.md) | Ciclo de vida e operação do próprio Hermes | aceito |
 | [0037](0037-migracoes-de-banco-no-argo.md) | Migrações de banco (Liquibase) rodadas pelo Argo CD | aceito |
 | [0038](0038-criacao-de-repositorios.md) | Criação de repositórios pelo Hermes (`hermes novo`) | proposto |
+| [0039](0039-imagem-por-repositorio.md) | Imagem com o nome do repositório | aceito |

@@ -11,7 +11,7 @@ from hermes.domain.overlay_images import (
     migration_image,
     released_digests,
 )
-from hermes.domain.promotion import Origin, with_image_digest, with_images
+from hermes.domain.promotion import Origin, image_keys, with_image_digest, with_images
 from hermes.domain.release import Candidate, differing_digests
 from tests.unit.test_hotfix import record as hotfix_record
 
@@ -60,16 +60,59 @@ def test_writing_the_migration_keeps_the_app_and_vice_versa() -> None:
     assert moved["images"] == [{"name": APP, "digest": D3}, {"name": BANCO, "digest": D2}]
 
 
-def test_legacy_app_name_is_still_replaced_but_never_the_migration() -> None:
-    doc = _overlay(("ghcr.io/acme/loja-loja-api", D1), (BANCO, D2))
+def test_legacy_app_name_is_kept_as_base_name_but_never_the_migration() -> None:
+    old = "ghcr.io/acme/loja-loja-api"
+    doc = _overlay((old, D1), (BANCO, D2))
     moved = with_image_digest(doc, APP, D3, "loja-api")
-    assert moved["images"] == [{"name": APP, "digest": D3}, {"name": BANCO, "digest": D2}]
+    assert moved["images"] == [
+        {"name": BANCO, "digest": D2},
+        {"name": old, "newName": APP, "digest": D3},
+    ]
 
 
-def test_migration_in_another_registry_is_replaced_by_name() -> None:
-    doc = _overlay((APP, D1), ("registry.local/acme/loja-api-banco", D2))
+def test_migration_in_another_registry_is_replaced_under_the_base_name() -> None:
+    other = "registry.local/acme/loja-api-banco"
+    doc = _overlay((APP, D1), (other, D2))
     moved = with_images(doc, ImageRef(APP, D3, (BANCO, D4)), "loja-api")
-    assert moved["images"] == [{"name": APP, "digest": D3}, {"name": BANCO, "digest": D4}]
+    assert moved["images"] == [
+        {"name": APP, "digest": D3},
+        {"name": other, "newName": BANCO, "digest": D4},
+    ]
+
+
+def test_overlay_before_v044_gets_the_repo_image_under_the_old_name() -> None:
+    """ADR 0039: a base ainda diz <registry>/<target>; a imagem nova vai em newName."""
+    new_app, new_banco = "ghcr.io/acme/loja/loja-api", "ghcr.io/acme/loja/loja-api-banco"
+    doc = _overlay((APP, D1), (BANCO, D2))
+    moved = with_images(doc, ImageRef(new_app, D3, (new_banco, D4)), "loja-api")
+    assert moved["images"] == [
+        {"name": APP, "newName": new_app, "digest": D3},
+        {"name": BANCO, "newName": new_banco, "digest": D4},
+    ]
+    assert images_of(moved, "loja-api") == ImageRef(new_app, D3, (new_banco, D4))
+    again = with_images(moved, ImageRef(new_app, D1, (new_banco, D2)), "loja-api")
+    assert [i["name"] for i in again["images"]] == [APP, BANCO]  # segue o nome da base
+
+
+def test_rollback_to_an_image_of_the_old_name_drops_new_name() -> None:
+    new_app = "ghcr.io/acme/loja/loja-api"
+    doc = {"images": [{"name": APP, "newName": new_app, "digest": D3}]}
+    moved = with_image_digest(doc, APP, D1, "loja-api")
+    assert moved["images"] == [{"name": APP, "digest": D1}]
+
+
+def test_new_overlay_takes_the_base_name_from_another_overlay() -> None:
+    new_app, new_banco = "ghcr.io/acme/loja/loja-api", "ghcr.io/acme/loja/loja-api-banco"
+    sibling = {"images": [{"name": APP, "newName": new_app, "digest": D1}, {"name": BANCO}]}
+    keys = image_keys([None, sibling], "loja-api")
+    assert keys == (APP, BANCO)
+    moved = with_images(None, ImageRef(new_app, D3, (new_banco, D4)), "loja-api", keys)
+    assert moved["images"] == [
+        {"name": APP, "newName": new_app, "digest": D3},
+        {"name": BANCO, "newName": new_banco, "digest": D4},
+    ]
+    fresh = with_images(None, ImageRef(new_app, D3), "loja-api", image_keys([], "loja-api"))
+    assert fresh["images"] == [{"name": new_app, "digest": D3}]
 
 
 def test_with_images_adds_the_missing_migration_entry() -> None:

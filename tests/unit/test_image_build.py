@@ -81,7 +81,9 @@ def _go(runner: FakeRunner, root: Path, opts: ExecOptions, enforcement=ENFORCEME
 
 def test_pr_builds_every_image_without_pushing_and_skips_libs(tmp_path: Path) -> None:
     runner = FakeRunner()
-    opts = ExecOptions(product="loja", head_sha=SHA, registry="ghcr.io/acme", token="t")
+    opts = ExecOptions(
+        product="loja", head_sha=SHA, registry="ghcr.io/acme", repo="acme/loja", token="t"
+    )
     artifacts, reused, judged = _go(runner, _repo(tmp_path), opts)
     assert runner.built == [API.dockerfile, WEB.dockerfile]
     assert (runner.published, runner.crane_calls, artifacts, reused) == ([], [], [], frozenset())
@@ -124,6 +126,7 @@ def test_trusted_push_publishes_as_before_and_does_not_dry_build(tmp_path: Path)
         product="loja",
         head_sha=SHA,
         registry="ghcr.io/acme",
+        repo="acme/loja",
         publish=True,
         token="t",
         hashes={"api": "d" * 40},
@@ -132,7 +135,7 @@ def test_trusted_push_publishes_as_before_and_does_not_dry_build(tmp_path: Path)
     artifacts, reused, judged = _go(runner, _repo(tmp_path), opts)
     assert runner.built == []
     assert judged == []
-    assert runner.crane_calls[0] == ("digest", f"ghcr.io/acme/api:hash-{'d' * 40}")
+    assert runner.crane_calls[0] == ("digest", f"ghcr.io/acme/loja/api:hash-{'d' * 40}")
     assert [d for d, _ in runner.published] == [API.dockerfile, WEB.dockerfile]
     assert [a.target for a in artifacts] == ["api", "web"]
     assert reused == frozenset()
@@ -144,6 +147,7 @@ def test_trusted_push_reuses_cached_image_without_building(tmp_path: Path) -> No
         product="loja",
         head_sha=SHA,
         registry="ghcr.io/acme",
+        repo="acme/loja",
         publish=True,
         token="t",
         hashes={"api": "d" * 40, "web": "e" * 40},
@@ -160,6 +164,7 @@ def _push() -> ExecOptions:
         product="loja",
         head_sha=SHA,
         registry="ghcr.io/acme",
+        repo="acme/loja",
         publish=True,
         token="t",
         hashes={"api": "d" * 40, "web": "e" * 40},

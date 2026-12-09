@@ -93,7 +93,7 @@ def test_database_component_only_before_production_digest() -> None:
     banco = load_all_yaml(tree[f"{overlays}/homolog/banco.yaml"], "banco")[0]
     assert banco["data"] == {
         "target": "root",
-        "imagem": "ghcr.io/acme/root-banco",
+        "imagem": "ghcr.io/acme/acme-pedidos/root-banco",
         "contextos": "homolog",
         "modo": "aplicar",
     }
@@ -175,6 +175,18 @@ def test_every_generated_hermes_yml_is_valid(tipo: str, stack: str, banco: bool)
             load_all_yaml(text, path)
         if path.endswith(".json"):
             json.loads(text)
+
+
+def test_images_carry_the_repository_name() -> None:
+    """ADR 0039: <registry>/<repositório>/<target>; o mesmo ID em outro repositório não colide."""
+    tree = build_tree(spec(), CTX)
+    base = "infra/kubernetes/kustomize/loja-api/base/deployment.yaml"
+    assert "image: ghcr.io/acme/varejo-lojas-loja/loja-api\n" in tree[base]
+    banco = tree["infra/kubernetes/kustomize/loja-api/overlays/dev/banco.yaml"]
+    assert "imagem: ghcr.io/acme/varejo-lojas-loja/loja-api-banco " in banco
+    assert "`ghcr.io/acme/varejo-lojas-loja/<ID>`" in tree["AGENTS.md"]
+    other = build_tree(spec(nome="outro-repo"), CTX)
+    assert "image: ghcr.io/acme/outro-repo/loja-api\n" in other[base]
 
 
 def test_skills_and_ai_files() -> None:

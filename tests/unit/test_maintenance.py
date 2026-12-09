@@ -154,15 +154,21 @@ def test_line_publishes_only_its_target(tmp_path: Path) -> None:
             return SimpleNamespace(ok=True, log="")
 
     targets = [Target(n, Stack.DOTNET, f"{n}/x.csproj") for n in ("api", "web")]
-    opts = ExecOptions("loja", "a" * 40, "ghcr.io/acme", True, token="t")
+    opts = ExecOptions("loja", "a" * 40, "ghcr.io/acme", True, repo="acme/loja", token="t")
     asyncio.run(_images(Runner(), tmp_path, targets, opts))  # type: ignore[arg-type]
     assert len(published) == 2
     published.clear()
     only = ExecOptions(
-        "loja", "a" * 40, "ghcr.io/acme", True, token="t", publish_only=frozenset({"api"})
+        "loja",
+        "a" * 40,
+        "ghcr.io/acme",
+        True,
+        token="t",
+        publish_only=frozenset({"api"}),
+        repo="acme/loja",
     )
     asyncio.run(_images(Runner(), tmp_path, targets, only))  # type: ignore[arg-type]
-    assert [a.split(":")[0] for a in published] == ["ghcr.io/acme/api"]
+    assert [a.split(":")[0] for a in published] == ["ghcr.io/acme/loja/api"]
 
 
 def test_release_notes_of_a_line_start_at_the_previous_patch() -> None:

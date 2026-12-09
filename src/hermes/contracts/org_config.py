@@ -274,7 +274,10 @@ class HermesOrgConfig(StrictModel):
     engine: EngineSource
     registry: str = Field(
         pattern=r"^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+$",
-        description="Prefixo de imagens, ex.: ghcr.io/<org>.",
+        description=(
+            "Raiz das imagens, ex.: ghcr.io/<org>. A imagem de cada target é "
+            "<registry>/<repositório>/<target> (ADR 0039)."
+        ),
     )
     runner: str = Field(default="ubuntu-latest", min_length=1)
     aprovadores_padrao: tuple[Approver, ...] = Field(min_length=1)

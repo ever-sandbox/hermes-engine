@@ -91,7 +91,7 @@ def first_files(work: Path, registry: str, lines: bool) -> dict[str, str]:
         target.write_text(text)
     command = [sys.executable, "-m", "hermes.entrypoints.cli", "init", "--repo", str(work)]
     command += ["--produto", REPO.split("/")[1], "--engine-repo", ENGINE, "--sem-modo-dev"]
-    command += ["--engine-ref", engine_ref(), "--registry", registry]
+    command += ["--engine-ref", engine_ref(), "--registry", registry, "--repositorio", REPO]
     subprocess.run(command, check=True, capture_output=True)
     (work / "hermes.yml").write_text(hermes_text(lines))
     if lines:

@@ -98,6 +98,17 @@ def test_promoted_refs_reads_changed_overlays_only() -> None:
     assert refs == [("loja-api", f"ghcr.io/acme/loja-loja-api@{DIGEST}")]
 
 
+def test_promoted_refs_follow_new_name() -> None:
+    """Overlay de antes da v0.44 (ADR 0039): a imagem que roda é a do ``newName``."""
+    overlay = "infra/kubernetes/kustomize/loja-api/overlays/dev/kustomization.yaml"
+    text = (
+        "images:\n- name: ghcr.io/acme/loja-api\n  newName: ghcr.io/acme/loja/loja-api\n"
+        f"  digest: {DIGEST}\n"
+    )
+    refs = promoted_refs([overlay], {overlay: text}.get)
+    assert refs == [("loja-api", f"ghcr.io/acme/loja/loja-api@{DIGEST}")]
+
+
 def test_off_does_nothing_and_no_work_is_skipped() -> None:
     runner = FakeRunner()
     kept, judged = _run(runner, SignatureJob(IDENTITY, CosignAccess(), Enforcement.OFF, (ART,)))

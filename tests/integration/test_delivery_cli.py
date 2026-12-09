@@ -313,7 +313,7 @@ def test_only_a_publishing_trusted_push_resumes(
     world.push("fix: loja", loja="v2")
     sha = world.push("fix: web", web="v2")
     facts = EventFacts("push", sha, world.repo.parents(sha)[0], trusted=trusted)
-    opts = ExecOptions("loja", sha, "ghcr.io/acme", publish)
+    opts = ExecOptions("loja", sha, "ghcr.io/acme", publish, repo="acme/loja")
     ctx = CiContext(REPO, facts, "local", None, SecurityFloor(), WaiverPolicy(), exec_options=opts)
     report = run_ci(GitRepo(world.root), Worktree(world.root), ctx, date(2026, 12, 3))
     resumed = [t.id for t in report.plan.targets if t.resumed]

@@ -64,6 +64,7 @@ def _opts(**extra: object) -> ExecOptions:
         product="loja",
         head_sha=SHA,
         registry="ghcr.io/acme",
+        repo="acme/loja",
         token="t",
         migrations={"api": BUILD},
         versions={"api": "1.4.0"},
@@ -100,7 +101,12 @@ def test_base_outside_the_org_registry_gets_no_credential(tmp_path: Path) -> Non
     runner = DbRunner()
     other = MigrationBuild("api", CHANGELOG, "mirror.local/hermes-liquibase:0.42.0")
     opts = ExecOptions(
-        product="loja", head_sha=SHA, registry="ghcr.io/acme", token="t", migrations={"api": other}
+        product="loja",
+        head_sha=SHA,
+        registry="ghcr.io/acme",
+        repo="acme/loja",
+        token="t",
+        migrations={"api": other},
     )
     _go(runner, _repo(tmp_path), opts)
     assert runner.migrations == [("api", f"sha-{SHA[:12]}", None)]  # sem versão: o commit
@@ -126,18 +132,20 @@ def test_push_publishes_the_migration_next_to_the_app(tmp_path: Path) -> None:
     runner = DbRunner()
     artifacts, _, judged = _go(runner, _repo(tmp_path), _opts(publish=True))
     assert judged == []
-    assert runner.pushed == [f"ghcr.io/acme/api-banco:sha-{SHA[:12]}"]
+    assert runner.pushed == [f"ghcr.io/acme/loja/api-banco:sha-{SHA[:12]}"]
     kinds = [(a.target, a.image, a.kind) for a in artifacts]
     assert kinds == [
-        ("api", "ghcr.io/acme/api", ImageKind.APP),
-        ("api", "ghcr.io/acme/api-banco", ImageKind.MIGRATION),
-        ("web", "ghcr.io/acme/web", ImageKind.APP),
+        ("api", "ghcr.io/acme/loja/api", ImageKind.APP),
+        ("api", "ghcr.io/acme/loja/api-banco", ImageKind.MIGRATION),
+        ("web", "ghcr.io/acme/loja/web", ImageKind.APP),
     ]
     migration = artifacts[1]
     assert (migration.digest, migration.version) == (MIGRATION_DIGEST, "1.4.0")
     assert built_refs(artifacts) == {
-        "api": ImageRef("ghcr.io/acme/api", DIGEST, ("ghcr.io/acme/api-banco", MIGRATION_DIGEST)),
-        "web": ImageRef("ghcr.io/acme/web", DIGEST),
+        "api": ImageRef(
+            "ghcr.io/acme/loja/api", DIGEST, ("ghcr.io/acme/loja/api-banco", MIGRATION_DIGEST)
+        ),
+        "web": ImageRef("ghcr.io/acme/loja/web", DIGEST),
     }
 
 

@@ -26,7 +26,7 @@ from hermes.services.signing import sign_report
 
 API = Target("apps/loja/api", Stack.DOTNET, "apps/loja/api/Api.csproj")
 HASH = "sha256:" + "d" * 64
-IMAGE = "ghcr.io/acme/api"
+IMAGE = "ghcr.io/acme/loja/api"
 TAG = f"{IMAGE}:hash-{'d' * 40}"
 PLANTED, GOOD, BUILT = ("sha256:" + c * 64 for c in "123")
 IDENTITY = SignerIdentity("acme/hermes-engine", "acme/loja")
@@ -71,7 +71,15 @@ def _opts(enforcement: Enforcement, **extra: object) -> ExecOptions:
         "hashes": {"api": HASH},
         **extra,
     }
-    return ExecOptions("loja", "a" * 40, "ghcr.io/acme", True, token="t", **values)  # type: ignore[arg-type]
+    return ExecOptions(
+        "loja",
+        "a" * 40,
+        "ghcr.io/acme",
+        True,
+        repo="acme/loja",
+        token="t",
+        **values,  # type: ignore[arg-type]
+    )
 
 
 @pytest.fixture

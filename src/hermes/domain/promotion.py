@@ -13,6 +13,7 @@ from typing import Any
 from hermes.domain.deployments import NO_DEPLOY_CHECK, DeployCheck
 from hermes.domain.overlay_images import (
     ImageRef,
+    entry_image,
     is_app_image,
     is_migration_image,
     migration_doc,
@@ -23,9 +24,11 @@ __all__ = [
     "ORIGIN_FILE",
     "OVERLAY_ROOT",
     "EnvSpec",
+    "ImageKeys",
     "Origin",
     "approval_ok",
     "first_environment",
+    "image_keys",
     "next_environment",
     "origin_path",
     "overlay_path",
@@ -162,8 +165,9 @@ def _same_target(name: str, image: str, target: str | None) -> bool:
     """Entrada da mesma imagem: mesmo nome ou, com ``target``, outro nome do mesmo papel.
 
     A aplicação e a migração (``<target>-banco``, ADR 0037) são papéis distintos: trocar uma
-    nunca apaga a outra. A da aplicação aceita o nome antigo ``<produto>-<alvo>`` (até a v0.19);
-    a de migração, o mesmo nome em outro registry."""
+    nunca apaga a outra. O papel é dado pelo último segmento do nome, então valem os nomes
+    antigos: ``<registry>/<alvo>`` (até a v0.43), ``<produto>-<alvo>`` (até a v0.19) e o
+    mesmo nome em outro registry."""
     if name == image:
         return True
     if target is None:
@@ -173,32 +177,78 @@ def _same_target(name: str, image: str, target: str | None) -> bool:
     return is_app_image(name, target)
 
 
+def _matches(entry: Mapping[str, Any], image: str, target: str | None) -> bool:
+    names = {str(entry.get("name", "")), entry_image(entry)}
+    return any(_same_target(n, image, target) for n in names)
+
+
+ImageKeys = tuple[str | None, str | None]
+"""Nome que a base do target usa para (aplicação, migração), lido de outro overlay do target:
+a chave ``name`` da entrada de ``images:`` (ADR 0039). ``None`` = nenhum overlay tem."""
+
+
+def image_keys(docs: Iterable[Mapping[str, Any] | None], target: str) -> ImageKeys:
+    """O ``name`` das entradas de aplicação e de migração do target em outros overlays dele."""
+    app: str | None = None
+    migration: str | None = None
+    for doc in docs:
+        if not isinstance(doc, Mapping):
+            continue
+        for entry in doc.get("images", []) or []:
+            name = str(entry.get("name", "")) if isinstance(entry, Mapping) else ""
+            if not name:
+                continue
+            if is_migration_image(name, target):
+                migration = migration or name
+            elif is_app_image(name, target):
+                app = app or name
+    return app, migration
+
+
 def with_image_digest(
-    doc: Mapping[str, Any] | None, image: str, digest: str, target: str | None = None
+    doc: Mapping[str, Any] | None,
+    image: str,
+    digest: str,
+    target: str | None = None,
+    key: str | None = None,
 ) -> dict[str, Any]:
     """Kustomization com a imagem apontando para o digest (sem ``newTag``). Com ``target``,
-    a entrada antiga do mesmo alvo e do mesmo papel (outro nome de imagem) é substituída."""
+    a entrada antiga do mesmo alvo e do mesmo papel (outro nome de imagem) é substituída.
+
+    O ``name`` da entrada é o nome que a base usa (é por ele que o Kustomize troca a imagem): o
+    da entrada antiga ou, sem ela, ``key`` (o de outro overlay do target); sem nenhum dos dois, a
+    própria imagem. Se ele difere da imagem, ela vai em ``newName`` (ADR 0039): um overlay criado
+    antes da v0.44 recebe ``<registry>/<repositório>/<alvo>`` sem mexer na base."""
     result: dict[str, Any] = dict(doc or {})
     result.setdefault("apiVersion", "kustomize.config.k8s.io/v1beta1")
     result.setdefault("kind", "Kustomization")
     result.setdefault("resources", ["../../base"])
-    images = [
-        dict(i)
-        for i in result.get("images", [])
-        if not _same_target(str(i.get("name", "")), image, target)
-    ]
-    images.append({"name": image, "digest": digest})
+    current = [dict(i) for i in result.get("images", []) or [] if isinstance(i, Mapping)]
+    same = [i for i in current if _matches(i, image, target)]
+    images = [i for i in current if not _matches(i, image, target)]
+    name = next((str(i["name"]) for i in same if i.get("name")), None) or key or image
+    entry: dict[str, Any] = {"name": name}
+    if name != image:
+        entry["newName"] = image
+    entry["digest"] = digest
+    images.append(entry)
     result["images"] = sorted(images, key=lambda i: str(i["name"]))
     return result
 
 
-def with_images(doc: Mapping[str, Any] | None, ref: ImageRef, target: str) -> dict[str, Any]:
+def with_images(
+    doc: Mapping[str, Any] | None,
+    ref: ImageRef,
+    target: str,
+    keys: ImageKeys = (None, None),
+) -> dict[str, Any]:
     """Kustomization com os dois digests do target: aplicação e, se houver, migração.
 
-    Sem migração em ``ref``, a entrada de migração que o overlay já tem fica como está."""
-    result = with_image_digest(doc, ref.image, ref.digest, target)
+    Sem migração em ``ref``, a entrada de migração que o overlay já tem fica como está. ``keys``:
+    o nome que a base usa, para overlay sem a entrada (``image_keys``)."""
+    result = with_image_digest(doc, ref.image, ref.digest, target, keys[0])
     if ref.migration is not None:
-        result = with_image_digest(result, *ref.migration, target)
+        result = with_image_digest(result, *ref.migration, target, keys[1])
     return result
 
 

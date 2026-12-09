@@ -1,0 +1,28 @@
+# Marcador da migração: um recurso que o Argo CD acompanha e que muda com o digest da imagem de
+# migração. Os Jobs são hooks, e hook não conta na comparação: sem este recurso, uma promoção que
+# só troca o digest de "<target>-banco" (aplicação igual) ou o PR que inclui o componente deixam a
+# Application "Synced", e o Argo CD não sincroniza nem roda os Jobs. Com ele, o digest novo (ou o
+# recurso novo) deixa a Application "OutOfSync", a sincronização roda o PreSync e o PostSync.
+#
+# PodTemplate é inerte: nenhum controlador cria pod a partir dele, e a aplicação não reinicia. O
+# "images:" do overlay grava o digest aqui como nos Jobs (o Kustomize troca a imagem de todo
+# contêiner, em qualquer tipo de recurso).
+apiVersion: v1
+kind: PodTemplate
+metadata:
+  name: alvo-banco-versao
+  labels:
+    hermes/banco: versao
+    app.kubernetes.io/name: hermes-banco
+    app.kubernetes.io/instance: alvo
+    app.kubernetes.io/managed-by: hermes
+template:
+  metadata:
+    labels:
+      hermes/banco: versao
+  spec:
+    restartPolicy: Never
+    automountServiceAccountToken: false
+    containers:
+      - name: liquibase
+        image: hermes-banco

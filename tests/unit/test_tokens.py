@@ -16,7 +16,12 @@ from hermes.domain.tokens import TokenKind, fallback_warning, refusal, token_kin
 from hermes.entrypoints import tokens
 from hermes.entrypoints.cli import main
 from hermes.entrypoints.delivery_commands import _off_default_branch
-from hermes.entrypoints.tokens import Automation, automation_token, pull_requests
+from hermes.entrypoints.tokens import (
+    Automation,
+    automation_token,
+    engine_identity_problem,
+    pull_requests,
+)
 from hermes.services.team_approvers import team_warning
 from tests.unit.test_org_setup_service import HERMES_YML, ORG_YML
 
@@ -260,6 +265,15 @@ def test_cli_refuses_a_mismatched_engine(
     monkeypatch.setenv("HERMES_ENGINE_REF", "hermes/v0.1.0")
     assert main(["ci"]) == 2
     assert "engine-ref" in capsys.readouterr().err
+
+
+def test_the_engine_calling_its_own_workflow_by_relative_path_has_no_version_to_check() -> None:
+    own = "acme/hermes-engine/.github/workflows/quebra-vidro.yml@refs/heads/main"
+    env = {"HERMES_WORKFLOW_REF": own, "HERMES_ENGINE_REF": "main"}
+    assert engine_identity_problem({**env, "GITHUB_REPOSITORY": "acme/hermes-engine"}) is None
+    # Outro repositório chamando o engine continua tendo de usar a tag.
+    assert engine_identity_problem({**env, "GITHUB_REPOSITORY": "acme/loja"}) is not None
+    assert engine_identity_problem(env) is not None
 
 
 # ---------------------------------------------------------------- aprovador por time

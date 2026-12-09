@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from tools.guards import check_literals, check_sizes, check_workflows, forbidden_terms
-from tools.verdict import verdict
+from tools.verdict import status_request, verdict
 
 CONFIG = {
     "max-file-lines": 5,
@@ -95,3 +95,15 @@ def test_actions_pinned_by_full_sha_with_version_note(tmp_path: Path) -> None:
     )
     found = [v.location.split(":")[1] for v in check_workflows(tmp_path, CONFIG)]
     assert found == ["5", "6", "7", "8"]
+
+
+def test_green_verdict_becomes_the_hermes_ci_status_only_on_a_pull_request() -> None:
+    env = {"GITHUB_REPOSITORY": "acme/hermes-engine", "GITHUB_TOKEN": "t"}
+    assert status_request(env) is None
+    assert status_request({**env, "HERMES_CI_STATUS_SHA": ""}) is None
+    request = status_request({**env, "HERMES_CI_STATUS_SHA": "a" * 40})
+    assert request is not None
+    assert (
+        request.full_url == f"https://api.github.com/repos/acme/hermes-engine/statuses/{'a' * 40}"
+    )
+    assert b'"context": "Hermes CI"' in (request.data or b"")

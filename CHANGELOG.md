@@ -13,6 +13,17 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 
 ## v0.46.1 (09/12/2026)
 
+### O que muda para você
+
+Nada nos repositórios de produto. No próprio engine:
+
+- **O engine audita o próprio quebra-vidro.** O caller `hermes-quebra-vidro` do engine chama o
+  workflow `quebra-vidro.yml` deste repositório por caminho relativo (`uses: ./…`). Nesse caso o
+  `engine-ref` não é conferido contra uma tag: workflow e código são o mesmo commit.
+- O `Hermes CI` do self-ci do engine, quando passa num PR, também publica o commit status
+  `Hermes CI` no head do PR: é o que a auditoria do quebra-vidro lê. Sem ele, todo merge do engine
+  abriria uma issue de pós-mortem.
+
 ### Correções
 
 - **`hermes novo --apply` não move mais a `main` com `force`.** O repositório novo é criado com

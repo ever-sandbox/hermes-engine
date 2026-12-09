@@ -3,6 +3,7 @@
 import argparse
 import os
 from collections.abc import Callable
+from dataclasses import replace
 from functools import partial
 
 from hermes.adapters.git import GitError, GitRepo
@@ -10,6 +11,7 @@ from hermes.adapters.github import GitHubClient
 from hermes.adapters.github_deployments import Deployments
 from hermes.adapters.github_prs import PullRequests
 from hermes.domain.ci_event import DELIVERED
+from hermes.domain.deployments import NotDeployed, cause_hint
 from hermes.domain.org_setup import REQUIRED_CHECK
 from hermes.domain.promotion import EnvSpec
 from hermes.services.deploy_confirmation import (
@@ -21,6 +23,7 @@ from hermes.services.deploy_confirmation import (
     wait_deployment,
 )
 from hermes.services.main_state import MainState
+from hermes.services.trail import promoted_prs
 
 __all__ = ["check_reader", "delivered_reader", "deploy_confirmer", "main_state"]
 
@@ -57,19 +60,28 @@ def delivered_reader(slug: str, fallback: PullRequests) -> Callable[[str], bool]
 
 
 def deploy_confirmer(
-    slug: str, fallback: PullRequests, state: MainState, base: str, unconfirmed: list[str]
+    slug: str,
+    fallback: PullRequests,
+    state: MainState,
+    base: str,
+    unconfirmed: list[NotDeployed],
 ) -> Confirm:
     """Espera do GitHub Deployment (ADR 0031) com o ``GITHUB_TOKEN`` (``deployments: read``): a
     App Hermes Entrega não precisa de permissão nova. O que não confirmou vai para
-    ``unconfirmed`` (a execução falha)."""
+    ``unconfirmed`` (a execução falha e o caminho até produção mostra o bloqueio), com a dica de
+    reverter o PR de código que a promoção levou."""
     reader = Deployments(_status_reader(slug, fallback).gh, slug)
     line = MainLine(state.repo, state.tip, partial(state.repo.fetch_branch, base))
     watch = DeployWatch(reader.recent, line.covers, lambda c: float(state.repo.commit_time(c)))
 
     def confirm(env: EnvSpec, commit: str, targets: tuple[str, ...]) -> Confirmation:
         found = wait_deployment(watch, DeployAsk(env.name, commit, targets, env.deploy.minutes))
-        if not found.ok:
-            unconfirmed.append(found.line)
+        if found.ok:
+            return found
+        causes = promoted_prs(state.repo, commit)
+        if causes:
+            found = replace(found, line=f"{found.line}. {cause_hint(causes)}")
+        unconfirmed.append(NotDeployed(env.name, commit, targets, found.failed, found.line))
         return found
 
     return confirm

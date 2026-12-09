@@ -73,3 +73,29 @@ ambiente. Três efeitos:
   job de entrega: não use como ambiente do Hermes.
 - Com o Argo CD, a sincronização que não muda nada (o commit não tocou na aplicação) não gera
   notificação: por isso só os targets cujo manifesto mudou são esperados.
+
+## Adendo (09/12/2026): o que o ciclo real mostrou
+
+A confirmação foi validada num ciclo completo, com um DPL001 de verdade: a imagem passou no CI e
+não subiu no cluster (`CreateContainerConfigError`). Nada seguiu, como previsto. Quatro ajustes
+vieram dali (v0.46.3):
+
+- **Caminho até produção.** O comentário lia só o git e mostrava `dev ✅` depois do DPL001, com o
+  próximo passo "a promoção para homolog abre quando…". Agora a implantação não confirmada naquela
+  execução aparece como `dev ❌` (o CD informou falha) ou `dev ⚠️` (sem confirmação no prazo), as
+  etapas seguintes ficam `○` e o próximo passo diz que nada segue até a correção.
+- **A dica aponta a causa.** O aviso do DPL001 e o TBD003 (a main fica vermelha no commit da
+  promoção) mandavam `git revert <commit da promoção>`. Isso não conserta a main: a mudança de
+  código continua lá, e o push seguinte a promove de novo. Agora citam os PRs de código que a
+  promoção levou (os commits entre a origem anterior e a nova de cada target) e o botão *Revert*
+  do GitHub, cujo título (`Revert "…"`) o CMT001 passou a aceitar.
+- **Prazo com banco.** Com o Liquibase, o `PostSync` segura a sincronização até o rollout estourar
+  o `progressDeadlineSeconds` (600 s no Kubernetes), e a falha chegou cerca de 11 min depois do
+  merge, perto do prazo padrão de 15. Escolha: o `Deployment` gerado pelo `hermes init` e pelo
+  `hermes novo` vem com `progressDeadlineSeconds: 300`, e o `prazo_minutos` padrão continua 15.
+  Uma regra só, no manifesto, vale com e sem banco; subir o prazo padrão atrasaria todo aviso de
+  prazo esgotado. Detalhes em [banco](../referencia/banco.md#prazo-da-confirmacao-da-implantacao-dpl001).
+- **Release sem imagem nova.** O revert que voltou ao conteúdo anterior gerou uma versão nova com
+  o mesmo digest da última liberação, com tag e Release. Agora a produção com a mesma imagem do
+  Release da última versão do target vai sem tag nem Release, como a imagem reconstruída
+  (ADR 0033; REL003 em [regras](../referencia/regras.md)).

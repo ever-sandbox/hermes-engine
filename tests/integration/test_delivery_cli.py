@@ -349,7 +349,9 @@ def test_smoke_asks_github_whether_the_previous_delivery_finished(
 # ---------------------------------------------------------------- implantação (DPL001, ADR 0031)
 
 
-def _merged_with_confirmation(world: World, monkeypatch: pytest.MonkeyPatch) -> str:
+def _merged_with_confirmation(
+    world: World, monkeypatch: pytest.MonkeyPatch, subject: str = "fix: loja"
+) -> str:
     """Promoção de dev mergeada com a confirmação ligada; a espera não dorme de verdade."""
     monkeypatch.setattr(delivery_commands, "run_smoke", lambda *_: [])
     clock = [time.time()]
@@ -363,7 +365,7 @@ def _merged_with_confirmation(world: World, monkeypatch: pytest.MonkeyPatch) -> 
     rule = "ciclo:\n  implantacao: {confirmar: true, prazo_minutos: 1}\n"
     (world.root / "hermes.yml").write_text(text.replace("ciclo:\n", rule, 1))
     world.push("chore: confirma a implantação")
-    world.run(world.push("fix: loja", loja="v2"))
+    world.run(world.push(subject, loja="v2"))
     merged = world.merge(world.promotion("dev").number)
     _publish(world)
     return merged
@@ -375,6 +377,22 @@ def test_unconfirmed_deployment_fails_the_run_and_opens_nothing(
     merged = _merged_with_confirmation(world, monkeypatch)
     assert _promote(world, monkeypatch, merged) == 1
     assert "DPL001 dev (loja)" in capsys.readouterr().out
+    assert not world.open("hermes/promover-homolog-")
+
+
+def test_unconfirmed_deployment_points_to_the_code_pr_and_blocks_the_trail(
+    world: World, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from hermes.services.trail import TRAIL_MARKER  # noqa: PLC0415
+
+    merged = _merged_with_confirmation(world, monkeypatch, "fix: loja (#31)")
+    assert _promote(world, monkeypatch, merged) == 1
+    out = capsys.readouterr().out
+    assert "reverta o PR de código que a promoção levou, #31" in out
+    assert "Reverter o commit da promoção não resolve" in out
+    [trail] = [c["body"] for c in world.hub.comments(31) if TRAIL_MARKER in c["body"]]
+    assert "dev ⚠️ → homolog ○" in trail
+    assert "bloqueado em dev" in trail
     assert not world.open("hermes/promover-homolog-")
 
 

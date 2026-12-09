@@ -24,6 +24,7 @@ from hermes.adapters.worktree import Worktree, write_output
 from hermes.contracts.repo_config import HermesRepoConfig
 from hermes.contracts.report import HermesReport, SmokeEntry
 from hermes.domain.branding import Brand
+from hermes.domain.deployments import NotDeployed
 from hermes.domain.findings import ExitCode
 from hermes.domain.notifications import released
 from hermes.domain.overlay_images import ImageRef
@@ -173,7 +174,7 @@ def _hooks(
     auto: _Auto,
     head: str,
     outbox: Outbox,
-    unconfirmed: list[str],
+    unconfirmed: list[NotDeployed],
 ) -> tuple[PromoteHooks, list[SmokeEntry]]:
     prs, config, base = auto.prs, auto.config, auto.base
     repo, identity = GitRepo(args.repo), _brand(args)
@@ -344,7 +345,7 @@ def _run_promote(args: argparse.Namespace) -> int:
     prs, config, base = auto.prs, auto.config, auto.base
     slug = repo_slug(args)
     outbox = outbox_for(args, slug, config)
-    unconfirmed: list[str] = []
+    unconfirmed: list[NotDeployed] = []
     hooks, smoke = _hooks(args, auto, facts.head_sha, outbox, unconfirmed)
     dev = _dev_mode(args, slug, auto)
     changed = changed_files(args, facts)
@@ -371,7 +372,8 @@ def _run_promote(args: argparse.Namespace) -> int:
         blocked = len(unconfirmed)  # a retomada de commits antigos só avisa (ADR 0028)
         lines += catch_up(prs, tree, data, hooks, CatchUp(check_reader(slug, prs)))
         # Caminho até produção no PR de código (Fase C): só informa, nunca bloqueia.
-        lines += refresh_trails(prs, repo, auto.state.tip, env_specs(config), _brand(args))
+        trail_envs = env_specs(config)
+        lines += refresh_trails(prs, repo, auto.state.tip, trail_envs, _brand(args), unconfirmed)
     except SmokeUnavailableError as exc:
         # A falha do job vira o aviso "falha" no hermes status; aqui só o que já aconteceu.
         sys.stderr.write(f"✗ infraestrutura: smoke não pôde rodar; nada promovido.\n{exc}\n")

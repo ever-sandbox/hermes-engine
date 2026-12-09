@@ -5,6 +5,10 @@ metadata:
   labels: {app: @@ALVO@@}
 spec:
   replicas: 1
+  # Rollout que não fica pronto falha em 5 min (o padrão do Kubernetes é 10): com o Liquibase,
+  # o PostSync segura a sincronização até esse prazo, e a falha (DPL001) precisa aparecer dentro do
+  # prazo_minutos da confirmação (15, ADR 0031).
+  progressDeadlineSeconds: 300
   selector:
     matchLabels: {app: @@ALVO@@}
   template:

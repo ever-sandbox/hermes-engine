@@ -134,6 +134,8 @@ class Confirmation:
     ok: bool
     line: str
     deployment: Deployment | None = None
+    failed: bool = False
+    """O CD informou ``failure``/``error`` (``False`` com ``ok`` falso: prazo ou leitura)."""
 
 
 Confirm = Callable[[EnvSpec, str, tuple[str, ...]], Confirmation]
@@ -185,7 +187,7 @@ def wait_deployment(watch: DeployWatch, ask: DeployAsk) -> Confirmation:
             line = f"implantação de {ask.commit[:7]} confirmada em {_where(ask)}"
             return Confirmation(True, line, decided)
         if verdict is Verdict.FAILED:
-            return Confirmation(False, _failed(ask, decided), decided)
+            return Confirmation(False, _failed(ask, decided), decided, failed=True)
         left = deadline - watch.now()
         if left <= 0:
             return Confirmation(False, _expired(ask, decided, problem), decided)

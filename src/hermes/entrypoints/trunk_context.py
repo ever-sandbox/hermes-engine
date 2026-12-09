@@ -8,6 +8,7 @@ próprio limite; afrouxar é GOV010). Tudo aqui é leitura: o git do checkout e 
 import argparse
 import time
 from collections.abc import Callable
+from dataclasses import replace
 
 from hermes.adapters.git import GitError, GitRepo
 from hermes.adapters.github import GitHubError
@@ -18,6 +19,7 @@ from hermes.domain.ci_event import EventFacts
 from hermes.domain.findings import Finding
 from hermes.domain.org_setup import REQUIRED_CHECK
 from hermes.domain.trunk import (
+    HERMES_SUBJECT,
     MainState,
     PrShape,
     TrunkPolicy,
@@ -28,6 +30,7 @@ from hermes.domain.trunk import (
     resolve_trunk,
     trunk_findings,
 )
+from hermes.services.trail import promoted_prs
 
 __all__ = ["MAIN_LOOKBACK", "trunk_policy", "trunk_pr_findings"]
 
@@ -63,13 +66,22 @@ def trunk_policy(org: OrgText, repo_text: str | None) -> TrunkPolicy:
 
 
 def _main(repo: GitRepo, base: str, state: CheckState) -> MainState | None:
-    """Estado da main na base do PR; sem leitura do GitHub, ``None`` (não se sabe)."""
+    """Estado da main na base do PR; sem leitura do GitHub, ``None`` (não se sabe). Culpado do
+    Hermes (promoção que não implantou): os PRs de código que ela levou."""
     try:
         recent = repo.recent(base, MAIN_LOOKBACK)
         history = [(sha, subject, state(sha, REQUIRED_CHECK)) for sha, subject in recent]
     except (GitError, GitHubError):
         return None
-    return main_state(history)
+    found = main_state(history)
+    if (
+        found is None
+        or not found.red
+        or not found.since
+        or not found.culprit.startswith(HERMES_SUBJECT)
+    ):
+        return found
+    return replace(found, causes=promoted_prs(repo, found.since))
 
 
 def trunk_pr_findings(

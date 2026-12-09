@@ -18,6 +18,7 @@ __all__ = [
     "Stage",
     "StageKind",
     "StageState",
+    "blocked_text",
     "code_pr_number",
     "path_line",
     "stage_of",
@@ -39,6 +40,10 @@ class StageState(StrEnum):
     DONE = "✅"
     WAITING = "⏳"
     TODO = "○"
+    FAILED = "❌"
+    """A promoção entrou no git, mas o CD informou falha na implantação (DPL001)."""
+    UNCONFIRMED = "⚠️"
+    """A promoção entrou no git, mas a implantação não foi confirmada no prazo (DPL001)."""
 
 
 @dataclass(frozen=True)
@@ -105,6 +110,21 @@ def waiting_text(stage: Stage, number: int | None) -> str:
     if env.automatic:
         return f"o {pr} entra sozinho quando o `Hermes CI` passar"
     return f"merge manual do {pr} (qualquer pessoa com acesso de escrita)"
+
+
+def blocked_text(stage: Stage, following: Stage | None, failed: bool) -> str:
+    """O próximo passo quando a implantação de ``stage`` não foi confirmada (DPL001)."""
+    env = stage.env.name if stage.env is not None else stage.label
+    why = "o CD informou falha" if failed else "o CD não confirmou no prazo"
+    nxt = ""
+    if following is not None and following.env is not None:
+        kind = "candidata" if following.kind is StageKind.CANDIDATE else "promoção"
+        nxt = f"; a {kind} para {following.env.name} não abre"
+    return (
+        f"bloqueado em {env}: a implantação não foi confirmada (DPL001: {why}){nxt}. Até a "
+        "correção, nada segue: corrija com um PR `fix: ...` ou reverta o PR que causou a falha "
+        "(botão *Revert* do GitHub)"
+    )
 
 
 def code_pr_number(subject: str) -> int | None:

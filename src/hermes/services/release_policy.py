@@ -266,7 +266,7 @@ def _taken_versions(check: ReleaseCheck) -> list[Finding]:
             False,
         )
         for item, path in _taken_items(check, check.tags).values()
-        if not item.same_content
+        if not item.same_content and not item.same_as
     ]
 
 

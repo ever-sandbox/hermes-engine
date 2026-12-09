@@ -221,6 +221,23 @@ sozinho) e `activeDeadlineSeconds: 900` (15 min).
 O Argo CD roda os hooks **em toda sincronização**, inclusive a do `selfHeal`. Não tem problema:
 o Liquibase pula o que já foi aplicado.
 
+### Prazo da confirmação da implantação (DPL001)
+
+Com `implantacao.confirmar` (ADR 0031), o Hermes espera o `success` do CD por `prazo_minutos`
+(padrão 15) contados do merge. Com o Liquibase, o Job `PostSync` só roda depois que a aplicação
+fica saudável, e o Argo CD segura a sincronização em `Running` até lá. Se o pod novo não sobe
+(imagem que não roda, `CreateContainerConfigError`), a falha só aparece quando o rollout estoura o
+`progressDeadlineSeconds` do Deployment. Com o padrão do Kubernetes (600 s), isso levou cerca de
+11 min depois do merge no ciclo real, perto demais do prazo de 15.
+
+Por isso o `Deployment` que o `hermes init` e o `hermes novo` geram vem com
+`progressDeadlineSeconds: 300`: a falha chega em uns 6 min e o DPL001 mostra o `failure` do CD em
+vez de prazo esgotado. Em repositório que já existe, faça o mesmo no `base/deployment.yaml` (ou,
+se o rollout precisa mesmo de mais tempo, suba `prazo_minutos` para 20 no `hermes.yml`). O
+`prazo_minutos` padrão não muda: sem banco, 15 min sobram. O Job `PreSync` sem imagem
+(`ImagePullBackOff`) não tem esse atalho: ele para em `activeDeadlineSeconds` (15 min), e o
+DPL001 sai por prazo esgotado.
+
 ### O marcador `<target>-banco-versao`
 
 O Argo CD só sincroniza (e só roda os hooks) quando um recurso **acompanhado** muda, e hook não

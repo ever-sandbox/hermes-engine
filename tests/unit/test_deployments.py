@@ -318,3 +318,24 @@ def test_only_the_delivery_job_reads_deployments_and_the_caller_grants_every_job
     for name, job in jobs.items():
         for scope, level in job.get("permissions", {}).items():
             assert rank[caller.get(scope, "none")] >= rank[level], (name, scope)
+
+
+def test_cause_hint_names_the_code_prs_not_the_promotion() -> None:
+    from hermes.domain.deployments import cause_hint  # noqa: PLC0415
+
+    assert "o PR de código que a promoção levou, #249 (botão Revert" in cause_hint([249])
+    many = cause_hint([249, 250])
+    assert "entre os que a promoção levou (#249, #250)" in many
+    assert "Reverter o commit da promoção não resolve" in cause_hint([])
+
+
+@pytest.mark.parametrize("name", ["base-deployment.yaml.tmpl", "novo/base-deployment.yaml.tmpl"])
+def test_generated_rollout_fails_well_inside_the_default_deadline(name: str) -> None:
+    """Com o PostSync do Liquibase, a falha do rollout só aparece no progressDeadlineSeconds: ela
+    precisa chegar bem antes do prazo padrão da confirmação (DPL001 com o 'failure' do CD)."""
+    import hermes  # noqa: PLC0415
+    from hermes.domain.deployments import DEFAULT_MINUTES  # noqa: PLC0415
+
+    text = (Path(hermes.__file__).parent / "templates" / name).read_text()
+    doc = YAML(typ="safe").load(text.replace("@@", "x"))
+    assert doc["spec"]["progressDeadlineSeconds"] * 2 <= DEFAULT_MINUTES * 60

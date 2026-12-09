@@ -59,5 +59,5 @@ TargetPath = Annotated[
     StringConstraints(
         pattern=r"^(\.|[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*)$"
     ),
-    Field(description="Diretório do alvo; '.' quando o alvo é a raiz do repositório."),
+    Field(description="Diretório do target; '.' quando o target é a raiz do repositório."),
 ]

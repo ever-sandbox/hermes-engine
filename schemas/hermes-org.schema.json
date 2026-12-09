@@ -2,7 +2,7 @@
   "$defs": {
     "BreakGlass": {
       "additionalProperties": false,
-      "description": "Quebra-vidro (ADR 0036): um time do GitHub que passa por cima do ruleset da branch padrão\nquando o próprio Hermes não responde. Cada uso abre uma issue de pós-morte.",
+      "description": "Quebra-vidro (ADR 0036): um time do GitHub que passa por cima do ruleset da branch padrão\nquando o próprio Hermes não responde. Cada uso abre uma issue de pós-mortem.",
       "properties": {
         "time": {
           "description": "Slug do time da org com bypass no ruleset hermes-main (ex.: hermes-emergencia). Crie o time antes; o hermes setup org só o coloca no ruleset.",

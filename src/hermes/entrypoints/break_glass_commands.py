@@ -105,7 +105,7 @@ def register(sub: Any) -> None:
     """Adiciona ``hermes quebra-vidro``."""
     cmd = sub.add_parser(
         "quebra-vidro",
-        help="abre a issue de pós-morte de commit que entrou sem o Hermes CI verde (ADR 0036)",
+        help="abre a issue de pós-mortem de commit que entrou sem o Hermes CI verde (ADR 0036)",
     )
     cmd.set_defaults(handler=_run)
     cmd.add_argument("--repo", type=Path, default=Path(), help="checkout da branch padrão")

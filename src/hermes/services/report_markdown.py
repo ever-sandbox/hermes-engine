@@ -23,11 +23,11 @@ COMMENT_MARKER = "<!-- hermes:relatorio -->"
 
 _GATE = {g.value: label for g, label in GATE_LABEL.items()}
 _STATUS = {
-    "passed": "✅ aprovado",
-    "failed": "❌ reprovado",
+    "passed": "✅ passou",
+    "failed": "❌ falhou",
     "error": "💥 erro",
     "blocked": "⛔ bloqueado",
-    "waived": "🟡 dispensado",
+    "waived": "🟡 dispensado por waiver",
 }
 _ENFORCEMENT = {"block": "bloqueia", "warn": "avisa", "observe": "observa", "off": "desligado"}
 _CACHE = {CacheStatus.REUSED: "♻️ reaproveitada", CacheStatus.EXECUTED: "🔨 construída"}
@@ -155,7 +155,9 @@ def _verdict(report: HermesReport, blocks: list[FindingModel], warns: int) -> st
             f"**{len(blocks)} bloqueio(s) impedem o merge.** Cada um diz abaixo como corrigir; "
             "o check roda de novo a cada push.",
         )
-    return alert(Alert.CAUTION, "**O check reprovou.** Veja os gates abaixo e o log da execução.")
+    return alert(
+        Alert.CAUTION, "**O Hermes CI ficou vermelho.** Veja os gates abaixo e o log da execução."
+    )
 
 
 _INFRA = (
@@ -264,6 +266,6 @@ def report_markdown(report: HermesReport, brand: Brand = DEFAULT_BRAND) -> str:
         _info(report, brand.docs),
     ]
     ok = is_success(report.verdict)
-    title = "✅ CI aprovado" if ok else "❌ CI reprovado"
+    title = "✅ CI verde" if ok else "❌ CI vermelho"
     kicker = f"commit <code>{report.run.sha[:7]}</code>{_security(report)}"
     return document(brand, title, sections, kicker=kicker)

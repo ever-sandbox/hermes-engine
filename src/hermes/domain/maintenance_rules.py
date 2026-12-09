@@ -19,7 +19,7 @@ from hermes.domain.findings import Finding, FindingClass, Severity
 __all__ = ["Problem", "adapted_finding", "config_finding", "line_finding"]
 
 _FIX = {
-    "LIN001": "Use release/<alvo>/X.Y (ou release/X.Y para o alvo na raiz), com hotfix ligado na "
+    "LIN001": "Use release/<alvo>/X.Y (ou release/X.Y para o target na raiz), com hotfix ligado na "
     "main (ciclo.hotfix, canal hotfix_pr e ambiente de produção).",
     "LIN002": "Recrie a linha a partir da tag: git push origin "
     "'<alvo>/vX.Y.Z^{commit}:refs/heads/release/<alvo>/X.Y'.",
@@ -27,7 +27,7 @@ _FIX = {
     "feat ou rodapé Versao: minor/major. O resto vai pela main.",
     "LIN004": "Mergeie a correção na main primeiro, traga com git cherry-pick -x e coloque no "
     "corpo do PR a linha '(cherry picked from commit <sha>)'.",
-    "LIN005": "Deixe no PR só os arquivos do alvo (e das bibliotecas dele) que a correção mudou "
+    "LIN005": "Deixe no PR só os arquivos do target (e das bibliotecas dele) que a correção mudou "
     "na main.",
     "LIN006": "No mesmo PR, iguale a governança à da main: git checkout origin/main -- hermes.yml "
     ".github .hermes/waivers.yml (e CODEOWNERS).",

@@ -72,7 +72,7 @@ class DevMode(StrictModel):
 
 class BreakGlass(StrictModel):
     """Quebra-vidro (ADR 0036): um time do GitHub que passa por cima do ruleset da branch padrão
-    quando o próprio Hermes não responde. Cada uso abre uma issue de pós-morte."""
+    quando o próprio Hermes não responde. Cada uso abre uma issue de pós-mortem."""
 
     time: Slug = Field(
         description=(

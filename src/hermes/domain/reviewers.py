@@ -19,7 +19,7 @@ def mention(approver: str) -> str:
     return "@" + approver.replace(_TEAM, "/", 1)
 
 
-def mentions(approvers: Sequence[str], fallback: str = "qualquer revisor") -> str:
+def mentions(approvers: Sequence[str], fallback: str = "qualquer aprovador") -> str:
     """Lista de menções separada por vírgula, ou ``fallback`` se não há aprovadores."""
     return ", ".join(mention(a) for a in approvers) or fallback
 

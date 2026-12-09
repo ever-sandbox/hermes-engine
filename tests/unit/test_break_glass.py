@@ -1,4 +1,4 @@
-"""Quebra-vidro (ADR 0036): quando um commit é bypass, a issue de pós-morte e o aviso."""
+"""Quebra-vidro (ADR 0036): quando um commit é bypass, a issue de pós-mortem e o aviso."""
 
 from datetime import UTC, datetime
 
@@ -49,7 +49,7 @@ def test_body_has_marker_deadlines_and_the_postmortem_questions() -> None:
     body = issue_body(_entry(state="failure"), AT, "https://example/run/1")
     assert body.startswith(marker(SHA))
     assert "Voltar ao normal até 2026-12-08 14:00 UTC" in body
-    assert "Pós-morte preenchido até 2026-12-10 10:00 UTC" in body
+    assert "Pós-mortem preenchido até 2026-12-10 10:00 UTC" in body
     for question in ("O que aconteceu?", "Por que o Hermes não serviu?", "O que foi feito?"):
         assert f"### {question}" in body
     assert "@ana" in body
@@ -93,7 +93,7 @@ def test_merge_with_red_pr_opens_one_issue_for_the_merger() -> None:
     assert LABEL in hub.labels  # type: ignore[attr-defined]
     (notice,) = outbox.notices
     assert notice.event == NoticeEvent.BREAK_GLASS
-    assert ("Pós-morte", "https://example/issues/1") in notice.links
+    assert ("Pós-mortem", "https://example/issues/1") in notice.links
 
 
 def test_second_run_finds_the_issue_and_opens_no_other() -> None:

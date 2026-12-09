@@ -23,7 +23,7 @@ def hotfix_body(
         Alert.CAUTION,
         f"**Hotfix para {record.environment}.** Leva a correção direto para produção, sem "
         "candidata. O `Hermes CI` só passa com a aprovação de um aprovador de hotfix "
-        f"({who}) que não seja o autor deste PR nem quem declarou o hotfix "
+        f"({who}), exceto quem abriu o PR e quem declarou o hotfix "
         f"({cell(record.declarant)}).",
     )
     facts = table(

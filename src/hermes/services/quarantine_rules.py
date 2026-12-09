@@ -168,11 +168,11 @@ def quarantine_findings(prs: PullRequests | None, check: QuarantineCheck) -> lis
     who = _approvers(check)
     eyes = Eyes(check.eyes)
     if prs is not None and not approvers_of(prs, check.pr.number, who, check.dev_mode, eyes):
-        names = ", ".join(who) or "qualquer revisor"
+        names = ", ".join(who) or "qualquer aprovador"
         findings.append(
             _block(
                 "QUA003",
-                f"liberação de quarentena aguardando aprovação ({names}); o autor não conta.",
+                f"liberação de quarentena aguardando aprovação ({names}, exceto quem abriu o PR).",
                 f"Peça revisão a um aprovador{dev_hint(check.dev_mode)}; o CI reavalia sozinho.",
                 f"PR #{check.pr.number}",
             )

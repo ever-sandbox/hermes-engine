@@ -39,6 +39,12 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
   aceita uma vez só (sem notificação dupla); quem não pode aprovar aparece sempre como "exceto
   quem abriu o PR"; o rollback aponta o guia de liberar da quarentena; SAST e vulnerabilidade
   mandam ver os achados no log do job.
+- Vocabulário único em todo texto do Hermes (o mesmo do glossário da documentação): o
+  comentário do PR diz **"CI verde"/"CI vermelho"** (não mais "aprovado"/"reprovado", que agora
+  é só a aprovação de uma pessoa) e os gates mostram "✅ passou", "❌ falhou" e "🟡 dispensado por
+  waiver"; **target** no lugar de "alvo" nas mensagens (os campos `alvos` do hermes.yml não
+  mudam); **"exceto quem abriu o PR"** em toda regra de aprovação (PRD001, ACE001, QUA003,
+  GOV010, hotfix); **pós-mortem** na issue e no aviso do quebra-vidro.
 
 ### Precisa fazer algo?
 

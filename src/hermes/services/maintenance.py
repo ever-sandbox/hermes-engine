@@ -101,7 +101,7 @@ def open_line(
     target = next((t for t in snap.targets if _is(t, name)), None)
     if target is None:
         wanted = name.target or "na raiz do repositório"
-        return None, [Problem("LIN001", f"{branch}: não existe alvo {wanted} na linha", branch)]
+        return None, [Problem("LIN001", f"{branch}: não existe target {wanted} na linha", branch)]
     included = closure(target.id, snap.graph)
     return Line(repo, name, main, snap.sha, target, snap.targets, included), []
 
@@ -165,7 +165,9 @@ def _file_problems(line: Line, change: Change, upstream: set[str]) -> list[Probl
     files = line.repo.changed_files(change.base, change.head)
     code = [f for f in files if not governs(f)]
     problems = [
-        Problem("LIN005", f"{f} não é do alvo {line.target.id}", f) for f in code if not line.has(f)
+        Problem("LIN005", f"{f} não é do target {line.target.id}", f)
+        for f in code
+        if not line.has(f)
     ]
     problems += [
         Problem("LIN005", f"{f} não foi alterado pelo commit da main", f)
@@ -178,7 +180,7 @@ def _file_problems(line: Line, change: Change, upstream: set[str]) -> list[Probl
         if governs(f) and not _from_main(line, change.head, f)
     ]
     if not code:
-        message = f"nenhum arquivo do alvo {line.target.id} muda"
+        message = f"nenhum arquivo do target {line.target.id} muda"
         problems.append(Problem("LIN005", message, change.where))
     return problems
 

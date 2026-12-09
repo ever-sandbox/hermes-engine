@@ -29,7 +29,7 @@ def render_plan(outcome: PlanOutcome, why: bool, out: TextIO) -> None:
     plan, sec = outcome.plan, outcome.security
     selected = [t for t in plan.targets if t.selected]
     out.write(f"plano {plan.hash[:19]}  nível {sec.level}  modo {sec.mode}\n")
-    out.write(f"alvos: {len(selected)} de {len(plan.targets)} selecionados\n")
+    out.write(f"targets: {len(selected)} de {len(plan.targets)} selecionados\n")
     for index, wave in enumerate(plan.waves, start=1):
         out.write(f"  onda {index}: {', '.join(wave)}\n")
     if why:

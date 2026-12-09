@@ -23,13 +23,19 @@ def test_outside_a_pr_it_always_runs(event: str) -> None:
 @pytest.mark.parametrize(
     ("path", "runs"),
     [
-        ("src/hermes/services/promote.py", True),
-        ("src/hermes/templates/caller.yml.tmpl", True),
         (".github/workflows/ci.yml", True),
-        ("tests/e2e/lab/hub.py", True),
-        ("uv.lock", True),
+        (".github/workflows/promote.yml", True),
+        (".github/workflows/rollback.yml", True),
+        (".github/workflows/quebra-vidro.yml", True),
+        ("images/hermes-liquibase/Dockerfile", True),
+        # O E2E é portão da tag: código do engine e o próprio E2E não disparam no PR.
+        ("src/hermes/services/promote.py", False),
+        ("src/hermes/templates/caller.yml.tmpl", False),
+        ("tests/e2e/lab/hub.py", False),
+        (".github/workflows/e2e.yml", False),
+        ("tools/e2e_scope.py", False),
+        ("uv.lock", False),
         ("docs/index.md", False),
-        ("src/hermes/services/politicas.py", False),
         (".github/workflows/org-setup.yml", False),
     ],
 )
@@ -41,7 +47,15 @@ def test_the_label_is_enough_and_other_labels_do_not_start_it_again() -> None:
     assert should_run("pull_request", _pr("e2e"), ["docs/x.md"])
     assert should_run("pull_request", _pr("e2e", action="labeled", added="e2e"), [])
     other = _pr("docs", action="labeled", added="docs")
-    assert not should_run("pull_request", other, ["src/hermes/services/promote.py"])
+    assert not should_run("pull_request", other, [".github/workflows/ci.yml"])
+
+
+def test_the_tag_gate_can_run_it_on_main() -> None:
+    """Antes da tag, o E2E é disparado na ``main``: o workflow aceita disparo manual."""
+    text = (ROOT / ".github/workflows/e2e.yml").read_text(encoding="utf-8")
+    workflow = YAML(typ="safe").load(text)
+    triggers = workflow.get("on", workflow.get(True))
+    assert "workflow_dispatch" in triggers
 
 
 def test_the_workflow_has_no_secret_and_only_reads() -> None:
@@ -65,3 +79,22 @@ def test_the_engine_has_no_switch_for_the_lab() -> None:
         )
     ]
     assert not found
+
+
+def test_the_required_check_never_waits_for_the_e2e() -> None:
+    """``Hermes CI`` (único check exigido) não depende do E2E: pulado, ele não segura o PR."""
+    load = YAML(typ="safe").load
+    self_ci = load((ROOT / ".github/workflows/self-ci.yml").read_text(encoding="utf-8"))
+    e2e = load((ROOT / ".github/workflows/e2e.yml").read_text(encoding="utf-8"))
+    assert self_ci["jobs"]["hermes-ci"]["name"] == "Hermes CI"
+    assert set(self_ci["jobs"]["hermes-ci"]["needs"]) <= set(self_ci["jobs"]) - {"hermes-ci"}
+    assert all(job.get("name") != "Hermes CI" for job in e2e["jobs"].values())
+
+
+def test_slow_tests_leave_only_the_pr() -> None:
+    """PR pula os testes ``lento``; fila de merge e main rodam todos."""
+    text = (ROOT / ".github/workflows/self-ci.yml").read_text(encoding="utf-8")
+    steps = YAML(typ="safe").load(text)["jobs"]["test"]["steps"]
+    runs = {s.get("if", ""): s["run"] for s in steps if "pytest" in s.get("run", "")}
+    assert "not lento" in runs["github.event_name == 'pull_request'"]
+    assert "lento" not in runs["github.event_name != 'pull_request'"]

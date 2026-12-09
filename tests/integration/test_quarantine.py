@@ -85,6 +85,7 @@ def test_removing_and_restoring_the_overlay_does_not_clear_the_quarantine(world:
     assert [r.digest for r in _active(world)] == [bad]
 
 
+@pytest.mark.lento
 def test_quarantine_survives_a_long_history(world: World) -> None:
     bad = _promoted(world, "v2")
     _rolled_back(world)
@@ -108,6 +109,7 @@ def test_shallow_clone_is_refused(world: World, tmp_path: Path) -> None:
 # ---------------------------------------------------------------- rollback
 
 
+@pytest.mark.lento
 def test_second_rollback_does_not_return_to_the_rejected_digest(world: World) -> None:
     first = world.deployed("dev")["loja"]
     good = _promoted(world, "v2")
@@ -203,6 +205,7 @@ def _rejected_in_prod(world: World) -> str:
     return bad
 
 
+@pytest.mark.lento
 def test_candidate_leaves_the_rejected_digest_out(world: World) -> None:
     bad = _rejected_in_prod(world)
     assert world.deployed("homolog")["loja"] == bad
@@ -229,6 +232,7 @@ def test_accepted_candidate_does_not_take_a_digest_rejected_meanwhile(world: Wor
     assert world.promotion("prod").targets == {"pix", "web"}
 
 
+@pytest.mark.lento
 def test_on_demand_refuses_the_rejected_target_and_says_so(world: World) -> None:
     _rejected_in_prod(world)
     result = world.dispatch("prod", "loja")
@@ -308,6 +312,7 @@ def test_unreadable_release_frees_nothing(world: World) -> None:
     assert len(_active(world)) == 1
 
 
+@pytest.mark.lento
 def test_open_promotion_drops_the_digest_the_source_no_longer_has(world: World) -> None:
     """Rollback em homolog com uma promoção aberta de um digest que dev já trocou."""
     world.run(world.push("fix: web", web="v2"))
@@ -323,6 +328,7 @@ def test_open_promotion_drops_the_digest_the_source_no_longer_has(world: World) 
     assert world.promotion("homolog").targets == {"pix"}
 
 
+@pytest.mark.lento
 def test_promotion_of_another_target_does_not_touch_the_open_rollback(world: World) -> None:
     _promoted(world, "v2")
     world.rollback("dev", "loja")

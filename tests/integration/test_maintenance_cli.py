@@ -222,6 +222,7 @@ def _urgent_pull(repo: Repo, monkeypatch: pytest.MonkeyPatch, head: str) -> None
     )
 
 
+@pytest.mark.lento
 def test_urgent_pr_of_the_line_needs_hotfix_approval(
     repo: Repo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -286,6 +287,7 @@ def _promotion_pull(repo: Repo, monkeypatch: pytest.MonkeyPatch, head: str, **ov
     )
 
 
+@pytest.mark.lento
 def test_candidate_without_the_line_fix_is_refused(
     repo: Repo, monkeypatch: pytest.MonkeyPatch
 ) -> None:

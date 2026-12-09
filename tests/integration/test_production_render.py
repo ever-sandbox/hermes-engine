@@ -393,6 +393,7 @@ def test_ci_asks_the_org_for_a_looser_cycle(repo: Path, monkeypatch: pytest.Monk
     assert _ci(repo, monkeypatch, _file("hermes.yml", frozen)) == []
 
 
+@pytest.mark.lento
 def test_ci_only_counts_an_approver_who_did_not_push(
     repo: Path, hub: Hub, monkeypatch: pytest.MonkeyPatch
 ) -> None:

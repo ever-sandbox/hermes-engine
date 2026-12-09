@@ -18,7 +18,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # PR: só com a etiqueta e2e ou mudando o que a entrega executa (tools/e2e_scope.py).
+  # O E2E é portão da tag, não do PR (ADR 0036). Disparo manual na main e agendado: sempre.
+  # PR: só com a etiqueta e2e ou mudando workflow reutilizável ou images/ (tools/e2e_scope.py).
   escopo:
     runs-on: ubuntu-latest
     outputs:

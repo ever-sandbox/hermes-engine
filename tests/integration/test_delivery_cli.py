@@ -290,6 +290,7 @@ def test_ci_lets_an_ordinary_pr_through(world: World, monkeypatch: pytest.Monkey
     assert _ids(_pull(world, monkeypatch, base)) == []
 
 
+@pytest.mark.lento
 def test_command_lists_the_quarantine_and_the_release_file(
     world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -319,6 +320,7 @@ def test_only_a_publishing_trusted_push_resumes(
     assert resumed == (["loja"] if publish and trusted else [])
 
 
+@pytest.mark.lento
 @pytest.mark.parametrize(
     ("text", "tested"), [("todos os jobs passaram", {"loja", "pix"}), (DELIVERED, {"pix"})]
 )

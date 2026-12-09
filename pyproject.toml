@@ -77,7 +77,11 @@ testpaths = ["tests"]
 pythonpath = ["src", "."]
 # O E2E (docs/referencia/e2e.md) abre contêineres: só roda quando pedido (-m e2e).
 addopts = "-ra --strict-markers -m 'not e2e'"
-markers = ["e2e: ponta a ponta com Dagger, registry e cosign de verdade (pede docker ou podman)"]
+markers = [
+    "e2e: ponta a ponta com Dagger, registry e cosign de verdade (pede docker ou podman)",
+    # Mais de 5 s cada: o PR pula (-m 'not e2e and not lento'); fila de merge e main rodam.
+    "lento: teste de integração lento; fora do PR, roda na fila de merge e na main",
+]
 
 # ---------------------------------------------------------------- arquitetura
 [tool.importlinter]

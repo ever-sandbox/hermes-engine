@@ -25,6 +25,21 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 
 - Nada ainda.
 
+## v0.43.1 (09/12/2026)
+
+### O que muda para você
+
+- Nada de novo: só a correção abaixo.
+
+### Precisa fazer algo?
+
+- No `.github` da org, troque `hermes/v0.43.0` por `hermes/v0.43.1` no caller `hermes-novo-repo.yml`.
+
+### Correções
+
+- **Pedido de repositório volta a rodar.** O workflow `novo-repo` usava o contexto `job` no
+  `env` do job de criação, e o GitHub recusava o arquivo inteiro: nenhum pedido era validado.
+
 ## v0.43.0 (09/12/2026)
 
 ### O que muda para você

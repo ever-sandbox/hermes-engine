@@ -23,12 +23,7 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 
 ### Correções
 
-- **`hermes org simular` mostra o quebra-vidro.** Ligar `governanca.quebra_vidro` dá ao time
-  bypass no ruleset de cada repositório governado, e a simulação dizia "igual" para todos. Agora
-  cada repositório governado aparece como "muda", com a linha
-  `quebra-vidro (bypass do ruleset): (vazio) → <time>`.
-- **Sem a linha `(vazio) → (vazio)`** na lista de campos que mudam, quando um mapa vazio (como
-  `hermes.aneis`) passa a ter campos: só os campos de dentro aparecem.
+- Nada ainda.
 
 ## v0.42.1 (08/12/2026)
 
@@ -53,6 +48,12 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
   merge continua valendo o da base).
 - **BLD001 da imagem de migração explica o `403`**: o aviso diz como dar ao repositório acesso
   de leitura ao pacote da `hermes-liquibase`.
+- **`hermes org simular` mostra o quebra-vidro.** Ligar `governanca.quebra_vidro` dá ao time
+  bypass no ruleset de cada repositório governado, e a simulação dizia "igual" para todos. Agora
+  cada repositório governado aparece como "muda", com a linha
+  `quebra-vidro (bypass do ruleset): (vazio) → <time>`.
+- **Sem a linha `(vazio) → (vazio)`** na lista de campos que mudam, quando um mapa vazio (como
+  `hermes.aneis`) passa a ter campos: só os campos de dentro aparecem.
 
 ## v0.42.0 (08/12/2026)
 

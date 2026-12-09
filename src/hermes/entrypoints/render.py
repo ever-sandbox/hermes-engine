@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from typing import TextIO
 
 from hermes.domain.findings import Finding
+from hermes.domain.rule_titles import rule_label
 from hermes.services.doctor import Check
 from hermes.services.planning import PlanOutcome
 from hermes.services.scaffold import InitResult
@@ -17,7 +18,7 @@ _ICON = {"block": "✗", "warn": "!", "info": "·"}
 def render_findings(findings: Iterable[Finding], out: TextIO) -> None:
     """Um achado por bloco: o que, onde e como corrigir."""
     for f in findings:
-        out.write(f"{_ICON[f.severity]} {f.rule_id} [{f.severity}] {f.message}\n")
+        out.write(f"{_ICON[f.severity]} {rule_label(f.rule_id)} [{f.severity}] {f.message}\n")
         if f.location:
             out.write(f"    onde: {f.location}\n")
         out.write(f"    como corrigir: {f.fix}\n")

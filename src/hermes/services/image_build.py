@@ -19,6 +19,7 @@ from hermes.domain.database import MigrationBuild
 from hermes.domain.findings import Finding, FindingClass
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.logs import summarize_log
+from hermes.domain.overlay_images import MIGRATION_SUFFIX
 from hermes.domain.status import CheckStatus
 from hermes.domain.targets import Target
 from hermes.domain.waiving import GATE_RULE
@@ -77,15 +78,23 @@ def reproduce_command(target: Target) -> str:
 
 def judge_migration(target: str, enforcement: Enforcement, result: RunResult, how: str) -> Judged:
     """Gate ``build`` da imagem de migração do target: BLD001 se falhou, INF001 se foi
-    infraestrutura. ``how`` é o Dockerfile equivalente, para reproduzir."""
+    infraestrutura. ``how`` é o Dockerfile equivalente, para reproduzir.
+
+    O resultado do gate leva ``<target>-banco`` (o nome da imagem): o relatório mostra
+    "Imagem de migração · <target>" numa linha própria, não uma segunda "Build da imagem". O
+    achado continua no target (waivers e avisos por target)."""
+    image = f"{target}{MIGRATION_SUFFIX}"
     if result.infra:
-        what = f"build da imagem de migração de {target}"
-        return infra_judged(Gate.BUILD, enforcement, what, result.log, target)
+        what = f"o build da imagem de migração de `{target}`"
+        judged, found = infra_judged(Gate.BUILD, enforcement, what, result.log, target)
+        return judged.model_copy(update={"target": image}), found
     status = CheckStatus.PASSED if result.ok else CheckStatus.FAILED
-    gate = GateResult(gate=Gate.BUILD, target=target, enforcement=enforcement, status=status)
+    gate = GateResult(gate=Gate.BUILD, target=image, enforcement=enforcement, status=status)
     if result.ok:
         return gate, None
-    message = f"build da imagem de migração ({target}-banco) falhou:\n{summarize_log(result.log)}"
+    message = (
+        f"o build da imagem de migração do banco (`{image}`) falhou:\n{summarize_log(result.log)}"
+    )
     fix = (
         "Confira banco.imagem_base (a imagem existe e o registry é alcançável) e a pasta do "
         "target. 403 ao baixar a base: o GITHUB_TOKEN deste repositório não lê o pacote; no "
@@ -108,15 +117,15 @@ def judge_migration(target: str, enforcement: Enforcement, result: RunResult, ho
 def judge_build(target: Target, enforcement: Enforcement, result: RunResult) -> Judged:
     """Gate ``build`` do alvo: BLD001 se o Dockerfile falhou, INF001 se foi infraestrutura."""
     if result.infra:
-        what = f"build da imagem de {target.id}"
+        what = f"o build da imagem de `{target.id}`"
         return infra_judged(Gate.BUILD, enforcement, what, result.log, target.id)
     status = CheckStatus.PASSED if result.ok else CheckStatus.FAILED
     gate = GateResult(gate=Gate.BUILD, target=target.id, enforcement=enforcement, status=status)
     if result.ok:
         return gate, None
     message = (
-        f"build da imagem (sem publicar) falhou no alvo {target.id} "
-        f"({target.dockerfile}):\n{summarize_log(result.log)}"
+        f"o build da imagem (sem publicar) falhou em `{target.id}` "
+        f"(`{target.dockerfile}`):\n{summarize_log(result.log)}"
     )
     fix = (
         f"Reproduza na raiz do repositório com `{reproduce_command(target)}` e corrija o "

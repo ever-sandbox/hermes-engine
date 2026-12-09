@@ -52,10 +52,31 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
   que acrescenta o repositório a `governanca.repositorios`. Rodar de novo depois de uma falha
   continua de onde parou e nunca sobrescreve um repositório que o Hermes não criou.
 - `hermes-schemas validate ARQ novo` valida um pedido.
+- **Bloqueios legíveis no celular.** No comentário do PR, cada bloqueio sai em parágrafos
+  ("O que aconteceu", "Como corrigir"), e o trecho do log fica recolhido em *Trecho do log*, em
+  linhas, num bloco de código. A tabela fica só para os avisos de uma linha.
+- **Regra com nome e link.** O ID vem com o nome curto (`TBD001` · branch longa) e, com
+  `identidade.documentacao` no `hermes-org.yml`, leva ao catálogo de regras
+  (`referencia/regras/#tbd001`). A saída do terminal também mostra o nome.
+- **Gates com o nome que você lê no job.** "Segredos: 2 achado(s) em `root`" e "Build e
+  testes: o comando terminou com erro em `api`", sem o ID em inglês, "alvo" nem o código de
+  saída.
+- **Imagem de migração com linha própria.** A tabela de gates mostra "Imagem de migração ·
+  `root`" em vez de uma segunda "Build da imagem · `root`".
+- **PR da candidata com a etiqueta real** (`v0.4.0-rc.10`, ou `rc.10` sem versão), não
+  `vX.Y.Z-rc.10`.
+- **Falha só de infraestrutura** abre com "Falha de infraestrutura, não é o seu código" e diz
+  para usar *Re-run failed jobs*.
+- O cabeçalho diz "segurança **wood** (bloqueia)" em vez de "nível wood · modo block"; o plano
+  some quando nada foi selecionado (PR de promoção), e a coluna Imagem some quando não há o que
+  mostrar.
+- "Como corrigir" mais claro nos gates de segredos (revogue onde foi criado), licenças (exceção
+  ao time jurídico) e SBOM (em geral, rode de novo).
 - **Doc de migrações de banco** ([docs/referencia/banco.md](docs/referencia/banco.md)): um
   PreSync que falhou roda de novo a cada commit na `main` (a Application fica `OutOfSync` e cada
   commit é uma revisão nova), segurando a sincronização até o prazo do Job a cada vez; como
-  mitigar. E por que o PR que liga o banco ainda mostra DB006.
+  mitigar. E por que o PR que liga o banco ainda mostra DB006, e por que incluir o componente
+  em produção pede uma sincronização manual.
 
 ### Precisa fazer algo?
 

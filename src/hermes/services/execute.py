@@ -22,6 +22,7 @@ from hermes.contracts.report import Artifact, GateResult, ImageKind
 from hermes.domain.content_hash import cache_tag
 from hermes.domain.database import MigrationBuild
 from hermes.domain.findings import Finding, FindingClass, Severity
+from hermes.domain.gate_jobs import GATE_LABEL
 from hermes.domain.levels import Enforcement, Gate
 from hermes.domain.logs import summarize_log
 from hermes.domain.overlay_images import migration_image
@@ -49,12 +50,24 @@ __all__ = [
 Judged = tuple[GateResult, Finding | None]
 EXECUTED_GATES = frozenset({Gate.TEST, Gate.BUILD, Gate.SIGNATURE, *GATE_RECIPES})
 _FIX = {
-    Gate.TEST: "Reproduza localmente com o comando do log e corrija build/testes do alvo.",
-    Gate.SECRETS: "Remova o segredo, revogue-o na origem e reescreva o histórico se preciso.",
-    Gate.SAST: "Corrija o achado do Semgrep ou registre um waiver (PR próprio) com validade.",
-    Gate.VULNERABILITY: "Atualize a dependência para a versão corrigida indicada pelo Trivy.",
-    Gate.SCA: "Troque a dependência de licença proibida/restrita ou peça exceção jurídica.",
-    Gate.SBOM: "Verifique o log do Syft; o SBOM precisa ser gerado para publicar imagens.",
+    Gate.TEST: "Reproduza localmente (o comando está no log do job), corrija e faça push.",
+    Gate.SECRETS: (
+        "Revogue o segredo onde ele foi criado (ele já vazou) e tire-o do código. Falso "
+        "positivo: waiver da regra num PR só com `.hermes/waivers.yml`."
+    ),
+    Gate.SAST: (
+        "Corrija o trecho apontado pelo Semgrep. Falso positivo: waiver com validade num PR só "
+        "com `.hermes/waivers.yml`."
+    ),
+    Gate.VULNERABILITY: "Atualize a dependência para a versão corrigida que o Trivy indica.",
+    Gate.SCA: (
+        "Troque a dependência por uma de licença permitida. Sem alternativa: peça exceção ao "
+        "time jurídico, conforme a política de licenças da org."
+    ),
+    Gate.SBOM: (
+        "Em geral não é o seu código: rode o job de novo (Re-run). Se repetir, avise a "
+        "plataforma; sem SBOM a imagem não é publicada."
+    ),
 }
 
 
@@ -141,12 +154,13 @@ class ExecOutcome:
 def _judge(
     gate: Gate, enforcement: Enforcement, result: RunResult, target: str | None
 ) -> tuple[GateResult, Finding | None]:
-    where = f"alvo {target}" if target else "repositório"
+    label = GATE_LABEL[gate]
+    where = f"em `{target}`" if target else "no repositório"
     if result.infra:
-        return infra_judged(gate, enforcement, f"{gate} no {where}", result.log, target)
+        return infra_judged(gate, enforcement, f"o gate {label} {where}", result.log, target)
     scan = read_report(gate, result.report) if result.report is not None else None
     if result.report is not None and scan is None:
-        what = f"{gate} no {where} (relatório ilegível)"
+        what = f"o gate {label} {where} (relatório do scanner ilegível)"
         return infra_judged(gate, enforcement, what, result.log, target)
     if scan is not None and scan.lines:
         result = replace(result, ok=False)
@@ -162,10 +176,9 @@ def _judge(
         return gate_result, None
     severity = enforcement.severity
     if scan is not None:
-        message = f"{gate}: {len(scan.lines)} achado(s) no {where}:\n{scan.summary()}"
+        message = f"{label}: {len(scan.lines)} achado(s) {where}:\n{scan.summary()}"
     else:
-        detail = summarize_log(result.log)
-        message = f"{gate} falhou no {where} (exit {result.exit_code}):\n{detail}"
+        message = f"{label}: o comando terminou com erro {where}:\n{summarize_log(result.log)}"
     finding = Finding(
         GATE_RULE[gate][0], severity, FindingClass.VALIDATION, message, _FIX[gate], target
     )
@@ -175,7 +188,7 @@ def _judge(
 
 def _evidence(gate: Gate, result: RunResult, target: str | None) -> Evidence:
     scan = read_report(gate, result.report) if result.report is not None else None
-    title = f"{gate.value} · alvo {target}" if target else gate.value
+    title = f"{GATE_LABEL[gate]} · {target}" if target else GATE_LABEL[gate]
     hits = scan.hits() if scan is not None else ()
     return Evidence(title, result.log, hits, not result.ok or bool(hits))
 

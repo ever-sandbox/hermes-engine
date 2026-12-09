@@ -12,6 +12,7 @@ from hermes.contracts.report import FindingModel, GateResult, HermesReport
 from hermes.domain.findings import Finding, exit_code_for
 from hermes.domain.gate_jobs import GATE_LABEL, JOB_GATES, POLICY_JOB
 from hermes.domain.levels import Enforcement, Gate, ResolvedSecurity
+from hermes.domain.overlay_images import MIGRATION_SUFFIX
 from hermes.domain.status import CheckStatus
 from hermes.services.infra import infra_finding
 
@@ -36,13 +37,21 @@ def _finding(m: FindingModel) -> Finding:
     return Finding(m.rule_id, m.severity, m.finding_class, m.message, m.fix, m.location, m.waivable)
 
 
+def _owner(gate: GateResult, known: set[str]) -> str | None:
+    """Target dono do gate: o build da imagem de migração (``<target>-banco``) é do target."""
+    if gate.gate == Gate.BUILD and gate.target is not None and gate.target not in known:
+        return gate.target.removesuffix(MIGRATION_SUFFIX)
+    return gate.target
+
+
 def _with_findings(part: HermesReport) -> list[GateResult]:
     """Cada gate leva os achados dele: os do alvo dele, ou todos se o gate é do repositório."""
+    known = {t.id for t in part.plan.targets}
     return [
         g.model_copy(
             update={
                 "findings": tuple(
-                    f for f in part.findings if g.target is None or f.location == g.target
+                    f for f in part.findings if g.target is None or f.location == _owner(g, known)
                 )
             }
         )

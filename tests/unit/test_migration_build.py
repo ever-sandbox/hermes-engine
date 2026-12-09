@@ -92,7 +92,7 @@ def test_pr_builds_the_migration_image_without_pushing(tmp_path: Path) -> None:
     assert [(g.target, g.status) for g, _ in judged] == [
         ("api", CheckStatus.PASSED),
         ("web", CheckStatus.PASSED),
-        ("api", CheckStatus.PASSED),
+        ("api-banco", CheckStatus.PASSED),  # linha própria: "Imagem de migração · api"
     ]
 
 
@@ -110,8 +110,9 @@ def test_broken_migration_build_is_bld001_with_a_dockerfile_to_reproduce(tmp_pat
     runner = DbRunner(broken=True)
     _, _, judged = _go(runner, _repo(tmp_path), _opts())
     gate, finding = judged[-1]
-    assert (gate.gate, gate.target, gate.status) == (Gate.BUILD, "api", CheckStatus.FAILED)
+    assert (gate.gate, gate.target, gate.status) == (Gate.BUILD, "api-banco", CheckStatus.FAILED)
     assert finding is not None
+    assert finding.location == "api"  # o achado continua no target
     assert (finding.rule_id, finding.severity, finding.waivable) == (
         "BLD001",
         Severity.BLOCK,

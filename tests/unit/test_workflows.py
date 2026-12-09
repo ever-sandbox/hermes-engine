@@ -403,8 +403,8 @@ def test_job_context_only_in_steps() -> None:
             assert not bad, f"{path.name}:{name}: {bad}"
 
 
-ENGINE_ONLY = ("self-ci", "e2e")
-"""CI do próprio engine: fica nos runners hospedados pelo GitHub."""
+ENGINE_ONLY = ("self-ci", "e2e", "hermes-quebra-vidro")
+"""CI e caller do próprio engine: o caller só chama o reutilizável (sem runs-on próprio)."""
 _PRODUCT = sorted(p.stem for p in WORKFLOWS.glob("*.yml") if p.stem not in ENGINE_ONLY)
 
 

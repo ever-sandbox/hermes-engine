@@ -1,0 +1,27 @@
+# Quebra-vidro do próprio engine (ADR 0036, seção 6): no push da main, commit que entrou sem o
+# Hermes CI verde no head do PR (ou sem PR) abre uma issue de pós-mortem. Chama o workflow
+# reutilizável deste repositório por caminho relativo: workflow e código são o mesmo commit, por
+# isso o engine-ref não é conferido contra uma tag. Só age com governanca.quebra_vidro no
+# hermes-org.yml. O self-ci publica o commit status Hermes CI no head do PR (tools/verdict.py).
+name: hermes-quebra-vidro
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: read
+  issues: write   # issue de pós-mortem
+
+jobs:
+  quebra-vidro:
+    uses: ./.github/workflows/quebra-vidro.yml
+    with:
+      engine-ref: main   # informativo: a conferência da tag não vale no caminho relativo
+    secrets:
+      HERMES_LEITURA_CHAVE: ${{ secrets.HERMES_LEITURA_CHAVE }}   # só com .github privado
+      # Opcional: avisos no Teams (ADR 0024/0025). Sem os secrets, nada é enviado.
+      teams-webhook: ${{ secrets.HERMES_TEAMS_WEBHOOK }}
+      teams-canais: ${{ secrets.HERMES_TEAMS_CANAIS }}

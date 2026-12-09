@@ -92,8 +92,15 @@ def pull_requests(slug: str) -> PullRequests:
 
 
 def engine_identity_problem(env: Mapping[str, str]) -> str | None:
-    """No Actions, o engine-ref do caller tem de ser a tag do workflow que está rodando."""
+    """No Actions, o engine-ref do caller tem de ser a tag do workflow que está rodando.
+
+    Exceção: o próprio engine chamando o workflow dele por caminho relativo (``uses: ./…``, como
+    o caller do quebra-vidro do engine). O workflow e o código são o mesmo commit do repositório,
+    então não há versão para divergir."""
     if "HERMES_WORKFLOW_REF" not in env:
+        return None
+    own = env.get("GITHUB_REPOSITORY", "")
+    if own and env["HERMES_WORKFLOW_REF"].startswith(f"{own}/.github/workflows/"):
         return None
     return identity_problem(env.get("HERMES_ENGINE_REF", ""), env["HERMES_WORKFLOW_REF"])
 

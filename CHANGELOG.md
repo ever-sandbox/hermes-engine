@@ -11,6 +11,23 @@ para o dev do time, não para quem mantém o engine. Cada versão diz:
 A seção de cada versão vira o texto da Release do engine. Uma versão nova chega ao seu
 repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse PR.
 
+## v0.46.1 (09/12/2026)
+
+### O que muda para você
+
+Nada nos repositórios de produto: a mudança é no próprio engine.
+
+- **O engine audita o próprio quebra-vidro.** O caller `hermes-quebra-vidro` do engine chama o
+  workflow `quebra-vidro.yml` deste repositório por caminho relativo (`uses: ./…`). Nesse caso o
+  `engine-ref` não é conferido contra uma tag: workflow e código são o mesmo commit.
+- O `Hermes CI` do self-ci do engine, quando passa num PR, também publica o commit status
+  `Hermes CI` no head do PR: é o que a auditoria do quebra-vidro lê. Sem ele, todo merge do engine
+  abriria uma issue de pós-mortem.
+
+### Precisa fazer algo?
+
+Nada.
+
 ## v0.46.0 (09/12/2026)
 
 ### O que muda para você

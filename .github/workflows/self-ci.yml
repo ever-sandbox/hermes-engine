@@ -72,8 +72,13 @@ jobs:
     if: always()
     needs: [lint, types, boundaries, test, guards]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write   # no PR, o verde vira o commit status Hermes CI (auditoria do quebra-vidro)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 -m tools.verdict
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
+          HERMES_CI_STATUS_SHA: ${{ github.event.pull_request.head.sha }}
+          GITHUB_TOKEN: ${{ github.token }}

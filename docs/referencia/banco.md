@@ -33,6 +33,12 @@ FROM hermes-liquibase         ───▶  images: app@sha256 + banco@sha256  �
 Quem publica é o workflow `hermes-liquibase.yml`, a cada tag `hermes/vX.Y.Z` do engine. Em PR
 que muda `images/hermes-liquibase/`, ele só constrói.
 
+**Acesso ao pacote.** O GHCR cria o pacote `hermes-liquibase` como privado, e o build de cada
+repositório baixa a base com o `GITHUB_TOKEN` dele. Depois da primeira publicação, torne o pacote
+público ou, em *Package settings → Manage Actions access*, dê leitura aos repositórios que usam
+banco. Sem isso, o build da imagem de migração falha com `403 Forbidden` (**BLD001**). O cluster
+puxa `<target>-banco` com o mesmo acesso que já usa para a imagem da aplicação.
+
 ### O que o wrapper faz
 
 ```

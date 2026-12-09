@@ -88,7 +88,10 @@ def judge_migration(target: str, enforcement: Enforcement, result: RunResult, ho
     message = f"build da imagem de migração ({target}-banco) falhou:\n{summarize_log(result.log)}"
     fix = (
         "Confira banco.imagem_base (a imagem existe e o registry é alcançável) e a pasta do "
-        f"target. Para reproduzir na raiz do repositório, um Dockerfile equivalente:\n{how}"
+        "target. 403 ao baixar a base: o GITHUB_TOKEN deste repositório não lê o pacote; no "
+        "GHCR, torne o pacote hermes-liquibase público ou dê leitura a este repositório em "
+        "Manage Actions access. Para reproduzir na raiz do repositório, um Dockerfile "
+        f"equivalente:\n{how}"
     )
     finding = Finding(
         GATE_RULE[Gate.BUILD][0],

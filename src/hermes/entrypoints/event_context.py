@@ -162,8 +162,13 @@ def repo_config(
 
 
 def trusted_repo_text(args: argparse.Namespace, facts: EventFacts) -> str | None:
-    """hermes.yml confiável: o da base no PR (e na fila de merge); senão, o do checkout."""
-    if facts.base_sha:
+    """hermes.yml confiável: o da base no PR (e na fila de merge); senão, o do checkout.
+
+    No push, ``base_sha`` é o commit anterior (para o diff), mas o commit empurrado já foi
+    revisado: vale o ``hermes.yml`` dele. Ler o anterior atrasava um commit tudo o que o
+    ``hermes.yml`` liga no push (por exemplo ``banco.imagem_base``: o merge que liga o banco não
+    construía a imagem de migração)."""
+    if facts.base_sha and facts.event != "push":
         return GitRepo(args.repo).read_file(facts.base_sha, "hermes.yml")
     path = Path(args.repo) / "hermes.yml"
     return path.read_text(encoding="utf-8") if path.is_file() else None

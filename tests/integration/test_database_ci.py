@@ -1,13 +1,16 @@
 """``hermes ci`` num PR com changelogs do Liquibase (ADR 0037): git real, regras DB."""
 
+import json
 from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
 
+from hermes.adapters.git import GitRepo
 from hermes.contracts.report import HermesReport
 from hermes.domain.findings import ExitCode, Severity
 from hermes.entrypoints import event_context, live_pr, platform_commands, tokens
+from hermes.entrypoints.cli import main
 from tests.integration.test_cli import commit, git, write
 from tests.integration.test_live_pr import HERMES_YML, SLUG
 from tests.integration.test_trunk_ci import Api, _branch, _ci, _on_main
@@ -191,4 +194,25 @@ def test_base_image_from_the_repo_silences_db006(
     _on_main(repo, "hermes.yml", HERMES_YML + banco, "chore: imagem base")
     _deployable(repo)
     report = _run(api, repo, monkeypatch, {"apps/backend/loja-api/x.txt": "x\n"})
+    assert "DB006" not in {f.rule_id for f in report.findings}
+
+
+def test_push_that_turns_on_the_base_image_uses_its_own_hermes_yml(
+    api: Api, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No push, vale o hermes.yml do commit empurrado (já revisado), não o do anterior: o
+    merge que liga banco.imagem_base já tem imagem de migração (sem DB006)."""
+    _deployable(repo)
+    before = GitRepo(repo).resolve("main")
+    banco = "banco: {imagem_base: 'ghcr.io/acme/hermes-liquibase:0.42.0'}\n"
+    head = _on_main(repo, "hermes.yml", HERMES_YML + banco, "chore: imagem base")
+    event = repo.parent / "event.json"
+    payload = {"ref": "refs/heads/main", "before": before, "repository": {"default_branch": "main"}}
+    event.write_text(json.dumps(payload))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_SHA", head)
+    path = repo.parent / "r.json"
+    main(["ci", "--repo", str(repo), "--report", str(path)])
+    report = HermesReport.model_validate_json(path.read_text())
     assert "DB006" not in {f.rule_id for f in report.findings}

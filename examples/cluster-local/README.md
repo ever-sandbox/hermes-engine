@@ -177,6 +177,16 @@ sequenceDiagram
     H->>GH: smoke, depois a promoção de homolog
 ```
 
+Há dois jeitos de postar o Deployment, com os mesmos gatilhos e o mesmo formato. O `up.sh`
+escolhe pela variável que você passar: a App, se houver; senão o token; sem nenhum, nada.
+
+| Opção | O que você precisa | Quem posta |
+|---|---|---|
+| **A. App do CD** (preferida) | uma GitHub App com Deployments: escrita | o serviço `github` do Argo CD Notifications |
+| **B. Token + relay** | um token com Deployments: escrita nos repositórios | o relay local `hermes-cd-relay`, chamado por webhook |
+
+### Opção A: GitHub App do CD
+
 1. Crie uma **GitHub App do CD** (não use as Apps do Hermes), com a permissão de repositório
    **Deployments: Read and write**, e instale nos repositórios da lista. Guarde o App ID, o
    Installation ID e a chave privada (`.pem`) fora do repositório.
@@ -200,10 +210,54 @@ gerada pelo ApplicationSet. Dois detalhes do modelo importam: `requiredContexts:
 GitHub recusa o Deployment enquanto o `Hermes CI` do commit não termina) e `autoMerge: false`
 (senão o GitHub tentaria fazer merge da branch padrão no commit).
 
+### Opção B: token e relay (sem App)
+
+O serviço `github` do Argo CD Notifications só aceita GitHub App. Quem tem só um token (por
+exemplo, `gh auth token`) usa o **relay**: um script Python de poucas linhas
+([`relay/relay.py`](relay/relay.py), só biblioteca padrão) que roda no namespace `argocd`. O
+Notifications chama o relay por webhook, e o relay cria o Deployment e posta o estado na API do
+GitHub, com os mesmos campos da opção A, inclusive `required_contexts: []` e `auto_merge: false`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Argo as Argo CD Notifications
+    participant R as hermes-cd-relay (argocd)
+    participant GH as GitHub
+    Argo->>R: webhook: repoURL, commit, <env>/<target>, estado
+    R->>R: repositório na lista? commit completo? estado válido?
+    R->>GH: POST /deployments (ref = commit, environment = <env>/<target>)
+    R->>GH: POST /deployments/<id>/statuses (success ou failure)
+```
+
+```bash
+CD_GITHUB_TOKEN=$(gh auth token) GHCR_TOKEN=$(gh auth token) ./up.sh
+```
+
+Depois, ligue a espera no `hermes.yml` como no passo 3 da opção A.
+
+O que o `up.sh` faz com o token:
+
+- grava o token **só** no Secret `hermes-cd-relay` (namespace `argocd`), passando por pipe: ele
+  não vai para argumento de comando, arquivo do repositório nem log;
+- sobe o Deployment e o Service `hermes-cd-relay` (o script vai num ConfigMap; mudou o script,
+  o pod recomeça);
+- deixa o relay aceitar **só** os repositórios da lista do `up.sh` (variável `ALLOW`, no
+  formato `dono/repo`); outro repositório, commit abreviado, `environment` fora de
+  `<env>/<target>` ou estado desconhecido recebem 400 e nada é postado;
+- grava o `argocd-notifications-cm` com o serviço `webhook.hermes-cd` e assina cada Application
+  (`notifications.argoproj.io/subscribe.<gatilho>.hermes-cd`).
+
+O relay existe **só para o cluster local e demonstrações**: o Deployment fica no nome de quem é
+dono do token. Numa org, use a opção A ou, se precisar do relay, o token de uma **conta de
+serviço** com acesso só aos repositórios do CD. Para ver o que ele postou:
+`kubectl --context kind-hermes -n argocd logs deploy/hermes-cd-relay` (uma linha por evento,
+sem o token).
+
 Para conferir: aba **Deployments** do repositório no GitHub, ou
 `gh api repos/<org>/<repo>/deployments --jq '.[] | [.environment, .sha[:7]] | @tsv'`.
 
-Sem a App configurada, nada muda: o Argo CD continua aplicando e o Hermes, com
+Sem App nem token, nada muda: o Argo CD continua aplicando e o Hermes, com
 `confirmar: false`, segue como antes.
 
 ## Migrações de banco (PreSync)

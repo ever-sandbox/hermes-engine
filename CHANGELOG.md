@@ -52,7 +52,8 @@ repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse
 - Skills de IA do repositório gerado (`novo-target`, `nova-migracao`) revisadas num ensaio de ponta
   a ponta: sem `overlays/prod` no target novo, `directories` do Dependabot em vez de uma entrada
   por target, tabelas do `AGENTS.md`/`README.md`, `catalog-info.yaml`, `compose.yaml` e
-  `make db-migrate`, porta trocada no código, e `make plan` só depois do commit.
+  `make db-migrate`, porta trocada no código, `make plan` só depois do commit, e o teste local
+  da migração sem `make local-up` (só o PostgreSQL).
 
 ### Precisa fazer algo?
 

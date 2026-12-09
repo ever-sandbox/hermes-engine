@@ -1,0 +1,52 @@
+# @@REPO@@
+
+@@DESCRICAO@@
+
+Produto `@@PRODUTO@@`, @@TIPO_TEXTO@@ criado pelo Hermes. O ciclo de entrega (CI, promoção,
+rollback) é do Hermes: este repositório descreve o que entregar, o Hermes faz o resto.
+
+## Targets
+
+@@TABELA_ALVOS@@
+
+## Começar
+
+1. Abra no **Dev Container** (VS Code: *Reopen in Container*) ou instale @@FERRAMENTAS@@,
+   Docker e [uv](https://docs.astral.sh/uv/).
+2. `make help` lista os comandos. Os principais:
+
+   | Comando | Para quê |
+   |---|---|
+   | `make local-up` / `make local-down` | sobe e para os targets@@LOCAL_UP_TEXTO@@ no Docker |
+   | `make test` | testes dos targets afetados, com o mesmo motor do CI |
+   | `make plan` | o que o CI roda neste branch e por quê |
+   | `make doctor` | diagnóstico do repositório para o Hermes |
+
+3. Crie uma branch curta, faça um commit pequeno e abra o PR. O título do PR segue Conventional
+   Commits com o ID do target no escopo, por exemplo `feat(@@EXEMPLO_ALVO@@): primeira rota`.
+
+## Como uma mudança chega a produção
+
+```text
+PR (Hermes CI verde + revisão) → merge na main → dev (automático) → homolog (PR de promoção)
+  → candidata aceita → prod (PR com aprovação de outra pessoa)
+```
+
+- O check obrigatório é o **Hermes CI**. Os gates (segredos, SAST, testes, build, vulnerabilidades)
+  começam no nível `@@NIVEL@@`, modo `@@MODO@@`.
+- Promoção, rollback e hotfix são PRs abertos pelo Hermes; ninguém edita os overlays à mão.
+@@BANCO_README@@
+## Onde está cada coisa
+
+| Caminho | O quê |
+|---|---|
+| `hermes.yml` | ciclo de entrega e segurança (contrato do Hermes) |
+| `infra/kubernetes/kustomize/<ID>/` | base e overlays por ambiente de cada target |
+@@BANCO_LINHA@@| `.github/CODEOWNERS` | quem revisa cada caminho |
+| `AGENTS.md`, `CLAUDE.md`, `.claude/skills/` | regras e procedimentos para assistentes de IA |
+| `docs/adr/` | decisões de arquitetura do produto |
+
+## Documentação
+
+- Hermes: @@DOCS@@
+- Padrão de monorepo e regras para assistentes de IA: [AGENTS.md](AGENTS.md)

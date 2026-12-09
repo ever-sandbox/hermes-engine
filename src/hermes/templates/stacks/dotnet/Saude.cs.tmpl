@@ -1,0 +1,20 @@
+namespace @@NS@@.Api;
+
+/// <summary>Consulta o /health do próprio processo (HEALTHCHECK do Dockerfile).</summary>
+public static class Saude
+{
+    public static async Task<int> ConsultarAsync()
+    {
+        var porta = Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS") ?? "@@PORTA@@";
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+        try
+        {
+            var resposta = await http.GetAsync(new Uri($"http://127.0.0.1:{porta}/health"));
+            return resposta.IsSuccessStatusCode ? 0 : 1;
+        }
+        catch (Exception erro) when (erro is HttpRequestException or TaskCanceledException)
+        {
+            return 1;
+        }
+    }
+}

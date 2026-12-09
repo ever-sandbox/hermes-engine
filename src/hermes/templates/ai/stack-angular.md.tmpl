@@ -1,0 +1,5 @@
+- Workspace Angular independente por aplicação, com `package.json` e `package-lock.json` no
+  target (o CI roda `npm ci`: lockfile desatualizado quebra o build).
+- `src/app/{core,features/<feature>,shared}`; estilos em `src/styles.scss`; testes unitários ao
+  lado do código (`*.spec.ts`).
+- Rode `npm ci && npm test && npm run build` no target. O nginx da imagem responde `/health`.

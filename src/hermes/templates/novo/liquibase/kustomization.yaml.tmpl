@@ -1,0 +1,61 @@
+# Componente Kustomize do Hermes: migrações Liquibase rodadas pelo Argo CD (ADR 0037).
+#
+# O overlay do target inclui este componente e um ConfigMap "hermes-banco" (local-config: não vai
+# para o cluster) com o nome do target, a imagem de migração, os contextos e o modo. Exemplo e
+# referência: docs/referencia/banco.md.
+#
+#   <target>-banco      Job PreSync:  roda antes da aplicação, changeSets sem o label "pos"
+#   <target>-banco-pos  Job PostSync: roda depois da aplicação saudável, changeSets "pos"
+#   <target>-banco-versao  PodTemplate inerte com o digest da migração: digest novo deixa a
+#                          Application OutOfSync e a sincronização roda os Jobs (versao.yaml)
+#
+# Credencial: Secret "<target>-banco" (chaves url, usuario, senha), criado no cluster.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - job-presync.yaml
+  - job-postsync.yaml
+  - versao.yaml
+
+replacements:
+  # Nome do target: "alvo" vira o target em "alvo-banco", "alvo-banco-pos" e no Secret.
+  - source: {kind: ConfigMap, name: hermes-banco, fieldPath: data.target}
+    targets:
+      - select: {kind: Job, labelSelector: hermes/banco}
+        fieldPaths:
+          - metadata.name
+          - spec.template.spec.containers.[name=liquibase].env.[name=HERMES_BANCO_URL].valueFrom.secretKeyRef.name
+          - spec.template.spec.containers.[name=liquibase].env.[name=HERMES_BANCO_USUARIO].valueFrom.secretKeyRef.name
+          - spec.template.spec.containers.[name=liquibase].env.[name=HERMES_BANCO_SENHA].valueFrom.secretKeyRef.name
+        options: {delimiter: "-", index: 0}
+      - select: {kind: PodTemplate, labelSelector: hermes/banco}
+        fieldPaths:
+          - metadata.name
+        options: {delimiter: "-", index: 0}
+      - select: {labelSelector: hermes/banco}
+        fieldPaths:
+          - metadata.labels.[app.kubernetes.io/instance]
+      - select: {kind: Job, labelSelector: hermes/banco}
+        fieldPaths:
+          - spec.template.metadata.labels.[app.kubernetes.io/instance]
+  # Imagem de migração do target, SEM digest: o digest fica no "images:" do overlay, que a
+  # promoção do Hermes regrava como faz com a imagem da aplicação.
+  - source: {kind: ConfigMap, name: hermes-banco, fieldPath: data.imagem}
+    targets:
+      - select: {kind: Job, labelSelector: hermes/banco}
+        fieldPaths:
+          - spec.template.spec.containers.[name=liquibase].image
+      - select: {kind: PodTemplate, labelSelector: hermes/banco}
+        fieldPaths:
+          - template.spec.containers.[name=liquibase].image
+  - source: {kind: ConfigMap, name: hermes-banco, fieldPath: data.contextos}
+    targets:
+      - select: {kind: Job, labelSelector: hermes/banco}
+        fieldPaths:
+          - spec.template.spec.containers.[name=liquibase].env.[name=HERMES_BANCO_CONTEXTOS].value
+  - source: {kind: ConfigMap, name: hermes-banco, fieldPath: data.modo}
+    targets:
+      - select: {kind: Job, labelSelector: hermes/banco}
+        fieldPaths:
+          - spec.template.spec.containers.[name=liquibase].env.[name=HERMES_BANCO_MODO].value

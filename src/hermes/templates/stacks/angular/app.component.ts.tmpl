@@ -1,0 +1,10 @@
+import { Component } from '@angular/core';
+import { saudacao } from '../shared/saudacao';
+
+@Component({
+  selector: 'app-root',
+  template: `<main><h1>{{ mensagem }}</h1></main>`,
+})
+export class AppComponent {
+  readonly mensagem = saudacao('@@ALVO@@');
+}

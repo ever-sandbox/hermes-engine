@@ -1,0 +1,36 @@
+# Comandos locais padronizados (os mesmos em todos os repositórios do padrão de monorepo).
+# make help lista tudo. Pré-requisitos: Docker (ou Podman com o alias docker) e uv.
+HERMES := uvx --from git+https://github.com/@@ENGINE_PIN@@ hermes
+COMPOSE := docker compose --env-file .env -f compose.yaml
+.PHONY: help local-up local-down local-reset db-migrate test plan doctor validate
+
+help:          ## lista os comandos
+	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/ —/'
+
+.env:
+	cp .env.example .env
+
+local-up: .env ## sobe os targets@@LOCAL_UP_TEXTO@@ no Docker
+	$(COMPOSE) up -d --build --wait
+
+local-down:    ## para a stack local (mantém os dados)
+	$(COMPOSE) down
+
+local-reset:   ## APAGA os dados locais e recria do zero (nunca afeta ambientes compartilhados)
+	@echo "Atenção: remove os volumes locais."
+	$(COMPOSE) down --volumes
+	$(MAKE) local-up
+
+db-migrate: .env ## aplica as migrações Liquibase no banco local
+@@DB_MIGRATE@@
+test:          ## testes dos targets afetados, com o mesmo motor do CI
+	$(HERMES) ci --execute --base origin/main
+
+plan:          ## o que o CI roda neste branch e por quê
+	$(HERMES) plan --base origin/main --why
+
+doctor:        ## diagnóstico do repositório para o Hermes
+	$(HERMES) doctor
+
+validate:      ## valida hermes.yml e waivers
+	$(HERMES) validate

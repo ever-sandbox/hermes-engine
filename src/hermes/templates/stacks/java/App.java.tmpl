@@ -1,0 +1,69 @@
+package @@PACOTE@@;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+
+/** @@ALVO@@: serviço HTTP mínimo com /health (probes e smoke do Hermes). */
+public final class App {
+    static final int PORTA_PADRAO = @@PORTA@@;
+
+    private App() {}
+
+    static String saudacao(String nome) {
+        return nome == null || nome.isBlank() ? "Olá!" : "Olá, " + nome.strip() + "!";
+    }
+
+    public static HttpServer server(int porta) throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress(porta), 0);
+        server.createContext("/health", ex -> send(ex, "{\"status\":\"ok\"}"));
+        server.createContext("/", ex -> send(ex, "{\"mensagem\":\"" + saudacao(null) + "\"}"));
+        return server;
+    }
+
+    private static void send(HttpExchange ex, String body) throws IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().add("Content-Type", "application/json");
+        ex.sendResponseHeaders(200, bytes.length);
+        try (OutputStream out = ex.getResponseBody()) {
+            out.write(bytes);
+        }
+    }
+
+    static int porta() {
+        return Integer.parseInt(System.getenv().getOrDefault("PORT", String.valueOf(PORTA_PADRAO)));
+    }
+
+    /** HEALTHCHECK do contêiner: a imagem não tem curl, então o próprio app consulta /health. */
+    static int saude() {
+        try {
+            HttpResponse<Void> resp = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + porta() + "/health"))
+                    .timeout(Duration.ofSeconds(3)).build(),
+                HttpResponse.BodyHandlers.discarding());
+            return resp.statusCode() == 200 ? 0 : 1;
+        } catch (IOException e) {
+            return 1;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return 1;
+        }
+    }
+
+    public static void main(String[] args) throws IOException {
+        if (args.length > 0 && "--saude".equals(args[0])) {
+            System.exit(saude());
+        }
+        HttpServer server = server(porta());
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> server.stop(5)));
+        server.start();
+    }
+}

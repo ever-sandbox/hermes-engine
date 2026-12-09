@@ -1,0 +1,38 @@
+# AGENTS.md — @@REPO@@
+
+Fonte única das regras deste repositório para assistentes de IA e para pessoas. O `CLAUDE.md`
+importa este arquivo, e as instruções do Copilot (`.github/copilot-instructions.md` e
+`.github/instructions/`) são geradas do mesmo texto. Mudou uma regra? Mude aqui e nos outros no
+mesmo PR.
+
+## Produto e targets
+
+Produto `@@PRODUTO@@`, @@TIPO_TEXTO@@. O **ID do target** é o mesmo no diretório, na imagem
+(`<registry>/<ID>`), no Kubernetes (`infra/kubernetes/kustomize/<ID>/`), no escopo dos commits e
+no catálogo.
+
+@@TABELA_ALVOS@@
+
+@@LAYOUT@@
+
+## Comandos
+
+| Comando | Para quê |
+|---|---|
+| `make local-up` / `make local-down` | sobe e para os targets no Docker |
+| `make test` | testes dos targets afetados, com o mesmo motor do CI (`hermes ci --execute`) |
+| `make plan` | quais targets o CI roda neste branch e por quê |
+| `make doctor` | diagnóstico do repositório (contratos, callers, targets, Kustomize) |
+| `make validate` | valida `hermes.yml` e `.hermes/waivers.yml` |
+
+@@REGRAS@@
+
+@@STACKS@@
+@@BANCO@@
+## Ownership
+
+@@OWNERS@@
+
+## Skills (procedimentos prontos)
+
+@@SKILLS@@

@@ -22,6 +22,7 @@ __all__ = [
     "InitOptions",
     "InitResult",
     "base_files",
+    "fill_template",
     "render_files",
     "scaffold",
 ]
@@ -55,6 +56,9 @@ class InitOptions:
     """Prefixo das imagens (hermes-org.yml). Sem ele, a base do Kustomize não é gerada."""
     dev_until: date | None = None
     """Projeto nasce em modo desenvolvimento até esta data (ADR 0022); ``None`` = sem o modo."""
+    blocos: str = ""
+    """Blocos extras do hermes.yml (``alvos``, ``banco``), antes de ``engine:``. O ``hermes novo``
+    usa; o ``hermes init`` deixa vazio."""
 
 
 @dataclass(frozen=True)
@@ -66,7 +70,8 @@ class InitResult:
     notes: tuple[str, ...] = ()
 
 
-def _fill(template: str, values: Mapping[str, str]) -> str:
+def fill_template(template: str, values: Mapping[str, str]) -> str:
+    """Troca cada ``@@CHAVE@@``; sobrou variável sem valor, é erro (template e código divergem)."""
     for key, value in values.items():
         template = template.replace(f"@@{key}@@", value)
     leftover = re.search(r"@@[A-Z_]+@@", template)
@@ -96,8 +101,9 @@ def render_files(options: InitOptions) -> dict[str, str]:
         "NIVEL": options.nivel.value,
         "MODO": options.modo.value,
         "MODO_DEV": _dev_block(options.dev_until),
+        "BLOCOS": options.blocos,
     }
-    rendered = {path: _fill(read_template(tmpl), values) for path, tmpl in _FILES.items()}
+    rendered = {path: fill_template(read_template(tmpl), values) for path, tmpl in _FILES.items()}
     parse_contract(rendered[CONFIG_FILE], CONFIG_FILE, HermesRepoConfig)
     return rendered
 
@@ -113,8 +119,8 @@ def base_files(options: InitOptions, targets: list[Target]) -> dict[str, str]:
             "IMAGEM": image_name(options.registry, target),
         }
         path = base_file(target.id)
-        files[path] = _fill(read_template("base-kustomization.yaml.tmpl"), values)
-        files[path.replace("kustomization.yaml", "deployment.yaml")] = _fill(
+        files[path] = fill_template(read_template("base-kustomization.yaml.tmpl"), values)
+        files[path.replace("kustomization.yaml", "deployment.yaml")] = fill_template(
             read_template("base-deployment.yaml.tmpl"), values
         )
     return files

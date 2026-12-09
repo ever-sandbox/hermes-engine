@@ -12,7 +12,7 @@ from typing import Any
 
 from hermes.adapters.github import GitHubClient, GitHubError
 
-__all__ = ["Files", "commit_files", "content_of"]
+__all__ = ["Files", "commit_files", "content_of", "root_commit"]
 
 Files = Mapping[str, str | None]
 """Caminho -> conteúdo; ``None`` remove o arquivo."""
@@ -63,4 +63,27 @@ def commit_files(
             gh.call("POST", f"{repo}/git/trees", {"base_tree": tree, "tree": entries})["sha"]
         )
     body = {"message": message, "tree": tree, "parents": [onto]}
+    return str(gh.call("POST", f"{repo}/git/commits", body)["sha"])
+
+
+def root_commit(
+    gh: GitHubClient,
+    slug: str,
+    files: Mapping[str, str],
+    message: str,
+    parents: tuple[str, ...] = (),
+) -> str:
+    """Commit com exatamente estes arquivos (sem ``base_tree``); sem pai por padrão, como o
+    primeiro commit de um repositório. Devolve o SHA e não move branch.
+
+    A Git Data API recusa escrever num repositório vazio (409): quem chama inicializa o
+    repositório antes (ex.: um arquivo pela API de conteúdo).
+    """
+    repo = f"/repos/{slug}"
+    entries = [
+        {"path": path, "mode": "100644", "type": "blob", "content": text}
+        for path, text in sorted(files.items())
+    ]
+    tree = str(gh.call("POST", f"{repo}/git/trees", {"tree": entries})["sha"])
+    body = {"message": message, "tree": tree, "parents": list(parents)}
     return str(gh.call("POST", f"{repo}/git/commits", body)["sha"])

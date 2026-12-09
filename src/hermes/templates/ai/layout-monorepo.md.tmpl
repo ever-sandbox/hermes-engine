@@ -1,0 +1,17 @@
+## Padrão de monorepo
+
+```text
+apps/<categoria>/<target>/          target direto            → ID <target>
+apps/<categoria>/<bc>/<subtarget>/  subtarget de um contexto → ID <bc>-<subtarget>
+shared/libraries/<lib>/             biblioteca compartilhada → ID <lib>
+infra/kubernetes/kustomize/<ID>/    base/ e overlays/{dev,homolog,prod}/ de cada target
+infra/database/liquibase/<ID>/      migrações do target (quando tem banco)
+```
+
+- Categorias: `backend`, `frontend` e `services`. Nomes em kebab-case, sem acento.
+- Um **bounded context** (`<bc>`) é só um agrupador com `README.md`: não é target. Mudança na raiz
+  dele valida todos os subtargets.
+- IDs são únicos no repositório: dois targets com o mesmo ID quebram o CI.
+- Cada target tem o próprio build (`.sln`, `pom.xml` ou `angular.json` na raiz dele), testes,
+  `Dockerfile` (contexto do build = raiz do repositório) e a base do Kustomize.
+- Crie diretórios só quando houver conteúdo real.

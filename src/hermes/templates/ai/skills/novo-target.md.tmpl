@@ -1,0 +1,41 @@
+---
+name: novo-target
+description: Cria um target novo (serviço .NET, Java ou app Angular) no padrão de monorepo deste repositório, com Dockerfile, testes, base e overlays do Kustomize, smoke e CODEOWNERS. Use quando pedirem um serviço, API, worker ou frontend novo.
+---
+# Novo target
+
+**Entradas:** categoria (`backend`, `frontend` ou `services`), nome em kebab-case, bounded context
+(opcional), stack (`dotnet`, `java` ou `angular`), porta HTTP e se tem banco.
+
+**Antes:** o ID é `<nome>` (ou `<bc>-<nome>` num bounded context) e precisa ser único. Confira em
+`infra/kubernetes/kustomize/` que ainda não existe. Um target por PR.
+
+**Passos**
+
+1. Diretório: `apps/<categoria>/<nome>/` ou `apps/<categoria>/<bc>/<nome>/`. Num bounded context
+   novo, crie também `apps/<categoria>/<bc>/README.md` (propósito e subtargets).
+2. Copie a estrutura de um target da mesma stack que já existe aqui (veja a tabela do
+   `AGENTS.md`) e troque nomes e namespaces:
+   - .NET: `<ID>.sln`, `src/<Produto>.<Target>.Api/`, `tests/<Produto>.<Target>.UnitTests/`;
+   - Java: `pom.xml` (artifactId = ID), `src/main/java/<pacote>/App.java`, teste em `src/test/java/`;
+   - Angular: `package.json` (name = ID), `angular.json` (projeto = ID, `outputPath: dist/<ID>`),
+     `src/`, `docker/nginx.conf`. Gere o `package-lock.json` com `npm install` no target.
+3. `Dockerfile` no target: build multi-stage, contexto = raiz do repositório (`COPY
+   apps/.../arquivo`), imagem base com tag fixa, usuário não root, `EXPOSE <porta>` e `/health`
+   respondendo `{"status":"ok"}`.
+4. Kustomize em `infra/kubernetes/kustomize/<ID>/`:
+   - `base/` com `kustomization.yaml`, `deployment.yaml` e `service.yaml` (copie de outro target e
+     troque o nome, a imagem `@@REGISTRY@@/<ID>` e a porta);
+   - `overlays/{dev,homolog,prod}/kustomization.yaml` só com `resources: [../../base]`. Não
+     escreva `images:`: o Hermes grava o digest na promoção.
+5. `hermes.yml`, em `alvos.smoke`: `<ID>: {porta: <porta>, caminho: /health, contem: ok}`.
+6. `.github/dependabot.yml`: uma entrada para o ecossistema da stack e outra `docker`, as duas com
+   `directory: /apps/.../<nome>`.
+7. Com banco: siga também a skill `nova-migracao`.
+8. Valide: `make doctor` (o target aparece em "alvos" e "kustomize" fica ok), os testes da stack
+   e `make plan` (o target novo é selecionado).
+
+**Título do PR:** `feat(<ID>): cria o target <ID>`.
+
+**Não faça:** target fora de `apps/`, ID repetido, imagem `latest`, segredo em
+`appsettings`/`application.properties`/`environment`.

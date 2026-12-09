@@ -1,0 +1,8 @@
+namespace @@NS@@.Api;
+
+/// <summary>Mensagem da rota inicial. Troque pelo primeiro caso de uso real do produto.</summary>
+public static class Saudacao
+{
+    public static string Para(string? nome) =>
+        string.IsNullOrWhiteSpace(nome) ? "Olá!" : $"Olá, {nome.Trim()}!";
+}

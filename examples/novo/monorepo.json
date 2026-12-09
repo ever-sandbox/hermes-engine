@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "tipo": "monorepo",
+  "nome": "varejo-lojas-loja",
+  "produto": "loja",
+  "descricao": "Loja de exemplo: API .NET, catálogo Java em bounded context e portal Angular.",
+  "visibilidade": "internal",
+  "times": {"squad": "squad-loja", "lead": "squad-loja-lead", "release_manager": "squad-loja-release-manager"},
+  "alvos": [
+    {"categoria": "backend", "nome": "loja-api", "bc": null, "stack": "dotnet", "banco": true, "porta": 8080},
+    {"categoria": "backend", "nome": "api", "bc": "catalogo", "stack": "java", "banco": true, "porta": 8081},
+    {"categoria": "frontend", "nome": "web-portal", "bc": null, "stack": "angular", "banco": false, "porta": 8080}
+  ],
+  "seguranca": {"nivel": "silver", "modo": "warn"},
+  "pedido_por": "exemplo-dev"
+}

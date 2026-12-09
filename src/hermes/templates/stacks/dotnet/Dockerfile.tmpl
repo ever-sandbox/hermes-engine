@@ -1,0 +1,15 @@
+# @@ALVO@@ (.NET 8). Contexto do build = raiz do repositório (convenção do Hermes).
+FROM mcr.microsoft.com/dotnet/sdk:8.0.428 AS build
+WORKDIR /src
+COPY @@DIR@@/src/ src/
+RUN dotnet publish src/@@NS@@.Api/@@NS@@.Api.csproj -c Release -o /out
+
+FROM mcr.microsoft.com/dotnet/aspnet:8.0.34
+WORKDIR /app
+COPY --from=build /out .
+ENV ASPNETCORE_HTTP_PORTS=@@PORTA@@
+USER $APP_UID
+EXPOSE @@PORTA@@
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["dotnet", "@@NS@@.Api.dll", "--saude"]
+ENTRYPOINT ["dotnet", "@@NS@@.Api.dll"]

@@ -3,7 +3,7 @@
 Uso:
     hermes-schemas export [DIR]          grava os JSON Schemas (padrão: schemas/)
     hermes-schemas check [DIR]           falha se algum schema estiver desatualizado
-    hermes-schemas validate ARQ CONTRATO valida um YAML (contrato: repo|org|waivers)
+    hermes-schemas validate ARQ CONTRATO valida um YAML/JSON (contrato: repo|org|waivers|novo)
 """
 
 import argparse
@@ -24,7 +24,7 @@ def _parser() -> argparse.ArgumentParser:
         cmd.add_argument("directory", nargs="?", default="schemas", type=Path)
     validate = sub.add_parser("validate")
     validate.add_argument("file", type=Path)
-    validate.add_argument("contract", choices=["repo", "org", "waivers"])
+    validate.add_argument("contract", choices=["repo", "org", "waivers", "novo"])
     return parser
 
 

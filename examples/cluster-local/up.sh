@@ -17,7 +17,11 @@
 #   REGISTRY          registry das imagens (padrão: ghcr.io)
 #   CD_APP_ID, CD_APP_INSTALLATION_ID, CD_APP_KEY_FILE
 #                     GitHub App do CD (Deployments: write) para o Argo CD Notifications postar o
-#                     GitHub Deployment que o Hermes espera (ADR 0031). Vazios: sem notificação.
+#                     GitHub Deployment que o Hermes espera (ADR 0031). Preferida.
+#   CD_GITHUB_TOKEN   sem App: token com Deployments (escrita) nos repos. Sobe o relay local
+#                     (relay/relay.py), que recebe o webhook do Notifications e posta o
+#                     Deployment. O token só vai, por pipe, para um Secret no cluster.
+#                     Sem App e sem token: sem notificação.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -110,7 +114,26 @@ done
 # --- 3. Argo CD Notifications -> GitHub Deployment (opcional, ADR 0031) -----------------
 # Cada Application avisa o repositório quando aplicou um commit: environment "<env>/<target>",
 # ref = o commit sincronizado. "success" quando sincronizou e ficou saudável; "failure" quando a
-# sincronização falhou ou a saúde degradou (CrashLoop, por exemplo).
+# sincronização falhou ou a saúde degradou (CrashLoop, por exemplo). Dois caminhos, com os
+# mesmos gatilhos: a App do CD (serviço "github" do Notifications) ou, sem App, um token e o
+# relay local (serviço "webhook" -> relay/relay.py -> API do GitHub).
+TRIGGERS="$(cat <<'EOF'
+  trigger.hermes-implantado: |
+    - description: sincronizou e ficou saudável
+      when: app.status.operationState != nil and app.status.operationState.phase in ['Succeeded'] and app.status.health.status == 'Healthy'
+      oncePer: app.status.operationState?.syncResult?.revision
+      send: [hermes-implantado]
+  trigger.hermes-falhou: |
+    - description: a sincronização falhou
+      when: app.status.operationState != nil and app.status.operationState.phase in ['Error', 'Failed']
+      oncePer: app.status.operationState?.syncResult?.revision
+      send: [hermes-falhou]
+    - description: sincronizou, mas a saúde degradou (CrashLoop, imagem que não baixa)
+      when: app.status.operationState != nil and app.status.operationState.phase in ['Succeeded'] and app.status.health.status == 'Degraded'
+      oncePer: app.status.operationState?.syncResult?.revision
+      send: [hermes-falhou]
+EOF
+)"
 annotations=""
 if [ -n "${CD_APP_ID:-}" ] && [ -n "${CD_APP_INSTALLATION_ID:-}" ] && [ -n "${CD_APP_KEY_FILE:-}" ]; then
   log "configurando o Argo CD Notifications (GitHub Deployments)"
@@ -152,27 +175,111 @@ data:
         requiredContexts: []
         autoMerge: false
         transientEnvironment: false
-  trigger.hermes-implantado: |
-    - description: sincronizou e ficou saudável
-      when: app.status.operationState != nil and app.status.operationState.phase in ['Succeeded'] and app.status.health.status == 'Healthy'
-      oncePer: app.status.operationState?.syncResult?.revision
-      send: [hermes-implantado]
-  trigger.hermes-falhou: |
-    - description: a sincronização falhou
-      when: app.status.operationState != nil and app.status.operationState.phase in ['Error', 'Failed']
-      oncePer: app.status.operationState?.syncResult?.revision
-      send: [hermes-falhou]
-    - description: sincronizou, mas a saúde degradou (CrashLoop, imagem que não baixa)
-      when: app.status.operationState != nil and app.status.operationState.phase in ['Succeeded'] and app.status.health.status == 'Degraded'
-      oncePer: app.status.operationState?.syncResult?.revision
-      send: [hermes-falhou]
+${TRIGGERS}
 EOF
   annotations="
       annotations:
         notifications.argoproj.io/subscribe.hermes-implantado.github: ''
         notifications.argoproj.io/subscribe.hermes-falhou.github: ''"
+elif [ -n "${CD_GITHUB_TOKEN:-}" ]; then
+  log "configurando o relay local do CD (token, sem App) e o Argo CD Notifications"
+  # Só os repositórios deste cluster: dono/repo de cada URL.
+  allow=""
+  for url in $REPOS; do
+    url="${url%.git}"
+    allow+="$(printf '%s' "$url" | sed -nE 's#^.*github\.com[:/]([^/]+/[^/]+)$#\1#p') "
+  done
+  # O token só passa por pipe (nunca vai para argumento, arquivo ou log).
+  printf '%s' "$CD_GITHUB_TOKEN" |
+    k -n argocd create secret generic hermes-cd-relay --from-file=token=/dev/stdin \
+      --dry-run=client -o yaml | k apply -f - >/dev/null
+  k -n argocd create configmap hermes-cd-relay --from-file=relay.py="$HERE/relay/relay.py" \
+    --dry-run=client -o yaml | k apply -f - >/dev/null
+  k apply -f - <<EOF
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: hermes-cd-relay, namespace: argocd, labels: {app: hermes-cd-relay}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: hermes-cd-relay}}
+  template:
+    metadata:
+      labels: {app: hermes-cd-relay}
+      # Muda quando o script muda: o pod recomeça com o relay novo.
+      annotations: {hermes/relay-sha: "$(sha256sum "$HERE/relay/relay.py" | cut -c1-16)"}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}
+      automountServiceAccountToken: false
+      containers:
+        - name: relay
+          image: docker.io/library/python:3.13-alpine
+          command: [python, -u, /app/relay.py]
+          env:
+            - {name: ALLOW, value: "${allow% }"}
+            - {name: TOKEN_FILE, value: /segredo/token}
+          ports: [{containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /, port: 8080}}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 64Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: app, mountPath: /app}
+            - {name: segredo, mountPath: /segredo, readOnly: true}
+      volumes:
+        - {name: app, configMap: {name: hermes-cd-relay}}
+        - {name: segredo, secret: {secretName: hermes-cd-relay}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: hermes-cd-relay, namespace: argocd}
+spec:
+  selector: {app: hermes-cd-relay}
+  ports: [{port: 8080, targetPort: 8080}]
+EOF
+  k apply -f - <<EOF
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-notifications-cm
+  namespace: argocd
+data:
+  service.webhook.hermes-cd: |
+    url: http://hermes-cd-relay.argocd.svc:8080
+    headers:
+      - name: Content-Type
+        value: application/json
+  template.hermes-implantado: |
+    webhook:
+      hermes-cd:
+        method: POST
+        body: |
+          {"repoURL": "{{.app.spec.source.repoURL}}",
+           "revision": "{{.app.status.operationState.syncResult.revision}}",
+           "environment": "{{index .app.metadata.labels "hermes/env"}}/{{index .app.metadata.labels "hermes/target"}}",
+           "state": "success",
+           "description": "{{.app.metadata.name}} sincronizado e saudável",
+           "logURL": "{{.context.argocdUrl}}/applications/argocd/{{.app.metadata.name}}?operation=true"}
+  template.hermes-falhou: |
+    webhook:
+      hermes-cd:
+        method: POST
+        body: |
+          {"repoURL": "{{.app.spec.source.repoURL}}",
+           "revision": "{{.app.status.operationState.syncResult.revision}}",
+           "environment": "{{index .app.metadata.labels "hermes/env"}}/{{index .app.metadata.labels "hermes/target"}}",
+           "state": "failure",
+           "description": {{ printf "%s: sync %s, saúde %s" .app.metadata.name .app.status.operationState.phase .app.status.health.status | toJson }},
+           "logURL": "{{.context.argocdUrl}}/applications/argocd/{{.app.metadata.name}}?operation=true"}
+${TRIGGERS}
+EOF
+  k -n argocd rollout status deployment/hermes-cd-relay --timeout=180s
+  annotations="
+      annotations:
+        notifications.argoproj.io/subscribe.hermes-implantado.hermes-cd: ''
+        notifications.argoproj.io/subscribe.hermes-falhou.hermes-cd: ''"
 else
-  log "sem CD_APP_ID/CD_APP_INSTALLATION_ID/CD_APP_KEY_FILE: o Argo CD não posta GitHub Deployments"
+  log "sem App do CD (CD_APP_*) nem CD_GITHUB_TOKEN: o Argo CD não posta GitHub Deployments"
 fi
 
 # --- 4. ApplicationSet -----------------------------------------------------------------

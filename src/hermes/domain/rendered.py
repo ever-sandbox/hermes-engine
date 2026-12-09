@@ -7,7 +7,7 @@ from typing import Any
 from hermes.domain.findings import Finding, FindingClass, Severity
 from hermes.domain.overlay_images import MIGRATION_SUFFIX
 
-__all__ = ["image_finding", "pinned", "rendered_images"]
+__all__ = ["image_finding", "migration_marker_finding", "pinned", "rendered_images"]
 
 _PINNED = re.compile(
     r"^(?P<name>[a-z0-9.-]+(?::[0-9]+)?(?:/[a-z0-9._-]+)+)@(?P<digest>sha256:[a-f0-9]{64})$"
@@ -95,4 +95,42 @@ def image_finding(directory: str, image: str, registry: str | None) -> Finding |
         _MIGRATION_FIX if _is_migration(image) else _FIX,
         directory,
         waivable=False,
+    )
+
+
+_MARKER_LABEL = "hermes/banco"
+_MARKER_VALUE = "versao"
+
+
+def _banco_label(doc: Any) -> str | None:
+    if not isinstance(doc, Mapping):
+        return None
+    labels = (doc.get("metadata") or {}).get("labels") or {}
+    value = labels.get(_MARKER_LABEL) if isinstance(labels, Mapping) else None
+    return str(value) if value is not None else None
+
+
+def migration_marker_finding(directory: str, docs: Iterable[Any]) -> Finding | None:
+    """DB007 no render: Jobs do componente ``liquibase`` sem o marcador ``<target>-banco-versao``.
+
+    Os Jobs são hooks do Argo CD, e hook não conta na comparação: sem um recurso acompanhado que
+    mude com o digest de migração, a Application fica ``Synced`` e a migração não roda (cópia
+    antiga do componente)."""
+    found = [(d.get("kind"), _banco_label(d)) for d in docs if _banco_label(d) is not None]
+    jobs = any(kind == "Job" for kind, _ in found)
+    marker = any(kind == "PodTemplate" and v == _MARKER_VALUE for kind, v in found)
+    if not jobs or marker:
+        return None
+    return Finding(
+        "DB007",
+        Severity.WARN,
+        FindingClass.POLICY,
+        f"{directory}: o componente liquibase do overlay não tem o marcador <target>-banco-versao. "
+        "Os Jobs de migração são hooks do Argo CD, que não contam na comparação: uma promoção "
+        "que só troca o digest de <target>-banco (aplicação igual), ou o PR que inclui o "
+        "componente, deixa a Application Synced, e a migração não roda.",
+        "Atualize a cópia do componente em infra/kubernetes/components/liquibase/ com a do "
+        "engine (components/liquibase/, com o versao.yaml): o PodTemplate inerte leva o digest da "
+        "migração e faz o Argo CD sincronizar quando ele muda, sem reiniciar a aplicação.",
+        directory,
     )

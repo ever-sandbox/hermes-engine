@@ -31,7 +31,7 @@ __all__ = ["ENVIRONMENTS", "NewRepoContext", "build_tree", "check_tree", "owners
 ENVIRONMENTS = ("dev", "homolog", "prod")
 """Ambientes do ``hermes.yml`` gerado (o ciclo padrão do ``hermes init``)."""
 LIQUIBASE_COMPONENT = "infra/kubernetes/components/liquibase"
-_COMPONENT_FILES = ("kustomization.yaml", "job-presync.yaml", "job-postsync.yaml")
+_COMPONENT_FILES = ("kustomization.yaml", "job-presync.yaml", "job-postsync.yaml", "versao.yaml")
 
 
 def _hermes_blocks(spec: NewRepoSpec, ctx: NewRepoContext, targets: list[PlannedTarget]) -> str:

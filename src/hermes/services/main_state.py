@@ -119,7 +119,7 @@ def undelivered(repo: GitRepo, rev: str, env: str, quarantine: Quarantine) -> di
     deployable = frozenset(t.id for t in targets if t.dockerfile in present)
     delivered = digests_in(tree, env)
     references: dict[str, list[str]] = {}
-    pending = {t: f"ainda sem imagem em {env}" for t in deployable if t not in delivered}
+    pending = {t: f"ainda não chegou a {env}" for t in deployable if t not in delivered}
     for target in deployable - set(pending):
         found = _reference(tree, env, target, delivered[target][1], quarantine)
         if found and repo.is_ancestor(found[0], rev):
@@ -133,5 +133,5 @@ def undelivered(repo: GitRepo, rev: str, env: str, quarantine: Quarantine) -> di
                 cache[commit] = content_hashes(repo, commit, frozenset(references))
             seen.add(cache[commit].get(target))
         if now[target] not in seen:
-            pending[target] = f"ainda não entregue em {env} (lá está o build {commits[0][:7]})"
+            pending[target] = f"ainda não chegou a {env} (lá roda o build {commits[0][:7]})"
     return dict(sorted(pending.items()))

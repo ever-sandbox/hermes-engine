@@ -55,7 +55,7 @@ GRAPH = {"pix-api": frozenset({"loja-core"})}
 def test_bounded_context_root_selects_all_subtargets() -> None:
     sel = select_targets(["apps/backend/parametrizador/docker-compose.yml"], TARGETS, GRAPH)
     assert sel.selected == {"parametrizador-api", "parametrizador-worker"}
-    assert "bounded context" in sel.reasons["parametrizador-api"][0]
+    assert "comum ao contexto apps/backend/parametrizador" in sel.reasons["parametrizador-api"][0]
 
 
 def test_subtarget_change_selects_only_it() -> None:

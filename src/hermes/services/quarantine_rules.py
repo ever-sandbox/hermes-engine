@@ -2,7 +2,7 @@
 
 - QUA001: o PR leva a um ambiente um digest que um rollback tirou dele (ou do ambiente anterior).
 - QUA002: liberação inválida, junto com outra mudança, ou mudança numa que já existe.
-- QUA003: liberação espera a aprovação de alguém que não seja o autor.
+- QUA003: liberação espera a aprovação de alguém, exceto quem abriu o PR.
 
 As rejeições e as liberações vêm da branch padrão: o PR não libera a si mesmo (ADR 0003).
 """

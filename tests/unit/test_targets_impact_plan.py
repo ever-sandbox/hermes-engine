@@ -62,7 +62,7 @@ def test_unmapped_and_global_select_everything() -> None:
     assert select_targets(["scripts/x.sh"], TARGETS, GRAPH).selected == everyone
     sel = select_targets(["hermes.yml"], TARGETS, GRAPH)
     assert sel.selected == everyone
-    assert "entrada global" in sel.reasons["apps-web"][0]
+    assert "comum a todos os targets" in sel.reasons["apps-web"][0]
 
 
 def test_waves_follow_dependencies() -> None:

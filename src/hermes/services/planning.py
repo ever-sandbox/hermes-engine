@@ -17,6 +17,7 @@ from hermes.domain.governance import WaiverEntry, compare_head, evaluate_waivers
 from hermes.domain.impact import select_targets
 from hermes.domain.levels import ResolvedSecurity, resolve_security
 from hermes.domain.plan import build_waves, plan_hash
+from hermes.domain.promotion import OVERLAY_ROOT
 from hermes.services.content import target_hashes
 from hermes.services.main_state import undelivered
 from hermes.services.quarantine import load_quarantine
@@ -71,11 +72,25 @@ def _governing_config(
     return head.config, [adoption]
 
 
+_UNCHANGED = "nenhum arquivo do target nem das dependências dele mudou"
+_DEPLOY_ONLY = (
+    "só mudaram os manifestos de implantação do target (infra/): "
+    "eles são conferidos à parte e não pedem build"
+)
+
+
+def _not_selected(target_id: str, changed: Collection[str]) -> tuple[str, ...]:
+    """Motivo, em português simples, de o target ficar fora do plano."""
+    prefix = f"{OVERLAY_ROOT}/{target_id}/"
+    return (_DEPLOY_ONLY if any(p.startswith(prefix) for p in changed) else _UNCHANGED,)
+
+
 def _target_plans(
     head: Snapshot,
     reasons: dict[str, tuple[str, ...]],
     hashes: dict[str, str],
     resumed: Collection[str] = (),
+    changed: Collection[str] = (),
 ) -> tuple[TargetPlan, ...]:
     return tuple(
         TargetPlan(
@@ -83,7 +98,7 @@ def _target_plans(
             path=t.path or ".",
             stack=t.stack.value,
             selected=t.id in reasons,
-            reasons=reasons.get(t.id, ("nenhum arquivo do target ou dependência alterado",)),
+            reasons=reasons.get(t.id) or _not_selected(t.id, changed),
             content_hash=hashes.get(t.id),
             resumed=t.id in resumed,
         )
@@ -92,7 +107,7 @@ def _target_plans(
 
 
 def _full_run(head: Snapshot) -> dict[str, tuple[str, ...]]:
-    why = ("execução completa: evento sem base de comparação",)
+    why = ("sem commit anterior para comparar: entram todos os targets",)
     return {t.id: why for t in head.targets}
 
 
@@ -153,7 +168,7 @@ def make_plan(
     waves = build_waves(frozenset(reasons), graph)
     payload = {"waves": waves, "level": security.level, "mode": security.mode}
     hashes = target_hashes(repo, head.sha, head.targets, head.graph)
-    targets = _target_plans(head, reasons, hashes, resumed)
+    targets = _target_plans(head, reasons, hashes, resumed, changed)
     plan = Plan(hash=plan_hash(payload), targets=targets, waves=waves)
     return PlanOutcome(
         plan=plan, security=security, findings=tuple(findings), waivers=active_waivers

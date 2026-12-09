@@ -82,7 +82,7 @@ bloqueiam sempre:
 - **`warn`:** a falha vira aviso no resumo do PR (exigência `warn`, achado `warn`).
 - **`observe`:** a falha só fica registrada como informação (exigência `observe`, achado `info`).
 
-O gate `build` constrói a imagem de cada alvo afetado **sem publicar** em PR, fila de merge e
+O gate `build` constrói a imagem de cada target afetado **sem publicar** em PR, fila de merge e
 dispatch. No push da main a imagem é publicada como antes (ADR 0021).
 
 ## Gates que ninguém consegue contornar

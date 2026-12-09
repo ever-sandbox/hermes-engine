@@ -47,7 +47,7 @@ def test_plan_says_why_the_target_was_resumed(world: World) -> None:
     plan = world.report(world.push("fix: web", web="v2")).plan
     found = {t.id: t for t in plan.targets}
     assert found["loja"].resumed
-    assert "ainda não entregue em dev" in found["loja"].reasons[0]
+    assert "ainda não chegou a dev" in found["loja"].reasons[0]
     assert not found["web"].resumed
     assert not found["pix"].selected
     assert failed != world.tip

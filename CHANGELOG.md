@@ -11,6 +11,30 @@ para o dev do time, não para quem mantém o engine. Cada versão diz:
 A seção de cada versão vira o texto da Release do engine. Uma versão nova chega ao seu
 repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse PR.
 
+## v0.46.2 (09/12/2026)
+
+### O que muda para você
+
+- **Motivos do plano em português simples.** O "por quê" de cada target no plano (no PR, no
+  relatório e no portal) deixou de usar jargão. Exemplos: "mudou um arquivo comum a todos os
+  targets", "mudou um arquivo comum ao contexto X", "ainda não chegou a dev". Quando um target
+  fica fora do plano porque só mudaram os manifestos de implantação dele (`infra/`), o motivo
+  diz isso, em vez de "nenhum arquivo alterado". O motivo "depende de X" não mudou.
+- A documentação de referência usa os termos oficiais do glossário ("target", "exceto quem abriu
+  o PR").
+
+### Precisa fazer algo?
+
+Nada.
+
+### Correções
+
+- **O CLI do Dagger não é mais baixado a cada job quando o runner já o tem.** O SDK Python do
+  Dagger ignora o `dagger` do PATH e baixava o CLI de dl.dagger.io em toda execução (um timeout
+  nesse download já derrubou um job da fila de merge). Agora, se o runner tem um `dagger` com
+  exatamente a versão que o engine fixa e a variável `_EXPERIMENTAL_DAGGER_CLI_BIN` não está
+  definida, o engine aponta o SDK para ele. Sem `dagger` no PATH, ou com outra versão, nada muda.
+
 ## v0.46.1 (09/12/2026)
 
 ### O que muda para você

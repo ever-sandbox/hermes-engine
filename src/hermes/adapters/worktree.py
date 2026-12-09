@@ -7,6 +7,8 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Protocol
 
+from hermes.domain.source_scope import ENGINE_DIR
+
 __all__ = ["FileTree", "Worktree", "read_template", "write_files", "write_output", "write_private"]
 
 
@@ -52,13 +54,15 @@ class Worktree:
         return True
 
     def list_files(self) -> tuple[str, ...]:
-        """Arquivos do diretório (relativos), ignorando .git."""
+        """Arquivos do diretório (relativos), ignorando .git e o código do engine (ENGINE_DIR)."""
         base = self.root.resolve()
         return tuple(
             sorted(
-                str(p.relative_to(base))
+                str(rel)
                 for p in base.rglob("*")
-                if p.is_file() and ".git" not in p.relative_to(base).parts
+                if p.is_file()
+                and ".git" not in (rel := p.relative_to(base)).parts
+                and rel.parts[0] != ENGINE_DIR
             )
         )
 

@@ -404,7 +404,7 @@
         "icone": {
           "anyOf": [
             {
-              "pattern": "^https://\\S+$",
+              "pattern": "^(https://\\S+)?$",
               "type": "string"
             },
             {
@@ -412,7 +412,7 @@
             }
           ],
           "default": null,
-          "description": "URL https do ícone (PNG/SVG, quadrado). Vazio usa o ícone do engine.",
+          "description": "URL https do ícone (PNG/SVG, quadrado). Ausente usa o ícone do engine; \"\" tira o ícone (engine privado ou interno: o GitHub não mostra imagem de repositório privado).",
           "title": "Icone"
         },
         "nome": {

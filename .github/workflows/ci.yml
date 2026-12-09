@@ -53,6 +53,29 @@ jobs:
         with:
           version: latest   # explícita: sem ela, vale a que o repositório pedir no uv.toml
           ignore-empty-workdir: true   # de propósito antes do checkout
+      # Engine privado ou interno: o token da App Leitura (só contents: read do hermes-engine) baixa
+      # o código; sem App, ou se ela não estiver instalada no engine, vale o GITHUB_TOKEN (engine
+      # público). O token não chega a passo nenhum que roda código: só aos checkouts do engine.
+      - &engine-token
+        id: engine
+        if: env.HERMES_TEM_LEITURA == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.HERMES_LEITURA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_LEITURA_CHAVE }}
+          repositories: ${{ job.workflow_repository }}
+          permission-contents: read
+      # O código do engine, no commit deste workflow, em .hermes-engine (o Hermes ignora a pasta).
+      # Depois de qualquer checkout do repositório: aquele checkout apaga a pasta de trabalho.
+      - &engine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .hermes-engine
+          token: ${{ steps.engine.outputs.token || github.token }}
+          persist-credentials: false
       # Opcional: o GITHUB_TOKEN não lê membros de time nem .github privado. O token fica nestes dois
       # passos, antes do checkout do PR, e o segundo o revoga.
       - id: leitura
@@ -69,7 +92,7 @@ jobs:
           skip-token-revoke: true
       - if: steps.leitura.outcome == 'success'
         continue-on-error: true
-        run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes leitura
+        run: uvx --from ./.hermes-engine hermes leitura
         env:
           HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
@@ -80,8 +103,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - *engine   # de novo: o checkout do PR apagou a pasta
       - id: ci
-        run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes ci --execute --gate "$HERMES_GATE" --report "hermes-report-$HERMES_GATE.json" --registry "$HERMES_REGISTRY" --engine-ref "$HERMES_ENGINE_REF"
+        run: uvx --from ./.hermes-engine hermes ci --execute --gate "$HERMES_GATE" --report "hermes-report-$HERMES_GATE.json" --registry "$HERMES_REGISTRY" --engine-ref "$HERMES_ENGINE_REF"
         env:
           HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
@@ -243,13 +267,15 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: .github
           permission-contents: read
+      - *engine-token
+      - *engine
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         continue-on-error: true   # sem nenhuma parte, o juntar diz o que faltou
         with:
           pattern: hermes-parte-*
           merge-multiple: true
       - id: juntar
-        run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes relatorio juntar --report hermes-report.json
+        run: uvx --from ./.hermes-engine hermes relatorio juntar --report hermes-report.json
         env:
           HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
@@ -304,10 +330,12 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: .github
           permission-contents: read
+      - *engine-token
+      - *engine
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: hermes-report-plano
-      - run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes comment --report hermes-report.json
+      - run: uvx --from ./.hermes-engine hermes comment --report hermes-report.json
         env:
           HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
@@ -351,11 +379,13 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: .github
           permission-contents: read
+      - *engine-token
+      - *engine
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: hermes-report-plano
       - id: assinar
-        run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes assinar --report hermes-report.json
+        run: uvx --from ./.hermes-engine hermes assinar --report hermes-report.json
         env:
           HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
@@ -420,6 +450,8 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: .github
           permission-contents: read
+      - *engine-token
+      - *engine
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: hermes-report-assinado
@@ -434,7 +466,7 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
           permission-members: read
-      - run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes promote --report hermes-report.json
+      - run: uvx --from ./.hermes-engine hermes promote --report hermes-report.json
         env:
           HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
@@ -490,8 +522,10 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: .github
           permission-contents: read
+      - *engine-token
+      - *engine
       - continue-on-error: true
-        run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes metricas --saida hermes-metricas.json
+        run: uvx --from ./.hermes-engine hermes metricas --saida hermes-metricas.json
         env:
           HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
@@ -536,13 +570,15 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: .github
           permission-contents: read
+      - *engine-token
+      - *engine
       # O relatório diz qual gate falhou (descrição do status) e, na main vermelha, quais targets
       # (canal de cada um, ADR 0025).
       - continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: hermes-report
-      - run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes status
+      - run: uvx --from ./.hermes-engine hermes status
         env:
           HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}

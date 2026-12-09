@@ -14,7 +14,7 @@ mora aqui, em Python testável que roda igual no laptop e no CI.
 ## Uso rápido
 
 ```bash
-uv tool install git+https://github.com/<org>/hermes-engine@hermes/vX.Y.Z
+uv tool install git+https://github.com/<org>/hermes-engine@hermes/vX.Y.Z   # engine privado: antes, gh auth setup-git
 hermes init --engine-repo <org>/hermes-engine   # prepara o repo (não sobrescreve nada)
 hermes doctor                                   # o que falta?
 hermes plan --base origin/main --why            # o que roda neste PR e por quê

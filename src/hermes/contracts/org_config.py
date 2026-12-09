@@ -151,8 +151,11 @@ class Identity(StrictModel):
     )
     icone: str | None = Field(
         default=None,
-        pattern=r"^https://\S+$",
-        description="URL https do ícone (PNG/SVG, quadrado). Vazio usa o ícone do engine.",
+        pattern=r"^(https://\S+)?$",
+        description=(
+            'URL https do ícone (PNG/SVG, quadrado). Ausente usa o ícone do engine; "" tira o '
+            "ícone (engine privado ou interno: o GitHub não mostra imagem de repositório privado)."
+        ),
     )
     documentacao: str | None = Field(
         default=None,

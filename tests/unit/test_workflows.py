@@ -87,7 +87,8 @@ def test_the_report_waits_for_every_job_and_runs_no_pr_code() -> None:
     report = _load("ci")["jobs"]["relatorio"]
     assert set(report["needs"]) == set(PR_CODE_JOBS)
     assert report["if"] == "always()"
-    assert "actions/checkout" not in repr(report["steps"])
+    checkouts = [s for s in report["steps"] if "actions/checkout" in s.get("uses", "")]
+    assert [s["with"]["path"] for s in checkouts] == [".hermes-engine"]  # só o código do engine
     assert report["permissions"] == {"contents": "read"}
 
 
@@ -182,7 +183,7 @@ def test_engine_code_is_pinned_to_the_workflow_commit(name: str) -> None:
             if "run" not in step:
                 assert len(step["uses"].partition("@")[2]) == 40
                 continue
-            assert "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" in step["run"]
+            assert "uvx --from ./.hermes-engine hermes " in step["run"]
             assert step["env"]["HERMES_ENGINE_REPO"] == "${{ job.workflow_repository }}"
             assert step["env"]["HERMES_ENGINE_SHA"] == "${{ job.workflow_sha }}"
             assert step["env"]["HERMES_WORKFLOW_REF"] == "${{ job.workflow_ref }}"
@@ -212,9 +213,13 @@ def test_reading_token_and_key_never_reach_the_step_with_pr_code(name: str) -> N
     reached = [
         i
         for i, s in enumerate(plan["steps"])
-        if "steps.leitura.outputs" in repr(s) or "private-key" in repr(s)
+        if "steps.leitura.outputs" in repr(s) or ("private-key" in repr(s) and s["id"] != "engine")
     ]
-    checkout = next(i for i, s in enumerate(plan["steps"]) if "checkout" in s.get("uses", ""))
+    checkout = next(
+        i
+        for i, s in enumerate(plan["steps"])
+        if "checkout" in s.get("uses", "") and "repository" not in s["with"]
+    )
     ci = plan["steps"].index(_step(plan, " hermes ci "))
     assert len(reached) == 2
     assert max(reached) < checkout < ci
@@ -272,7 +277,16 @@ def test_uv_version_is_never_chosen_by_the_repository(name: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["promote-caller", "rollback-caller", "caller", "quebra-vidro-caller"]
+    "name",
+    [
+        "promote-caller",
+        "rollback-caller",
+        "caller",
+        "quebra-vidro-caller",
+        "governance-caller",
+        "novo-repo-caller",
+        "org-config-ci",
+    ],
 )
 def test_generated_callers_pass_the_reading_key(name: str) -> None:
     text = (ROOT / "src/hermes/templates" / f"{name}.yml.tmpl").read_text()
@@ -363,7 +377,7 @@ def test_org_simulation_only_reads_the_org_and_comments_with_the_pr_token() -> N
         "permission-contents": "read"
     }
     step = _step(job, "hermes org simular")
-    assert "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" in step["run"]
+    assert "uvx --from ./.hermes-engine hermes " in step["run"]
     assert step["env"]["HERMES_ENGINE_SHA"] == "${{ job.workflow_sha }}"
     assert "github.token" in step["env"]["GITHUB_TOKEN"]
     assert "--comentar" in step["run"]

@@ -17,6 +17,9 @@ on:
       hermes-token:
         description: PAT de reserva, usado só sem token de App (a org pode proibir com permitir_pat).
         required: false
+      HERMES_LEITURA_CHAVE:
+        description: Chave da App Hermes Leitura. Só para baixar o hermes-engine privado ou interno.
+        required: false
 
 permissions:
   contents: read
@@ -30,11 +33,30 @@ jobs:
     environment: ${{ vars.HERMES_GOVERNANCA_AMBIENTE == 'hermes-governanca' && 'hermes-governanca' || '' }}
     env:
       HERMES_TEM_APP: ${{ vars.HERMES_GOVERNANCA_CLIENT_ID != '' && secrets.HERMES_GOVERNANCA_CHAVE != '' }}
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: latest   # explícita: sem ela, vale a que o repositório pedir no uv.toml
+      # Engine privado ou interno: token da App Leitura só para ler o hermes-engine (ver o ci.yml).
+      - id: engine
+        if: env.HERMES_TEM_LEITURA == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.HERMES_LEITURA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_LEITURA_CHAVE }}
+          repositories: ${{ job.workflow_repository }}
+          permission-contents: read
+      # O código do engine, no commit deste workflow (depois do checkout do repositório).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .hermes-engine
+          token: ${{ steps.engine.outputs.token || github.token }}
+          persist-credentials: false
       # Sem permission-*: a action não conhece a permissão de variables da org. O token tem só as
       # permissões da própria App, nos repositórios em que ela foi instalada.
       - id: app
@@ -45,7 +67,7 @@ jobs:
           client-id: ${{ vars.HERMES_GOVERNANCA_CLIENT_ID }}
           private-key: ${{ secrets.HERMES_GOVERNANCA_CHAVE }}
           owner: ${{ github.repository_owner }}
-      - run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes setup org "$HERMES_ORG" --config hermes-org.yml --apply
+      - run: uvx --from ./.hermes-engine hermes setup org "$HERMES_ORG" --config hermes-org.yml --apply
         env:
           HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}

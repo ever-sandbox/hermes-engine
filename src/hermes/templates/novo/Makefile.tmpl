@@ -1,5 +1,7 @@
 # Comandos locais padronizados (os mesmos em todos os repositórios do padrão de monorepo).
 # make help lista tudo. Pré-requisitos: Docker (ou Podman com o alias docker) e uv.
+# Engine privado ou interno: o uvx baixa o engine com as suas credenciais do git; rode uma vez
+# gh auth login && gh auth setup-git (ou configure um token com leitura do hermes-engine).
 HERMES := uvx --from git+https://github.com/@@ENGINE_PIN@@ hermes
 COMPOSE := docker compose --env-file .env -f compose.yaml
 .PHONY: help local-up local-down local-reset db-migrate test plan doctor validate

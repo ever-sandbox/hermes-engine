@@ -41,12 +41,34 @@ jobs:
     permissions:
       contents: read   # hermes-org.yml
       issues: write   # plano, etiquetas
+    env:
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: latest   # explícita: sem ela, vale a que o repositório pedir no uv.toml
-      - run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes novo-pedido validar --config hermes-org.yml
+      # Engine privado ou interno: token da App Leitura só para ler o hermes-engine (ver o ci.yml).
+      - &engine-token
+        id: engine
+        if: env.HERMES_TEM_LEITURA == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.HERMES_LEITURA_CLIENT_ID }}
+          private-key: ${{ secrets.HERMES_LEITURA_CHAVE }}
+          repositories: ${{ job.workflow_repository }}
+          permission-contents: read
+      # O código do engine, no commit deste workflow (depois do checkout do repositório).
+      - &engine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .hermes-engine
+          token: ${{ steps.engine.outputs.token || github.token }}
+          persist-credentials: false
+      - run: uvx --from ./.hermes-engine hermes novo-pedido validar --config hermes-org.yml
         env:
           HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
@@ -86,8 +108,10 @@ jobs:
           private-key: ${{ secrets.HERMES_LEITURA_CHAVE }}
           owner: ${{ github.repository_owner }}
           permission-members: read
+      - *engine-token
+      - *engine
       - id: decidir
-        run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes novo-pedido decidir --config hermes-org.yml
+        run: uvx --from ./.hermes-engine hermes novo-pedido decidir --config hermes-org.yml
         env:
           HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
@@ -111,6 +135,7 @@ jobs:
     # O contexto job só vale nos passos: o env do job leva só o que não depende dele.
     env:
       HERMES_TEM_APP: ${{ vars.HERMES_GOVERNANCA_CLIENT_ID != '' && secrets.HERMES_GOVERNANCA_CHAVE != '' }}
+      HERMES_TEM_LEITURA: ${{ vars.HERMES_LEITURA_CLIENT_ID != '' && secrets.HERMES_LEITURA_CHAVE != '' }}
       HERMES_ENGINE_REF: ${{ inputs.engine-ref }}
       GITHUB_TOKEN: ${{ github.token }}
     steps:
@@ -126,14 +151,16 @@ jobs:
           client-id: ${{ vars.HERMES_GOVERNANCA_CLIENT_ID }}
           private-key: ${{ secrets.HERMES_GOVERNANCA_CHAVE }}
           owner: ${{ github.repository_owner }}
-      - run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes novo-pedido extrair --saida "$RUNNER_TEMP/novo.json"
+      - *engine-token
+      - *engine
+      - run: uvx --from ./.hermes-engine hermes novo-pedido extrair --saida "$RUNNER_TEMP/novo.json"
         env:
           HERMES_ENGINE_REPO: ${{ job.workflow_repository }}
           HERMES_ENGINE_SHA: ${{ job.workflow_sha }}
           HERMES_WORKFLOW_REF: ${{ job.workflow_ref }}
       - id: aplicar
         run: >-
-          uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes novo
+          uvx --from ./.hermes-engine hermes novo
           --spec "$RUNNER_TEMP/novo.json" --org "$HERMES_ORG" --config hermes-org.yml
           --apply --issue "$HERMES_ISSUE" --issue-repo "$GITHUB_REPOSITORY"
         env:
@@ -145,7 +172,7 @@ jobs:
           HERMES_ORG: ${{ github.repository_owner }}
           HERMES_ISSUE: ${{ github.event.issue.number }}
       - if: always()
-        run: uvx --from "git+https://github.com/$HERMES_ENGINE_REPO@$HERMES_ENGINE_SHA" hermes novo-pedido concluir --resultado "$HERMES_RESULTADO"
+        run: uvx --from ./.hermes-engine hermes novo-pedido concluir --resultado "$HERMES_RESULTADO"
         env:
           HERMES_RESULTADO: ${{ steps.aplicar.outcome }}
           HERMES_ENGINE_REPO: ${{ job.workflow_repository }}

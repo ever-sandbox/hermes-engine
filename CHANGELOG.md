@@ -11,6 +11,32 @@ para o dev do time, não para quem mantém o engine. Cada versão diz:
 A seção de cada versão vira o texto da Release do engine. Uma versão nova chega ao seu
 repositório por um PR de bump (`hermes bump`); para voltar atrás, reverta esse PR.
 
+## v0.43.4 (09/12/2026)
+
+### O que muda para você
+
+- **O engine pode ser privado ou interno.** Os jobs não baixam mais o engine por
+  `git+https` anônimo: cada job faz checkout do engine (no commit do workflow reutilizável) na
+  pasta `.hermes-engine` e roda `uvx --from ./.hermes-engine hermes`. O checkout usa o token da
+  App Hermes Leitura (só leitura do engine) quando ela está configurada e, sem ela, o
+  `GITHUB_TOKEN`, que basta para o engine público: com o engine público, nada muda. O Hermes
+  ignora a pasta `.hermes-engine` nos gates e na descoberta de targets.
+- **`identidade.icone: ""` tira o ícone dos PRs.** O GitHub não mostra imagem de repositório
+  privado; com o engine privado ou interno, use uma URL acessível ou deixe sem ícone.
+
+### Precisa fazer algo?
+
+Só com o engine privado ou interno (veja "Engine privado ou interno" na referência das Apps):
+
+- instale a App Hermes Leitura também no `hermes-engine` (o `hermes apps conferir` passa a
+  avisar `leitura: falta instalar em hermes-engine`);
+- no `hermes-engine`, *Settings → Actions → General → Access: Accessible from repositories in
+  the organization*;
+- o caller `hermes-governanca` do `.github` passa a repassar `HERMES_LEITURA_CHAVE` (copie a
+  linha do template), e o `hermes-bump` faz checkout do engine com o token da App Governança;
+- devs que rodam o `make` dos repositórios do `hermes novo`: `gh auth login && gh auth setup-git`
+  uma vez.
+
 ## v0.43.3 (09/12/2026)
 
 ### O que muda para você

@@ -148,7 +148,7 @@ o trazem de volta. Depois do merge do rollback, o smoke roda nos targets que vol
    motivo: "a falha era do banco, não da imagem"
    ```
 
-3. Um aprovador de produção que não seja o autor aprova (QUA003).
+3. Um aprovador de produção (exceto quem abriu o PR) aprova (QUA003).
 4. Depois do merge, o próprio push retoma o target no ambiente liberado: pelo build no primeiro
    ambiente; nos demais, pela promoção (ou candidata) do digest que está no ambiente anterior. Uma nova rejeição pede outra liberação.
 

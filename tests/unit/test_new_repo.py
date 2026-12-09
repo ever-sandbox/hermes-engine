@@ -297,7 +297,7 @@ def test_invalid_requests_are_refused(changes: dict[str, Any], message: str) -> 
 
 def test_single_takes_exactly_one_target() -> None:
     two = [{"stack": "dotnet"}, {"stack": "java"}]
-    with pytest.raises(ValidationError, match="exatamente 1 alvo"):
+    with pytest.raises(ValidationError, match="exatamente 1 target"):
         spec(tipo="single", alvos=two)
 
 

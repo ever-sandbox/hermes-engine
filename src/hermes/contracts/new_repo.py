@@ -130,7 +130,7 @@ class NewRepoSpec(StrictModel):
     @model_validator(mode="after")
     def _alvos_por_tipo(self) -> Self:
         if self.tipo == "single" and len(self.alvos) != 1:
-            msg = f"single repo tem exatamente 1 alvo (recebi {len(self.alvos)})."
+            msg = f"single repo tem exatamente 1 target (recebi {len(self.alvos)})."
             raise ValueError(msg)
         if self.tipo == "single":
             return self

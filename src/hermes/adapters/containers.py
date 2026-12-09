@@ -18,7 +18,9 @@ from pathlib import Path
 
 import dagger
 from dagger import dag
+from dagger._engine._version import CLI_VERSION
 
+from hermes.adapters.dagger_cli import use_local_cli
 from hermes.domain.config_check import KUBECONFORM_IMAGE, KUSTOMIZE_IMAGE
 from hermes.domain.database import MigrationBuild
 from hermes.domain.recipes import SOURCE_MOUNT, Recipe
@@ -397,6 +399,7 @@ async def _exec_tool(ctr: dagger.Container, args: Sequence[str]) -> RunResult:
 @asynccontextmanager
 async def session(root: Path, versioned: Sequence[str] = ()) -> AsyncIterator[ContainerRunner]:
     """Abre a sessão do Dagger (provisiona o engine se preciso) e entrega o runner."""
+    use_local_cli(CLI_VERSION)
     try:
         async with dagger.connection(dagger.Config(log_output=sys.stderr)):
             yield ContainerRunner(root, tuple(versioned))

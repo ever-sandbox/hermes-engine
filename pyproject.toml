@@ -1,6 +1,6 @@
 [project]
 name = "hermes-engine"
-version = "0.46.1"
+version = "0.46.2"
 description = "Hermes: motor de CI/CD com contratos, gates e ciclo de entrega."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -58,6 +58,7 @@ max-args = 6
 "src/hermes/adapters/git.py" = ["TID251", "S603", "S607"]
 "src/hermes/adapters/opa.py" = ["TID251", "S603", "S607"]
 "src/hermes/adapters/app_setup.py" = ["TID251", "S603", "S607"]
+"src/hermes/adapters/dagger_cli.py" = ["TID251", "S603"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "subprocess".msg = "Só hermes.adapters executa processos externos."

@@ -58,10 +58,10 @@
 | LIN010 | warn | — | cherry-pick adaptado: o diff do PR difere do commit da main |
 | QUA001 | block | não | o PR leva a um ambiente um digest que um rollback tirou dele ou do ambiente anterior (candidata também). Promova um build corrigido ou libere o digest (ADR 0028) |
 | QUA002 | block | não | liberação em `.hermes/quarentena/` inválida, que não corresponde a uma rejeição em vigor, junto com outra mudança, ou mudando/apagando uma que já existe |
-| QUA003 | block | não | liberação de quarentena sem APPROVED de um aprovador de produção (sem lista, qualquer revisor) que não seja o autor nem tenha empurrado commit no PR (ADR 0030) |
+| QUA003 | block | não | liberação de quarentena sem APPROVED de um aprovador de produção (sem lista, qualquer revisor) exceto quem abriu o PR ou empurrou commit nele (ADR 0030) |
 | INF001 | block/warn | não | a infraestrutura falhou (Dagger, registry, API do GitHub, download de banco ou regras do scanner) e algo não pôde ser avaliado: código de saída 4, gate `error`. Reexecute o job. Em gate que não bloqueia no nível/modo, é aviso |
-| TST001 | block/warn | sim | build ou testes de um alvo falharam |
-| BLD001 | block/warn | não | o build da imagem de um alvo falhou: em PR, fila de merge ou dispatch, sem publicar; na main, ao publicar (aí sempre bloqueia). Registry ou rede fora do ar é INF001. A mensagem traz o fim do erro e o comando para reproduzir na raiz do repo: `docker build -f <alvo>/Dockerfile .` (ADR 0021) |
+| TST001 | block/warn | sim | build ou testes de um target falharam |
+| BLD001 | block/warn | não | o build da imagem de um target falhou: em PR, fila de merge ou dispatch, sem publicar; na main, ao publicar (aí sempre bloqueia). Registry ou rede fora do ar é INF001. A mensagem traz o fim do erro e o comando para reproduzir na raiz do repo: `docker build -f <alvo>/Dockerfile .` (ADR 0021) |
 | CAC001 | info | — | havia imagem publicada para o mesmo conteúdo, mas sem prova de que a main a construiu: foi reconstruída. Esperado uma vez por target ao atualizar o engine (ADR 0029) |
 | SEC001 | block | não | gitleaks encontrou segredo, inclusive em pasta de build versionada (`bin/`, `dist/`, `obj/`, `target/`...). `.gitleaks.toml`, `.gitleaksignore` e `gitleaks:allow` do repositório não dispensam |
 | SAS001 | block/warn | sim | Semgrep encontrou achado. `.semgrepignore` e `nosemgrep` do repositório não dispensam: use waiver |

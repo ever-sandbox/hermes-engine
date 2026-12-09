@@ -89,6 +89,23 @@ def test_plan_selects_lib_consumers(repo: Path, capsys: pytest.CaptureFixture[st
     assert selected == {"libs-core", "apps-api"}
 
 
+def test_plan_explains_skipped_targets_in_plain_words(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = git(repo, "rev-parse", "HEAD")
+    write(repo, "infra/kubernetes/kustomize/apps-api/overlays/dev/kustomization.yaml")
+    commit(repo, "chore: digest novo em dev")
+    assert main(["plan", "--repo", str(repo), "--base", base, "--json"]) == 0
+    reasons = {
+        t["id"]: t["reasons"] for t in json.loads(capsys.readouterr().out)["plan"]["targets"]
+    }
+    assert reasons["apps-api"] == [
+        "só mudaram os manifestos de implantação do target (infra/): "
+        "eles são conferidos à parte e não pedem build"
+    ]
+    assert reasons["apps-web"] == ["nenhum arquivo do target nem das dependências dele mudou"]
+
+
 def test_pr_weakening_security_is_blocked(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     base = git(repo, "rev-parse", "HEAD")
     config = (repo / "hermes.yml").read_text().replace("nivel: bronze", "nivel: wood")

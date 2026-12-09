@@ -2,7 +2,7 @@
 
 - Candidata: manifesto imutável ``infra/releases/candidata-<N>.yaml`` com os digests do
   ambiente anterior que diferem dos de produção.
-- Aceite: APPROVED no PR da candidata por quem pode aceitar (nunca o autor). O registro
+- Aceite: APPROVED no PR da candidata por quem pode aceitar (exceto quem abriu o PR). O registro
   ``infra/releases/aceite-candidata-<N>.yaml`` guarda o hash do manifesto, o PR e quem aceitou.
 - Produção só recebe digest que está numa candidata aceita (ADR 0012).
 - Etiqueta ``rc.<N>`` no registry, no mesmo digest de cada imagem da candidata (só rótulo: o

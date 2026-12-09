@@ -1,5 +1,5 @@
 """Aprovação de produção: PR que mexe em overlay de ambiente ``producao`` precisa de APPROVED
-de um aprovador permitido que não seja o autor. Reavaliado a cada revisão enviada.
+de um aprovador permitido (exceto quem abriu o PR). Reavaliado a cada revisão enviada.
 
 Não conta também quem participou da mudança (quatro olhos, ADR 0030).
 

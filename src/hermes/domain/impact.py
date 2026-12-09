@@ -102,15 +102,18 @@ def _direct(
         if _matches(path, ALWAYS_INERT):
             continue
         if _matches(path, global_inputs):
-            hits, why = everyone, f"entrada global alterada: {path}"
+            hits, why = everyone, f"mudou um arquivo comum a todos os targets: {path}"
         elif owner is not None:
             hits, why = [owner.id], f"arquivo alterado: {path}"
         elif (group := context_group(path, targets)) is not None:
-            hits, why = group[1], f"raiz do bounded context {group[0]} alterada: {path}"
+            hits, why = group[1], f"mudou um arquivo comum ao contexto {group[0]}: {path}"
         elif _matches(path, inert):
             continue
         else:
-            hits, why = everyone, f"caminho não mapeado (conservador): {path}"
+            hits, why = (
+                everyone,
+                f"mudou um arquivo fora de qualquer target (por segurança, entram todos): {path}",
+            )
         for target_id in hits:
             reasons.setdefault(target_id, []).append(why)
     return reasons
